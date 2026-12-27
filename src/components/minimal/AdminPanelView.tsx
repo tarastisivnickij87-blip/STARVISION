@@ -7,6 +7,7 @@ import {
   Lock,
   Palette,
   Plus,
+  Radio,
   RefreshCw,
   Save,
   Settings,
@@ -33,10 +34,12 @@ import {
   resetVotes,
   saveContestConfig,
   saveCountry,
+  saveThemeConfig,
   seedStarterCountries,
   toggleJuryBallotLock,
   toggleVotingCodeRevoked,
 } from '../../lib/firestoreService';
+import { THEME_PRESETS } from '../../lib/themes';
 import {
   AppUserRole,
   ComplaintStatus,
@@ -49,12 +52,14 @@ import {
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ThemeStudio } from './ThemeStudio';
+import { AdminTelegramTab } from './AdminTelegramTab';
 
 export type AdminSection =
   | 'users'
   | 'complaints'
   | 'countries'
   | 'theme'
+  | 'telegram'
   | 'settings'
   | 'codes'
   | 'archive';
@@ -324,6 +329,10 @@ export function AdminPanelView({
         resultsPublic: settingsDraft.resultsPublic,
         seeded: true,
         ...activeTheme,
+        festiveMode: false,
+        snowEnabled: false,
+        lightsEnabled: false,
+        ornamentsEnabled: false,
       });
       notify(
         'success',
@@ -475,6 +484,7 @@ export function AdminPanelView({
 
   const navItems: Array<{ id: AdminSection; label: string; Icon: typeof Users; badge?: number }> = [
     { id: 'theme', label: 'Дизайн і тема', Icon: Palette },
+    { id: 'telegram', label: 'Telegram і /new Design', Icon: Radio },
     { id: 'users', label: 'Користувачі і куратори', Icon: Users, badge: directoryUsers.length },
     {
       id: 'complaints',
@@ -1096,10 +1106,91 @@ export function AdminPanelView({
 
           {/* PERSISTENT SETTINGS */}
           {section === 'settings' && (
-            <form onSubmit={handleSaveSettings} className="min-card p-6 space-y-5">
-              <h2 className="font-display text-base font-bold text-[var(--ink)]">
-                Налаштування конкурсу (зберігаються постійно)
-              </h2>
+            <div className="space-y-5">
+              {/* Quick Design Switcher inside Admin Settings */}
+              <div className="min-card p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-base font-bold text-[var(--ink)]">
+                      Перемикач дизайну сайту
+                    </h2>
+                    <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                      Тільки ви бачите цей блок. Обраний дизайн одразу застосовується для всіх користувачів.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSection('theme')}
+                    className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    Тонкі налаштування кольорів →
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {THEME_PRESETS.map((preset) => {
+                    const active = activeTheme.themePreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        disabled={saving}
+                        onClick={async () => {
+                          setSaving(true);
+                          try {
+                            await saveThemeConfig(config, {
+                              festiveMode: false,
+                              themeSurfaceMode: preset.themeSurfaceMode,
+                              themePreset: preset.id,
+                              themeAccent: preset.themeAccent,
+                              themeBg: preset.themeBg,
+                              themeSurface: preset.themeSurface,
+                              themeInk: preset.themeInk,
+                              snowEnabled: false,
+                              lightsEnabled: false,
+                              ornamentsEnabled: false,
+                            });
+                            notify(
+                              'success',
+                              'Дизайн перемкнено',
+                              `Стиль «${preset.label}» активний для всіх.`
+                            );
+                          } finally {
+                            setSaving(false);
+                          }
+                        }}
+                        className={`text-left rounded-xl p-2.5 border cursor-pointer transition-all ${
+                          active
+                            ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/30 bg-[var(--accent-soft)]'
+                            : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)]/60'
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 mb-1.5">
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-black/20"
+                            style={{ backgroundColor: preset.themeBg }}
+                          />
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-black/20"
+                            style={{ backgroundColor: preset.themeSurface }}
+                          />
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-black/20"
+                            style={{ backgroundColor: preset.themeAccent }}
+                          />
+                        </div>
+                        <div className="font-display text-xs font-bold text-[var(--ink)] truncate">
+                          {preset.label}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <form onSubmit={handleSaveSettings} className="min-card p-6 space-y-5">
+                <h2 className="font-display text-base font-bold text-[var(--ink)]">
+                  Налаштування конкурсу (зберігаються постійно)
+                </h2>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-sm">
                 <div className="space-y-1">
@@ -1298,7 +1389,8 @@ export function AdminPanelView({
                   {saving ? 'Збереження...' : 'Зберегти налаштування'}
                 </button>
               </div>
-            </form>
+              </form>
+            </div>
           )}
 
           {/* VOTING CODES */}
@@ -1519,6 +1611,8 @@ export function AdminPanelView({
               )}
             </div>
           )}
+          {/* TELEGRAM SYNC & /new Design */}
+          {section === 'telegram' && <AdminTelegramTab notify={notify} />}
         </div>
       </div>
     </div>

@@ -424,6 +424,60 @@ service cloud.firestore {
         && data.archivedAt is timestamp;
     }
 
+    function isValidContestHistory(data) {
+      return data.keys().hasAll([
+          'archiveId', 'contestName', 'edition', 'year', 'slogan',
+          'hostCity', 'hostCountry', 'hostCountryCode', 'stages',
+          'brandingNotes', 'trophyTitle', 'keyMoments',
+          'participantsSummary', 'public', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'archiveId', 'contestName', 'edition', 'year', 'slogan',
+          'hostCity', 'hostCountry', 'hostCountryCode', 'stages',
+          'brandingNotes', 'trophyTitle', 'keyMoments',
+          'participantsSummary', 'public', 'updatedAt'
+        ])
+        && data.archiveId is string && data.archiveId.size() <= 128
+        && data.contestName is string && data.contestName.size() > 0 && data.contestName.size() <= 100
+        && data.edition is string && data.edition.size() <= 32
+        && data.year is string && data.year.size() > 0 && data.year.size() <= 12
+        && data.slogan is string && data.slogan.size() <= 200
+        && data.hostCity is string && data.hostCity.size() <= 80
+        && data.hostCountry is string && data.hostCountry.size() <= 80
+        && data.hostCountryCode is string && data.hostCountryCode.size() <= 4
+        && data.stages is string && data.stages.size() <= 400
+        && data.brandingNotes is string && data.brandingNotes.size() <= 500
+        && data.trophyTitle is string && data.trophyTitle.size() <= 120
+        && data.keyMoments is string && data.keyMoments.size() <= 1200
+        && data.participantsSummary is string && data.participantsSummary.size() <= 600
+        && data.public is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCountryHistory(data) {
+      return data.keys().hasAll([
+          'countryId', 'code', 'nameUk', 'nameEn', 'debutYear',
+          'broadcaster', 'profileNotes', 'milestones', 'bestResultNote',
+          'public', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'countryId', 'code', 'nameUk', 'nameEn', 'debutYear',
+          'broadcaster', 'profileNotes', 'milestones', 'bestResultNote',
+          'public', 'updatedAt'
+        ])
+        && isValidId(data.countryId)
+        && data.code is string && data.code.size() >= 2 && data.code.size() <= 4 && data.code.matches('^[A-Z]{2,4}$')
+        && data.nameUk is string && data.nameUk.size() > 0 && data.nameUk.size() <= 60
+        && data.nameEn is string && data.nameEn.size() <= 60
+        && data.debutYear is string && data.debutYear.size() <= 12
+        && data.broadcaster is string && data.broadcaster.size() <= 120
+        && data.profileNotes is string && data.profileNotes.size() <= 1000
+        && data.milestones is string && data.milestones.size() <= 1200
+        && data.bestResultNote is string && data.bestResultNote.size() <= 200
+        && data.public is bool
+        && data.updatedAt is timestamp;
+    }
+
     // ---------- Collection Match Blocks ----------
     match /config/{configId} {
       allow get: if isValidId(configId);
@@ -747,6 +801,46 @@ service cloud.firestore {
         && incoming().archivedAt == existing().archivedAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'public']);
       allow delete: if isAdmin() && isValidId(archiveId);
+    }
+
+    match /contestHistory/{editionId} {
+      allow get: if isValidId(editionId) && (existing().public == true || isAdmin());
+      allow list: if isAdmin() || resource.data.public == true;
+      allow create: if isAdmin()
+        && isValidId(editionId)
+        && isValidContestHistory(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(editionId)
+        && isValidContestHistory(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'archiveId', 'contestName', 'edition', 'year', 'slogan',
+          'hostCity', 'hostCountry', 'hostCountryCode', 'stages',
+          'brandingNotes', 'trophyTitle', 'keyMoments',
+          'participantsSummary', 'public', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(editionId);
+    }
+
+    match /countryHistories/{countryId} {
+      allow get: if isValidId(countryId) && (existing().public == true || isAdmin());
+      allow list: if isAdmin() || resource.data.public == true;
+      allow create: if isAdmin()
+        && isValidId(countryId)
+        && isValidCountryHistory(incoming())
+        && incoming().countryId == countryId
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(countryId)
+        && isValidCountryHistory(incoming())
+        && incoming().countryId == existing().countryId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'code', 'nameUk', 'nameEn', 'debutYear', 'broadcaster',
+          'profileNotes', 'milestones', 'bestResultNote', 'public', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(countryId);
     }
   }
 }

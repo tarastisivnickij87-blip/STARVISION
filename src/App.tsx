@@ -3,25 +3,34 @@ import { LogOut, Menu, Palette, X } from 'lucide-react';
 import { useFirebase } from './lib/FirebaseContext';
 import { signInWithGoogle, signOutAccount } from './lib/firebase';
 import { NotificationItem, NotificationKind } from './shared/types';
-import { FestiveBackdrop } from './components/FestiveBackdrop';
 import { Notifications } from './components/Notifications';
 import { StarVisionLogo } from './components/StarVisionLogo';
 import { AdminPanelView, AdminSection } from './components/minimal/AdminPanelView';
+import { ArchiveHistoryView } from './components/minimal/ArchiveHistoryView';
 import { ChatsView } from './components/minimal/ChatsView';
 import { ComplaintsView } from './components/minimal/ComplaintsView';
 import { ContestsNewsView } from './components/minimal/ContestsNewsView';
+import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
 import { LeaderboardView } from './components/minimal/LeaderboardView';
 import { NavTab, OverviewView } from './components/minimal/OverviewView';
-import { ThemeStudio } from './components/minimal/ThemeStudio';
+import { TelegramFeedView } from './components/minimal/TelegramFeedView';
 import { VotingView } from './components/minimal/VotingView';
 
 export default function App() {
-  const { authReady, user, profile, isAdmin, config, newComplaintsCount, activeTheme } =
-    useFirebase();
+  const {
+    authReady,
+    user,
+    profile,
+    isAdmin,
+    config,
+    newComplaintsCount,
+    telegramDesign,
+    hasLocalThemeOverride,
+  } = useFirebase();
   const [tab, setTab] = useState<NavTab>('home');
   const [adminSection, setAdminSection] = useState<AdminSection>('users');
+  const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [themeDrawerOpen, setThemeDrawerOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const seq = useRef(0);
 
@@ -57,29 +66,45 @@ export default function App() {
 
   const navigate = (next: NavTab) => {
     setTab(next);
+    if (next !== 'archive') setLinkedArchiveId(null);
     setMobileMenu(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const openAdminComplaints = () => {
-    setAdminSection('complaints');
+  const openArchiveEdition = (archiveId: string) => {
+    setLinkedArchiveId(archiveId);
+    setTab('archive');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openAdminSection = (section: AdminSection) => {
+    if (!isAdmin) return;
+    setAdminSection(section);
     navigate('admin');
   };
 
   const navLinks: Array<{ id: NavTab; label: string; dot?: boolean }> = [
     { id: 'home', label: 'Головна' },
-    { id: 'contests', label: 'Конкурси та новини' },
-    { id: 'chats', label: 'Чати' },
+    { id: 'feed', label: 'Стрічка' },
+    { id: 'archive', label: 'Архів' },
+    { id: 'countries', label: 'Країни' },
+    { id: 'contests', label: 'Новини' },
     { id: 'voting', label: 'Голосування' },
     { id: 'results', label: 'Результати' },
+    { id: 'chats', label: 'Чати' },
     { id: 'complaints', label: 'Скарги' },
     ...(isAdmin ? [{ id: 'admin' as NavTab, label: 'Адмін', dot: newComplaintsCount > 0 }] : []),
   ];
 
+  const showTelegramBackdrop = Boolean(
+    !hasLocalThemeOverride && telegramDesign?.active && telegramDesign.imageUrl
+  );
+
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[var(--bg)] flex items-center justify-center p-6">
-        <div className="text-center space-y-3">
+        <div className="sv-ambient-canvas" aria-hidden="true" />
+        <div className="relative z-10 text-center space-y-3">
           <StarVisionLogo size="lg" />
           <p className="text-xs text-[var(--ink-muted)]">Завантаження...</p>
         </div>
@@ -89,14 +114,21 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)]">
-      <FestiveBackdrop theme={activeTheme} />
+      {/* Blurred /new Design background layer when set by admin in Telegram */}
+      {showTelegramBackdrop && telegramDesign?.imageUrl && (
+        <div
+          className="sv-design-photo"
+          style={{ backgroundImage: `url("${telegramDesign.imageUrl}")` }}
+          aria-hidden="true"
+        />
+      )}
 
-      {/* Strict 3-zone single-row header */}
-      <header
-        className="sticky top-0 z-40 backdrop-blur border-b border-[var(--border)]"
-        style={{ backgroundColor: 'var(--header-bg)' }}
-      >
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-6">
+      {/* Ambient gradient canvas refracted by Liquid Glass surfaces */}
+      <div className="sv-ambient-canvas" aria-hidden="true" />
+
+      {/* Strict 3-zone single-row Liquid Glass header */}
+      <header className="sticky top-0 z-40 sv-glass-bar">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <button
             type="button"
             onClick={() => navigate('home')}
@@ -105,7 +137,7 @@ export default function App() {
             <StarVisionLogo size="md" />
           </button>
 
-          <nav className="hidden lg:flex items-center gap-6 text-[13px] font-medium">
+          <nav className="hidden xl:flex items-center gap-4 text-[12px] font-semibold">
             {navLinks.map((link) => {
               const active = tab === link.id;
               return (
@@ -113,7 +145,7 @@ export default function App() {
                   key={link.id}
                   type="button"
                   onClick={() => navigate(link.id)}
-                  className={`whitespace-nowrap shrink-0 cursor-pointer pb-0.5 border-b-2 transition-colors flex items-center gap-1.5 ${
+                  className={`whitespace-nowrap shrink-0 cursor-pointer pb-1 border-b-2 transition-all flex items-center gap-1 ${
                     active
                       ? 'text-[var(--ink)] border-[var(--accent)]'
                       : 'text-[var(--ink-muted)] border-transparent hover:text-[var(--ink)]'
@@ -130,19 +162,32 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Design switcher shortcut visible strictly to admin */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => openAdminSection('theme')}
+                className="hidden sm:inline-flex p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
+                title="Дизайн сайту (Адмін)"
+                aria-label="Дизайн сайту"
+              >
+                <Palette className="w-4 h-4" />
+              </button>
+            )}
+
             {user ? (
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2">
                 <div className="hidden sm:flex items-center gap-2 text-xs">
                   {user.photoURL ? (
                     <img
                       src={user.photoURL}
                       alt={user.displayName || ''}
                       referrerPolicy="no-referrer"
-                      className="w-6 h-6 rounded-full border border-[var(--border)] object-cover"
+                      className="w-7 h-7 rounded-full border border-[var(--border-strong)] object-cover"
                     />
                   ) : null}
-                  <span className="font-medium text-[var(--ink)] max-w-[120px] truncate">
+                  <span className="font-semibold text-[var(--ink)] max-w-[110px] truncate">
                     {profile?.nickname || user.displayName || 'Акаунт'}
                   </span>
                 </div>
@@ -160,7 +205,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={handleSignIn}
-                className="min-btn-primary rounded-lg px-3.5 py-1.5 text-xs font-medium whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-btn-primary px-4 py-2 text-xs whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Увійти
               </button>
@@ -169,7 +214,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMobileMenu((v) => !v)}
-              className="lg:hidden p-1.5 text-[var(--ink)] cursor-pointer"
+              className="xl:hidden p-1.5 text-[var(--ink)] cursor-pointer"
               aria-label="Меню"
             >
               {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -178,97 +223,113 @@ export default function App() {
         </div>
 
         {mobileMenu && (
-          <div className="lg:hidden border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 space-y-1">
+          <div className="xl:hidden border-t border-[var(--border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 py-3 space-y-1">
             {navLinks.map((link) => (
               <button
                 key={link.id}
                 type="button"
                 onClick={() => navigate(link.id)}
-                className={`block w-full text-left rounded-lg px-3 py-2 text-sm font-medium cursor-pointer ${
+                className={`block w-full text-left rounded-xl px-3 py-2 text-sm font-semibold cursor-pointer transition-colors ${
                   tab === link.id
                     ? 'bg-[var(--surface-muted)] text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 {link.label}
                 {link.dot ? ` (${newComplaintsCount})` : ''}
               </button>
             ))}
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenu(false);
-                setThemeDrawerOpen(true);
-              }}
-              className="w-full flex items-center gap-2 text-left rounded-lg px-3 py-2 text-sm font-medium text-[var(--accent)] cursor-pointer"
-            >
-              <Palette className="w-4 h-4" />
-              Дизайн і кольори
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenu(false);
+                  openAdminSection('theme');
+                }}
+                className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2 text-sm font-semibold text-[var(--accent)] cursor-pointer"
+              >
+                <Palette className="w-4 h-4" />
+                Дизайн сайту
+              </button>
+            )}
           </div>
         )}
       </header>
 
-      <main
-        className={`relative z-20 flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 lg:px-8 ${
-          activeTheme.festiveMode && activeTheme.lightsEnabled ? 'pt-10 sm:pt-11' : 'pt-6 sm:pt-8'
-        }`}
-      >
-        {tab === 'home' && (
-          <OverviewView
-            onNavigate={navigate}
-            onSignIn={handleSignIn}
-            onOpenTheme={() => setThemeDrawerOpen(true)}
-          />
-        )}
-        {tab === 'contests' && <ContestsNewsView notify={notify} />}
-        {tab === 'chats' && <ChatsView onSignIn={handleSignIn} notify={notify} />}
-        {tab === 'voting' && <VotingView onSignIn={handleSignIn} notify={notify} />}
-        {tab === 'results' && <LeaderboardView />}
-        {tab === 'complaints' && (
-          <ComplaintsView
-            onSignIn={handleSignIn}
-            onOpenAdminComplaints={openAdminComplaints}
-            notify={notify}
-          />
-        )}
-        {tab === 'admin' && (
-          <AdminPanelView
-            initialSection={adminSection}
-            onSignIn={handleSignIn}
-            notify={notify}
-          />
-        )}
+      <main className="relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+        <div key={tab} className="sv-view-enter">
+          {tab === 'home' && (
+            <OverviewView
+              onNavigate={navigate}
+              onSignIn={handleSignIn}
+              onOpenTheme={() => openAdminSection('theme')}
+            />
+          )}
+          {tab === 'feed' && <TelegramFeedView notify={notify} />}
+          {tab === 'archive' && (
+            <ArchiveHistoryView initialArchiveId={linkedArchiveId} notify={notify} />
+          )}
+          {tab === 'countries' && (
+            <CountryHistoriesView onOpenArchive={openArchiveEdition} notify={notify} />
+          )}
+          {tab === 'contests' && <ContestsNewsView notify={notify} />}
+          {tab === 'chats' && <ChatsView onSignIn={handleSignIn} notify={notify} />}
+          {tab === 'voting' && <VotingView onSignIn={handleSignIn} notify={notify} />}
+          {tab === 'results' && <LeaderboardView />}
+          {tab === 'complaints' && (
+            <ComplaintsView
+              onSignIn={handleSignIn}
+              onOpenAdminComplaints={() => openAdminSection('complaints')}
+              notify={notify}
+            />
+          )}
+          {tab === 'admin' && (
+            <AdminPanelView
+              initialSection={adminSection}
+              onSignIn={handleSignIn}
+              notify={notify}
+            />
+          )}
+        </div>
       </main>
 
-      <footer className="relative z-20 border-t border-[var(--border)] bg-[var(--surface)] mt-auto">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--ink-muted)]">
+      <footer className="relative z-20 sv-glass-footer mt-auto">
+        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--ink-muted)]">
           <div className="flex items-center gap-3">
             <StarVisionLogo size="sm" />
             <span>{config.footerText}</span>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => openAdminSection('theme')}
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)] hover:text-[var(--accent)] cursor-pointer whitespace-nowrap"
+              >
+                <Palette className="w-3.5 h-3.5" />
+                Дизайн сайту
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => setThemeDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 font-medium text-[var(--ink)] hover:text-[var(--accent)] cursor-pointer whitespace-nowrap"
+              onClick={() => navigate('feed')}
+              className="hover:text-[var(--ink)] cursor-pointer"
             >
-              <Palette className="w-3.5 h-3.5" />
-              {activeTheme.festiveMode ? 'Різдвяний дизайн' : 'Дизайн і кольори'}
+              Стрічка
             </button>
             <button
               type="button"
-              onClick={() => navigate('contests')}
+              onClick={() => navigate('archive')}
               className="hover:text-[var(--ink)] cursor-pointer"
             >
-              Новини
+              Архів
             </button>
             <button
               type="button"
-              onClick={() => navigate('chats')}
+              onClick={() => navigate('countries')}
               className="hover:text-[var(--ink)] cursor-pointer"
             >
-              Чати
+              Країни
             </button>
             <button
               type="button"
@@ -280,28 +341,6 @@ export default function App() {
           </div>
         </div>
       </footer>
-
-      {/* Quick Theme & Christmas Mode Drawer */}
-      {themeDrawerOpen && (
-        <div
-          className="fixed inset-0 z-50 flex justify-end bg-black/40 backdrop-blur-[2px]"
-          onClick={() => setThemeDrawerOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Оформлення та кольори"
-        >
-          <div
-            className="w-full max-w-sm h-full bg-[var(--surface)] border-l border-[var(--border)] p-5 sm:p-6 overflow-y-auto min-scroll shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ThemeStudio
-              compact
-              onClose={() => setThemeDrawerOpen(false)}
-              notify={notify}
-            />
-          </div>
-        </div>
-      )}
 
       <Notifications items={notifications} onDismiss={dismissNotification} />
     </div>

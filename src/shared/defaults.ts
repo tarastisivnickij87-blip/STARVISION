@@ -48,15 +48,15 @@ export const THEME_PRESETS: Record<ThemePreset, ThemeColors> = {
   },
 };
 
-export const HERO_STAGE_IMAGE = '/src/assets/images/hero_christmas_stage_1797706144900.jpg';
+export const HERO_STAGE_IMAGE = '/src/assets/images/modern_gala_stage_1798385862609.jpg';
 export const HOST_CITY_IMAGE = '/src/assets/images/host_city_winter_1797706145503.jpg';
 export const TROPHY_IMAGE = '/src/assets/images/trophy_starvision_1797706144017.jpg';
 
 export const DEFAULT_SETTINGS: ContestSettings = {
   contestName: 'STAR VISION 09',
-  mainTitle: 'STAR VISION 09 — Grand Winter Final',
-  slogan: 'Voices Across Borders, One Winter Star',
-  sloganUk: 'Голоси без кордонів, одна зимова зірка',
+  mainTitle: 'STAR VISION 09 — Grand Final',
+  slogan: 'Voices Across Borders, One Stage',
+  sloganUk: 'Голоси без кордонів, одна сцена',
   hostCity: 'Istanbul',
   hostCityUk: 'Стамбул',
   hostCountry: 'Türkiye',
@@ -65,15 +65,15 @@ export const DEFAULT_SETTINGS: ContestSettings = {
   contestYear: '2026',
   customLogoUrl: '',
   backgroundImageUrl: HERO_STAGE_IMAGE,
-  headerNote: 'Christmas & New Year Gala Edition',
+  headerNote: 'International Music Competition',
   footerText: 'STAR VISION 09 International Music Competition. All votes validated and saved on the server.',
-  themePreset: 'christmas',
+  themePreset: 'classic',
   fontPairing: 'cinzel-jakarta',
-  colors: { ...THEME_PRESETS.christmas },
+  colors: { ...THEME_PRESETS.classic },
   effects: {
-    snowEnabled: true,
-    lightsEnabled: true,
-    ornamentsEnabled: true,
+    snowEnabled: false,
+    lightsEnabled: false,
+    ornamentsEnabled: false,
     glowEnabled: true,
   },
   juryOpen: true,

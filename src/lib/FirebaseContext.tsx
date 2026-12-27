@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useContext, useEffect, useState } from 'react';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   collection,
@@ -16,13 +16,18 @@ import {
   testConnection,
 } from './firebase';
 import {
+  createArchiveWithId,
   ensureUserProfile,
   initializeCoreDatabase,
   makeDefaultConfig,
+  saveCountry,
 } from './firestoreService';
+import { isPastSeasonSong } from './telegramSongParser';
 import {
   ComplaintItem,
   ContestEdition,
+  ContestHistoryRecord,
+  CountryHistoryRecord,
   FirestoreArchive,
   FirestoreCountry,
   FirestoreJuryVote,
@@ -32,10 +37,21 @@ import {
   UserPublicProfile,
 } from './firestoreTypes';
 import {
+  fetchTelegramFeed,
+  makeUnreachableStatus,
+  TELEGRAM_SYNC_INTERVAL_MS,
+  TelegramDesignHistoryItem,
+  TelegramDesignState,
+  TelegramDetectedSong,
+  TelegramFeedPayload,
+  TelegramPost,
+  TelegramStatus,
+  triggerTelegramSync,
+} from './telegramClient';
+import {
   applyThemeToDocument,
-  DEFAULT_THEME_SETTINGS,
-  loadLocalThemeOverride,
-  saveLocalThemeOverride,
+  clearLegacyLocalThemeOverride,
+  sanitizeToModernTheme,
   ThemeSettings,
 } from './themes';
 
@@ -52,6 +68,8 @@ interface FirebaseContextValue {
   contests: ContestEdition[];
   news: NewsPost[];
   archives: FirestoreArchive[];
+  contestHistories: ContestHistoryRecord[];
+  countryHistories: CountryHistoryRecord[];
   juryVotes: FirestoreJuryVote[];
   teleVotes: FirestoreTeleVote[];
   complaints: ComplaintItem[];
@@ -62,6 +80,22 @@ interface FirebaseContextValue {
   setLocalTheme: (theme: ThemeSettings) => void;
   resetLocalTheme: () => void;
   refreshProfile: (p: UserPublicProfile) => void;
+  // Real-time Telegram channel sync & /new Design state
+  telegramPosts: TelegramPost[];
+  telegramSongs: TelegramDetectedSong[];
+  telegramStatus: TelegramStatus;
+  telegramDesign: TelegramDesignState | null;
+  telegramDesignHistory: TelegramDesignHistoryItem[];
+  telegramLoading: boolean;
+  telegramSyncing: boolean;
+  telegramSecondsLeft: number;
+  autoImportSongs: boolean;
+  setAutoImportSongs: (enabled: boolean) => void;
+  importTelegramSongs: (songsToImport?: TelegramDetectedSong[]) => Promise<number>;
+  importPastSeasonSongs: (
+    songsToArchive?: TelegramDetectedSong[]
+  ) => Promise<{ editions: number; songs: number }>;
+  refreshTelegramFeed: (manual?: boolean) => Promise<{ ok: boolean; message: string }>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -77,55 +111,178 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [contests, setContests] = useState<ContestEdition[]>([]);
   const [news, setNews] = useState<NewsPost[]>([]);
   const [archives, setArchives] = useState<FirestoreArchive[]>([]);
+  const [contestHistories, setContestHistories] = useState<ContestHistoryRecord[]>([]);
+  const [countryHistories, setCountryHistories] = useState<CountryHistoryRecord[]>([]);
   const [juryVotes, setJuryVotes] = useState<FirestoreJuryVote[]>([]);
   const [teleVotes, setTeleVotes] = useState<FirestoreTeleVote[]>([]);
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
   const [directoryUsers, setDirectoryUsers] = useState<UserPublicProfile[]>([]);
-  const [localThemeOverride, setLocalThemeOverride] = useState<Partial<ThemeSettings> | null>(() =>
-    loadLocalThemeOverride()
-  );
-
-  const serverTheme: ThemeSettings = {
-    festiveMode: Boolean(config.festiveMode),
-    themeSurfaceMode: config.themeSurfaceMode === 'dark' ? 'dark' : 'light',
-    themePreset: config.themePreset || DEFAULT_THEME_SETTINGS.themePreset,
-    themeAccent: config.themeAccent || DEFAULT_THEME_SETTINGS.themeAccent,
-    themeBg: config.themeBg || DEFAULT_THEME_SETTINGS.themeBg,
-    themeSurface: config.themeSurface || DEFAULT_THEME_SETTINGS.themeSurface,
-    themeInk: config.themeInk || DEFAULT_THEME_SETTINGS.themeInk,
-    snowEnabled: config.snowEnabled ?? DEFAULT_THEME_SETTINGS.snowEnabled,
-    lightsEnabled: config.lightsEnabled ?? DEFAULT_THEME_SETTINGS.lightsEnabled,
-    ornamentsEnabled: config.ornamentsEnabled ?? DEFAULT_THEME_SETTINGS.ornamentsEnabled,
-  };
-
-  const activeTheme: ThemeSettings = localThemeOverride
-    ? { ...serverTheme, ...localThemeOverride }
-    : serverTheme;
-
-  const setLocalTheme = (next: ThemeSettings) => {
-    setLocalThemeOverride(next);
-    saveLocalThemeOverride(next);
-  };
-
-  const resetLocalTheme = () => {
-    setLocalThemeOverride(null);
-    saveLocalThemeOverride(null);
-  };
+  // Strictly admin-only live design preview (never saved to visitor localStorage)
+  const [adminPreviewTheme, setAdminPreviewTheme] = useState<ThemeSettings | null>(null);
 
   useEffect(() => {
-    applyThemeToDocument(activeTheme);
-  }, [
-    activeTheme.festiveMode,
-    activeTheme.themeSurfaceMode,
-    activeTheme.themePreset,
-    activeTheme.themeAccent,
-    activeTheme.themeBg,
-    activeTheme.themeSurface,
-    activeTheme.themeInk,
-    activeTheme.snowEnabled,
-    activeTheme.lightsEnabled,
-    activeTheme.ornamentsEnabled,
-  ]);
+    // Wipe any old local user overrides so everyone sees only the admin's global design
+    clearLegacyLocalThemeOverride();
+  }, []);
+
+  // Telegram live sync state (strictly real data — empty until configured)
+  const [telegramPosts, setTelegramPosts] = useState<TelegramPost[]>([]);
+  const [telegramSongs, setTelegramSongs] = useState<TelegramDetectedSong[]>([]);
+  const [autoImportSongs, setAutoImportSongsState] = useState<boolean>(() => {
+    try {
+      const saved = window.localStorage.getItem('sv09_auto_import_songs');
+      return saved === null ? true : saved === 'true';
+    } catch {
+      return true;
+    }
+  });
+  const autoImportedIdsRef = useRef<Set<string>>(new Set());
+  const importingSongsRef = useRef(false);
+  const [countriesReady, setCountriesReady] = useState(false);
+
+  const setAutoImportSongs = useCallback((enabled: boolean) => {
+    setAutoImportSongsState(enabled);
+    try {
+      window.localStorage.setItem('sv09_auto_import_songs', enabled ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const [telegramStatus, setTelegramStatus] = useState<TelegramStatus>(() => ({
+    configured: false,
+    hasAdminTelegramId: false,
+    hasWebhookSecret: false,
+    pollingEnabled: false,
+    syncIntervalSeconds: 60,
+    lastSyncedAt: null,
+    lastSyncStatus: 'idle',
+    lastSyncMessage: '',
+    channelTitle: '',
+    channelUsername: '',
+    postCount: 0,
+    hasCustomDesign: false,
+  }));
+  const [telegramDesign, setTelegramDesign] = useState<TelegramDesignState | null>(null);
+  const [telegramDesignHistory, setTelegramDesignHistory] = useState<TelegramDesignHistoryItem[]>([]);
+  const [telegramLoading, setTelegramLoading] = useState(true);
+  const [telegramSyncing, setTelegramSyncing] = useState(false);
+  const [telegramSecondsLeft, setTelegramSecondsLeft] = useState(60);
+
+  const applyTelegramPayload = useCallback((payload: TelegramFeedPayload) => {
+    setTelegramStatus(payload.status);
+    setTelegramPosts(Array.isArray(payload.posts) ? payload.posts : []);
+    setTelegramSongs(Array.isArray(payload.detectedSongs) ? payload.detectedSongs : []);
+    setTelegramDesign(payload.activeDesign || null);
+    setTelegramDesignHistory(
+      Array.isArray(payload.designHistory) ? payload.designHistory : []
+    );
+    setTelegramSecondsLeft(payload.status?.syncIntervalSeconds || 60);
+  }, []);
+
+  const refreshTelegramFeed = useCallback(
+    async (manual = false): Promise<{ ok: boolean; message: string }> => {
+      if (manual) {
+        setTelegramSyncing(true);
+        try {
+          const result = await triggerTelegramSync();
+          if (result.feed) {
+            applyTelegramPayload(result.feed);
+          } else if (result.status === 'unreachable') {
+            setTelegramStatus(makeUnreachableStatus());
+          }
+          setTelegramSecondsLeft(60);
+          return { ok: Boolean(result.ok), message: result.message || '' };
+        } finally {
+          setTelegramSyncing(false);
+          setTelegramLoading(false);
+        }
+      }
+
+      const payload = await fetchTelegramFeed();
+      if (payload) {
+        applyTelegramPayload(payload);
+        setTelegramLoading(false);
+        return { ok: true, message: payload.status.lastSyncMessage };
+      } else {
+        setTelegramStatus(makeUnreachableStatus());
+        setTelegramLoading(false);
+        setTelegramSecondsLeft(60);
+        return { ok: false, message: 'Серверний API Telegram недоступний.' };
+      }
+    },
+    [applyTelegramPayload]
+  );
+
+  // Automatic 60-second Telegram sync + SSE instant updates
+  useEffect(() => {
+    refreshTelegramFeed(false);
+
+    const pollTimer = window.setInterval(() => {
+      refreshTelegramFeed(false);
+    }, TELEGRAM_SYNC_INTERVAL_MS);
+
+    const tickTimer = window.setInterval(() => {
+      setTelegramSecondsLeft((prev) => (prev <= 1 ? 60 : prev - 1));
+    }, 1000);
+
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/stream');
+      es.addEventListener('telegram:updated', (event: MessageEvent) => {
+        try {
+          const parsed = JSON.parse(event.data) as { feed?: TelegramFeedPayload };
+          if (parsed?.feed) {
+            applyTelegramPayload(parsed.feed);
+          } else {
+            refreshTelegramFeed(false);
+          }
+        } catch {
+          refreshTelegramFeed(false);
+        }
+      });
+      es.onerror = () => {
+        es?.close();
+        es = null;
+      };
+    } catch {
+      // Static hosts without /api/stream still gracefully use the 60s poll
+    }
+
+    return () => {
+      window.clearInterval(pollTimer);
+      window.clearInterval(tickTimer);
+      es?.close();
+    };
+  }, [applyTelegramPayload, refreshTelegramFeed]);
+
+  const serverTheme: ThemeSettings = sanitizeToModernTheme({
+    festiveMode: false,
+    themeSurfaceMode: config.themeSurfaceMode,
+    themePreset: config.themePreset,
+    themeAccent: config.themeAccent,
+    themeBg: config.themeBg,
+    themeSurface: config.themeSurface,
+    themeInk: config.themeInk,
+    snowEnabled: false,
+    lightsEnabled: false,
+    ornamentsEnabled: false,
+  });
+
+  // Telegram /new Design palette applies automatically when active (admin-only Telegram ID verified on server)
+  const designTheme: ThemeSettings | null =
+    telegramDesign?.active && telegramDesign.palette
+      ? sanitizeToModernTheme({
+          ...serverTheme,
+          festiveMode: false,
+          themeSurfaceMode: telegramDesign.palette.themeSurfaceMode,
+          themePreset: `telegram-v${telegramDesign.version}`,
+          themeBg: telegramDesign.palette.themeBg,
+          themeSurface: telegramDesign.palette.themeSurface,
+          themeInk: telegramDesign.palette.themeInk,
+          themeAccent: telegramDesign.palette.themeAccent,
+        })
+      : null;
 
   const isAdmin = Boolean(
     user?.emailVerified &&
@@ -133,6 +290,42 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   );
   const isCurator = isAdmin || profile?.role === 'curator';
   const isStaff = isAdmin || profile?.role === 'curator' || profile?.role === 'jury';
+
+  const activeTheme: ThemeSettings =
+    isAdmin && adminPreviewTheme ? adminPreviewTheme : designTheme || serverTheme;
+
+  const setLocalTheme = (next: ThemeSettings) => {
+    // Only the authenticated administrator may preview or change the design
+    if (!isAdmin) return;
+    setAdminPreviewTheme(sanitizeToModernTheme(next));
+  };
+
+  const resetLocalTheme = () => {
+    setAdminPreviewTheme(null);
+    clearLegacyLocalThemeOverride();
+  };
+
+  useEffect(() => {
+    const highlights =
+      !adminPreviewTheme && telegramDesign?.active && telegramDesign.palette
+        ? {
+            highlightA: telegramDesign.palette.highlightA,
+            highlightB: telegramDesign.palette.highlightB,
+          }
+        : undefined;
+    applyThemeToDocument(activeTheme, highlights);
+  }, [
+    activeTheme.themeSurfaceMode,
+    activeTheme.themePreset,
+    activeTheme.themeAccent,
+    activeTheme.themeBg,
+    activeTheme.themeSurface,
+    activeTheme.themeInk,
+    adminPreviewTheme,
+    telegramDesign?.active,
+    telegramDesign?.palette?.highlightA,
+    telegramDesign?.palette?.highlightB,
+  ]);
 
   useEffect(() => {
     testConnection();
@@ -203,11 +396,224 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         const list = snap.docs
           .map((d) => d.data() as FirestoreCountry)
           .sort((a, b) => a.runningOrder - b.runningOrder);
+        setCountriesReady(true);
         setCountries(list);
       },
       (err) => console.error('Countries listener error:', err)
     );
   }, [authReady, isAdmin]);
+
+  const importTelegramSongs = useCallback(
+    async (songsToImport?: TelegramDetectedSong[]): Promise<number> => {
+      if (!isAdmin || importingSongsRef.current) return 0;
+      const list = songsToImport ?? telegramSongs;
+      if (list.length === 0) return 0;
+
+      importingSongsRef.current = true;
+      let added = 0;
+      try {
+        const existingCodes = new Set(countries.map((c) => c.code.toUpperCase()));
+        const existingIds = new Set(countries.map((c) => c.id.toLowerCase()));
+        const existingTracks = new Set(
+          countries.map((c) => `${c.artist.trim().toLowerCase()}::${c.songTitle.trim().toLowerCase()}`)
+        );
+        let nextOrder = countries.reduce((max, c) => Math.max(max, c.runningOrder || 0), 0) + 1;
+
+        for (const song of list) {
+          const cleanCodeRaw = (song.countryCode || '').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+          const cleanCode = cleanCodeRaw.length >= 2 ? cleanCodeRaw : 'XX';
+          const artist = (song.artist || '').trim();
+          const songTitle = (song.songTitle || '').trim();
+          if (!artist || !songTitle) continue;
+
+          const trackKey = `${artist.toLowerCase()}::${songTitle.toLowerCase()}`;
+          if (cleanCode !== 'XX' && existingCodes.has(cleanCode)) continue;
+          if (existingTracks.has(trackKey)) continue;
+
+          let id = cleanCode !== 'XX' ? cleanCode.toLowerCase() : `song_${song.messageId}`;
+          if (existingIds.has(id.toLowerCase())) {
+            id = `song_${song.messageId}`;
+          }
+          if (existingIds.has(id.toLowerCase())) continue;
+
+          if (nextOrder > 200) break;
+
+          const nameUk = (song.countryNameUk || song.countryNameEn || (cleanCode !== 'XX' ? cleanCode : 'Учасник')).trim();
+          const nameEn = (song.countryNameEn || song.countryNameUk || (cleanCode !== 'XX' ? cleanCode : 'Entry')).trim();
+
+          await saveCountry({
+            id,
+            code: cleanCode,
+            nameUk,
+            nameEn,
+            artist,
+            nickname: artist.slice(0, 50),
+            songTitle,
+            duration: (song.duration || '03:00').trim() || '03:00',
+            runningOrder: nextOrder,
+            performanceInfoUk: 'Автоматично додано з Telegram',
+            performanceInfo: 'Auto-imported from Telegram',
+            curatorUid: '',
+            active: true,
+          });
+
+          existingCodes.add(cleanCode);
+          existingIds.add(id.toLowerCase());
+          existingTracks.add(trackKey);
+          nextOrder += 1;
+          added += 1;
+        }
+      } finally {
+        importingSongsRef.current = false;
+      }
+      return added;
+    },
+    [isAdmin, telegramSongs, countries]
+  );
+
+  const importPastSeasonSongs = useCallback(
+    async (
+      songsToArchive?: TelegramDetectedSong[]
+    ): Promise<{ editions: number; songs: number }> => {
+      if (!isAdmin) return { editions: 0, songs: 0 };
+      const list = songsToArchive ?? telegramSongs;
+      if (list.length === 0) return { editions: 0, songs: 0 };
+
+      const groups = new Map<string, TelegramDetectedSong[]>();
+      for (const song of list) {
+        const key = (song.season || (song.year ? `Y${song.year}` : '')).trim();
+        if (!key) continue;
+        const arr = groups.get(key) || [];
+        arr.push(song);
+        groups.set(key, arr);
+      }
+
+      const existingIds = new Set(archives.map((a) => a.id.toLowerCase()));
+      let editionsAdded = 0;
+      let songsAdded = 0;
+
+      for (const [key, seasonSongs] of groups.entries()) {
+        const safeKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+        if (!safeKey) continue;
+        const archiveId = `tg_arch_${safeKey}`;
+        if (existingIds.has(archiveId)) continue;
+
+        const deduped: TelegramDetectedSong[] = [];
+        const seen = new Set<string>();
+        for (const s of seasonSongs) {
+          const trackKey = `${s.countryCode.toUpperCase()}::${s.artist.toLowerCase()}::${s.songTitle.toLowerCase()}`;
+          if (seen.has(trackKey)) continue;
+          seen.add(trackKey);
+          deduped.push(s);
+        }
+        if (deduped.length === 0) continue;
+
+        const sorted = [...deduped].sort((a, b) => {
+          const ra = a.rank ?? 999;
+          const rb = b.rank ?? 999;
+          if (ra !== rb) return ra - rb;
+          const pa = a.points ?? 0;
+          const pb = b.points ?? 0;
+          if (pb !== pa) return pb - pa;
+          return new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime();
+        });
+
+        const standings = sorted.slice(0, 60).map((s, idx) => {
+          const cleanCodeRaw = (s.countryCode || '').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+          const code = cleanCodeRaw.length >= 2 ? cleanCodeRaw : 'XX';
+          const jury = s.juryPoints ?? 0;
+          const tele = s.telePoints ?? 0;
+          const total = s.points ?? jury + tele;
+          return {
+            rank: s.rank ?? idx + 1,
+            countryId: code !== 'XX' ? code.toLowerCase() : `song_${s.messageId}`,
+            code,
+            nameUk: s.countryNameUk || s.countryNameEn || code,
+            nameEn: s.countryNameEn || s.countryNameUk || code,
+            artist: s.artist,
+            songTitle: s.songTitle,
+            juryPoints: jury,
+            telePoints: tele,
+            totalPoints: total,
+          };
+        });
+
+        const winner = standings[0];
+        const seasonYear =
+          sorted.find((s) => s.year)?.year ||
+          String(new Date(sorted[0].publishedAt).getFullYear());
+        const prettyTitle = key.startsWith('SV')
+          ? `STAR VISION ${key.slice(2)} (${seasonYear})`
+          : `Сезон ${seasonYear}`;
+
+        await createArchiveWithId(archiveId, {
+          title: prettyTitle,
+          contestName: key.startsWith('SV') ? `STAR VISION ${key.slice(2)}` : 'STAR VISION',
+          contestYear: seasonYear,
+          hostCity: '',
+          hostCountry: 'Telegram архів',
+          winnerCountryId: winner.countryId,
+          winnerCode: winner.code,
+          winnerNameUk: winner.nameUk,
+          winnerNameEn: winner.nameEn,
+          winnerArtist: winner.artist,
+          winnerSong: winner.songTitle,
+          winnerTotalPoints: winner.totalPoints,
+          standings,
+          juryBallotsCount: 0,
+          teleBallotsCount: 0,
+          public: true,
+        });
+
+        existingIds.add(archiveId);
+        editionsAdded += 1;
+        songsAdded += standings.length;
+      }
+
+      return { editions: editionsAdded, songs: songsAdded };
+    },
+    [isAdmin, telegramSongs, archives]
+  );
+
+  // Automatic non-destructive song import for the authenticated admin
+  // Current-season songs -> countries; Past-season songs -> archives (preserving all existing records)
+  useEffect(() => {
+    if (!isAdmin || !configExists || !autoImportSongs || !countriesReady) return;
+    if (telegramSongs.length === 0) return;
+
+    const unseen = telegramSongs.filter((s) => !autoImportedIdsRef.current.has(s.id));
+    if (unseen.length === 0) return;
+
+    unseen.forEach((s) => autoImportedIdsRef.current.add(s.id));
+
+    const pastSongs = unseen.filter((s) =>
+      isPastSeasonSong(s, config.contestName, config.contestYear)
+    );
+    const currentSongs = unseen.filter(
+      (s) => !isPastSeasonSong(s, config.contestName, config.contestYear)
+    );
+
+    if (currentSongs.length > 0) {
+      importTelegramSongs(currentSongs).catch((err) =>
+        console.error('Auto-import Telegram songs failed:', err)
+      );
+    }
+    if (pastSongs.length > 0) {
+      importPastSeasonSongs(pastSongs).catch((err) =>
+        console.error('Auto-import past season songs failed:', err)
+      );
+    }
+  }, [
+    isAdmin,
+    configExists,
+    autoImportSongs,
+    countriesReady,
+    telegramSongs,
+    config.contestName,
+    config.contestYear,
+    importTelegramSongs,
+    importPastSeasonSongs,
+  ]);
 
   // Contests (editions)
   useEffect(() => {
@@ -263,6 +669,42 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setArchives(list);
       },
       (err) => console.error('Archives listener error:', err)
+    );
+  }, [authReady, isAdmin]);
+
+  // Extended Contest History Archive
+  useEffect(() => {
+    if (!authReady) return;
+    const q = isAdmin
+      ? query(collection(db, 'contestHistory'), limit(60))
+      : query(collection(db, 'contestHistory'), where('public', '==', true), limit(60));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestHistoryRecord, 'id'>) }))
+          .sort((a, b) => b.year.localeCompare(a.year));
+        setContestHistories(list);
+      },
+      (err) => console.error('Contest history listener error:', err)
+    );
+  }, [authReady, isAdmin]);
+
+  // Country Histories
+  useEffect(() => {
+    if (!authReady) return;
+    const q = isAdmin
+      ? query(collection(db, 'countryHistories'), limit(120))
+      : query(collection(db, 'countryHistories'), where('public', '==', true), limit(120));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as CountryHistoryRecord)
+          .sort((a, b) => a.nameUk.localeCompare(b.nameUk, 'uk'));
+        setCountryHistories(list);
+      },
+      (err) => console.error('Country histories listener error:', err)
     );
   }, [authReady, isAdmin]);
 
@@ -372,16 +814,31 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         contests,
         news,
         archives,
+        contestHistories,
+        countryHistories,
         juryVotes,
         teleVotes,
         complaints,
         newComplaintsCount,
         directoryUsers,
         activeTheme,
-        hasLocalThemeOverride: Boolean(localThemeOverride),
+        hasLocalThemeOverride: Boolean(isAdmin && adminPreviewTheme),
         setLocalTheme,
         resetLocalTheme,
         refreshProfile: setProfile,
+        telegramPosts,
+        telegramSongs,
+        telegramStatus,
+        telegramDesign,
+        telegramDesignHistory,
+        telegramLoading,
+        telegramSyncing,
+        telegramSecondsLeft,
+        autoImportSongs,
+        setAutoImportSongs,
+        importTelegramSongs,
+        importPastSeasonSongs,
+        refreshTelegramFeed,
       }}
     >
       {children}

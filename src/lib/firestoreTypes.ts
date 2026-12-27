@@ -213,6 +213,39 @@ export interface FirestoreArchive {
   archivedAt?: Timestamp;
 }
 
+export interface ContestHistoryRecord {
+  id: string;
+  archiveId: string;
+  contestName: string;
+  edition: string;
+  year: string;
+  slogan: string;
+  hostCity: string;
+  hostCountry: string;
+  hostCountryCode: string;
+  stages: string;
+  brandingNotes: string;
+  trophyTitle: string;
+  keyMoments: string;
+  participantsSummary: string;
+  public: boolean;
+  updatedAt?: Timestamp;
+}
+
+export interface CountryHistoryRecord {
+  countryId: string;
+  code: string;
+  nameUk: string;
+  nameEn: string;
+  debutYear: string;
+  broadcaster: string;
+  profileNotes: string;
+  milestones: string;
+  bestResultNote: string;
+  public: boolean;
+  updatedAt?: Timestamp;
+}
+
 export interface FirestoreLeaderboardRow {
   rank: number;
   country: FirestoreCountry;

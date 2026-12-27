@@ -17,205 +17,160 @@ export interface ThemePresetDefinition extends ThemeSettings {
   id: string;
   label: string;
   description: string;
+  highlightA: string;
+  highlightB: string;
 }
 
 export const THEME_PRESETS: ThemePresetDefinition[] = [
-  // Minimalist presets
   {
-    id: 'minimal-graphite',
-    label: 'Графіт',
-    description: 'Світлий мінімалізм із графітовим акцентом',
+    id: 'obsidian-liquid',
+    label: 'Обсидіан',
+    description: 'Темна сцена Liquid Glass із неоновим ціаном та індиго',
     festiveMode: false,
-    themeSurfaceMode: 'light',
-    themePreset: 'minimal-graphite',
-    themeAccent: '#111827',
-    themeBg: '#F7F7F5',
-    themeSurface: '#FFFFFF',
-    themeInk: '#111827',
+    themeSurfaceMode: 'dark',
+    themePreset: 'obsidian-liquid',
+    themeAccent: '#38BDF8',
+    themeBg: '#070B14',
+    themeSurface: '#0F172A',
+    themeInk: '#F1F5F9',
+    highlightA: '#38BDF8',
+    highlightB: '#818CF8',
     snowEnabled: false,
     lightsEnabled: false,
     ornamentsEnabled: false,
   },
   {
-    id: 'minimal-crimson',
-    label: 'Рубін',
-    description: 'Світла основа з насиченим червоним',
+    id: 'aurora-glass',
+    label: 'Аврора',
+    description: 'Глибока ніч зі смарагдово-бірюзовим сяйвом',
     festiveMode: false,
-    themeSurfaceMode: 'light',
-    themePreset: 'minimal-crimson',
-    themeAccent: '#B91C1C',
-    themeBg: '#F8F7F6',
-    themeSurface: '#FFFFFF',
-    themeInk: '#111827',
+    themeSurfaceMode: 'dark',
+    themePreset: 'aurora-glass',
+    themeAccent: '#2DD4BF',
+    themeBg: '#061114',
+    themeSurface: '#0D2126',
+    themeInk: '#ECFEFF',
+    highlightA: '#2DD4BF',
+    highlightB: '#38BDF8',
     snowEnabled: false,
     lightsEnabled: false,
     ornamentsEnabled: false,
   },
   {
-    id: 'minimal-emerald',
-    label: 'Смарагд',
-    description: 'Чистий фон із бірюзовим акцентом',
-    festiveMode: false,
-    themeSurfaceMode: 'light',
-    themePreset: 'minimal-emerald',
-    themeAccent: '#0F766E',
-    themeBg: '#F4F7F6',
-    themeSurface: '#FFFFFF',
-    themeInk: '#111827',
-    snowEnabled: false,
-    lightsEnabled: false,
-    ornamentsEnabled: false,
-  },
-  {
-    id: 'minimal-navy',
+    id: 'royal-sapphire',
     label: 'Сапфір',
-    description: 'Холодний мінімалізм із синім акцентом',
+    description: 'Королівський синій вечір із теплим золотим акцентом',
+    festiveMode: false,
+    themeSurfaceMode: 'dark',
+    themePreset: 'royal-sapphire',
+    themeAccent: '#F5B942',
+    themeBg: '#081024',
+    themeSurface: '#12203F',
+    themeInk: '#F8FAFC',
+    highlightA: '#3B82F6',
+    highlightB: '#F5B942',
+    snowEnabled: false,
+    lightsEnabled: false,
+    ornamentsEnabled: false,
+  },
+  {
+    id: 'cyber-violet',
+    label: 'Ультрафіолет',
+    description: 'Нічний фіолетовий стиль із яскравим акцентом',
+    festiveMode: false,
+    themeSurfaceMode: 'dark',
+    themePreset: 'cyber-violet',
+    themeAccent: '#A78BFA',
+    themeBg: '#0D0818',
+    themeSurface: '#1A112E',
+    themeInk: '#F5F3FF',
+    highlightA: '#A78BFA',
+    highlightB: '#F472B6',
+    snowEnabled: false,
+    lightsEnabled: false,
+    ornamentsEnabled: false,
+  },
+  {
+    id: 'velvet-crimson',
+    label: 'Оксамит',
+    description: 'Темний графіт із рубіновим акцентом сцени',
+    festiveMode: false,
+    themeSurfaceMode: 'dark',
+    themePreset: 'velvet-crimson',
+    themeAccent: '#FB7185',
+    themeBg: '#120A0E',
+    themeSurface: '#211319',
+    themeInk: '#FFF1F2',
+    highlightA: '#F43F5E',
+    highlightB: '#FB923C',
+    snowEnabled: false,
+    lightsEnabled: false,
+    ornamentsEnabled: false,
+  },
+  {
+    id: 'frost-pearl',
+    label: 'Перлина',
+    description: 'Світлий Liquid Glass із кобальтово-синім акцентом',
     festiveMode: false,
     themeSurfaceMode: 'light',
-    themePreset: 'minimal-navy',
-    themeAccent: '#1D4ED8',
-    themeBg: '#F4F6FA',
+    themePreset: 'frost-pearl',
+    themeAccent: '#2563EB',
+    themeBg: '#F1F5FB',
     themeSurface: '#FFFFFF',
     themeInk: '#0F172A',
+    highlightA: '#2563EB',
+    highlightB: '#06B6D4',
     snowEnabled: false,
     lightsEnabled: false,
     ornamentsEnabled: false,
   },
   {
-    id: 'minimal-violet',
-    label: 'Аметист',
-    description: 'Світлий інтерфейс із фіолетовим акцентом',
+    id: 'graphite-minimal',
+    label: 'Графіт',
+    description: 'Світлий мінімалізм із чітким чорно-графітовим акцентом',
     festiveMode: false,
     themeSurfaceMode: 'light',
-    themePreset: 'minimal-violet',
-    themeAccent: '#6D28D9',
-    themeBg: '#F6F5F9',
+    themePreset: 'graphite-minimal',
+    themeAccent: '#111827',
+    themeBg: '#F4F5F7',
     themeSurface: '#FFFFFF',
-    themeInk: '#1E1B2E',
+    themeInk: '#0F172A',
+    highlightA: '#475569',
+    highlightB: '#94A3B8',
     snowEnabled: false,
     lightsEnabled: false,
     ornamentsEnabled: false,
   },
   {
-    id: 'minimal-amber',
+    id: 'warm-amber',
     label: 'Бронза',
-    description: 'Теплий нейтральний стиль із золотистим акцентом',
+    description: 'Тепла світла естетика з бурштиновим акцентом',
     festiveMode: false,
     themeSurfaceMode: 'light',
-    themePreset: 'minimal-amber',
+    themePreset: 'warm-amber',
     themeAccent: '#B45309',
-    themeBg: '#F8F6F2',
+    themeBg: '#F8F5EF',
     themeSurface: '#FFFFFF',
     themeInk: '#1C1917',
+    highlightA: '#D97706',
+    highlightB: '#64748B',
     snowEnabled: false,
     lightsEnabled: false,
     ornamentsEnabled: false,
-  },
-  {
-    id: 'minimal-dark',
-    label: 'Нічний',
-    description: 'Темний мінімалізм із золотим акцентом',
-    festiveMode: false,
-    themeSurfaceMode: 'dark',
-    themePreset: 'minimal-dark',
-    themeAccent: '#E2BD5D',
-    themeBg: '#0E1116',
-    themeSurface: '#161B22',
-    themeInk: '#F3F4F6',
-    snowEnabled: false,
-    lightsEnabled: false,
-    ornamentsEnabled: false,
-  },
-
-  // Festive Christmas presets
-  {
-    id: 'christmas-pine',
-    label: 'Різдвяна ялинка',
-    description: 'Глибокий хвойний вечір із теплим золотом',
-    festiveMode: true,
-    themeSurfaceMode: 'dark',
-    themePreset: 'christmas-pine',
-    themeAccent: '#E2BD5D',
-    themeBg: '#0A1713',
-    themeSurface: '#11241E',
-    themeInk: '#F6F3EB',
-    snowEnabled: true,
-    lightsEnabled: true,
-    ornamentsEnabled: true,
-  },
-  {
-    id: 'christmas-crimson',
-    label: 'Різдвяний рубін',
-    description: 'Оксамитова ніч із червоним та золотом',
-    festiveMode: true,
-    themeSurfaceMode: 'dark',
-    themePreset: 'christmas-crimson',
-    themeAccent: '#E11D48',
-    themeBg: '#160B0E',
-    themeSurface: '#231217',
-    themeInk: '#FAF5F0',
-    snowEnabled: true,
-    lightsEnabled: true,
-    ornamentsEnabled: true,
-  },
-  {
-    id: 'christmas-midnight',
-    label: 'Зимова ніч',
-    description: 'Темно-синя святкова сцена зі сріблом',
-    festiveMode: true,
-    themeSurfaceMode: 'dark',
-    themePreset: 'christmas-midnight',
-    themeAccent: '#60A5FA',
-    themeBg: '#0B1324',
-    themeSurface: '#13203A',
-    themeInk: '#F1F5F9',
-    snowEnabled: true,
-    lightsEnabled: true,
-    ornamentsEnabled: true,
-  },
-  {
-    id: 'christmas-frost',
-    label: 'Світла зима',
-    description: 'Сніжний світлий фон із різдвяним червоним',
-    festiveMode: true,
-    themeSurfaceMode: 'light',
-    themePreset: 'christmas-frost',
-    themeAccent: '#B91C1C',
-    themeBg: '#F4F7FA',
-    themeSurface: '#FFFFFF',
-    themeInk: '#0F221C',
-    snowEnabled: true,
-    lightsEnabled: true,
-    ornamentsEnabled: true,
-  },
-  {
-    id: 'christmas-emerald-light',
-    label: 'Хвойний ранок',
-    description: 'Світла тема зі смарагдово-зеленим декором',
-    festiveMode: true,
-    themeSurfaceMode: 'light',
-    themePreset: 'christmas-emerald-light',
-    themeAccent: '#047857',
-    themeBg: '#F2F7F5',
-    themeSurface: '#FFFFFF',
-    themeInk: '#0D211B',
-    snowEnabled: true,
-    lightsEnabled: true,
-    ornamentsEnabled: true,
   },
 ];
 
 export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   festiveMode: false,
-  themeSurfaceMode: 'light',
-  themePreset: 'minimal-crimson',
-  themeAccent: '#B91C1C',
-  themeBg: '#F7F7F5',
-  themeSurface: '#FFFFFF',
-  themeInk: '#111827',
-  snowEnabled: true,
-  lightsEnabled: true,
-  ornamentsEnabled: true,
+  themeSurfaceMode: 'dark',
+  themePreset: 'obsidian-liquid',
+  themeAccent: '#38BDF8',
+  themeBg: '#070B14',
+  themeSurface: '#0F172A',
+  themeInk: '#F1F5F9',
+  snowEnabled: false,
+  lightsEnabled: false,
+  ornamentsEnabled: false,
 };
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
@@ -226,7 +181,7 @@ export function normalizeHex(raw: string | undefined, fallback: string): string 
 }
 
 function hexToRgb(hex: string): [number, number, number] {
-  const clean = normalizeHex(hex, '#111827').slice(1);
+  const clean = normalizeHex(hex, '#0F172A').slice(1);
   return [
     parseInt(clean.slice(0, 2), 16),
     parseInt(clean.slice(2, 4), 16),
@@ -263,44 +218,93 @@ export function isColorDark(hex: string): boolean {
 }
 
 export function getContrastInk(bgHex: string): string {
-  return isColorDark(bgHex) ? '#FFFFFF' : '#111827';
+  return isColorDark(bgHex) ? '#FFFFFF' : '#0F172A';
 }
 
-export function applyThemeToDocument(settings: ThemeSettings): void {
+export function sanitizeToModernTheme(settings: Partial<ThemeSettings>): ThemeSettings {
+  const presetId = settings.themePreset || '';
+  const isLegacyFestive =
+    Boolean(settings.festiveMode) || presetId.startsWith('christmas-');
+  if (isLegacyFestive) {
+    return { ...DEFAULT_THEME_SETTINGS };
+  }
+  const matchedPreset = THEME_PRESETS.find((p) => p.id === presetId);
+  if (matchedPreset) {
+    return {
+      festiveMode: false,
+      themeSurfaceMode: matchedPreset.themeSurfaceMode,
+      themePreset: matchedPreset.id,
+      themeAccent: matchedPreset.themeAccent,
+      themeBg: matchedPreset.themeBg,
+      themeSurface: matchedPreset.themeSurface,
+      themeInk: matchedPreset.themeInk,
+      snowEnabled: false,
+      lightsEnabled: false,
+      ornamentsEnabled: false,
+    };
+  }
+  return {
+    festiveMode: false,
+    themeSurfaceMode: settings.themeSurfaceMode === 'light' ? 'light' : 'dark',
+    themePreset: settings.themePreset || DEFAULT_THEME_SETTINGS.themePreset,
+    themeAccent: normalizeHex(settings.themeAccent, DEFAULT_THEME_SETTINGS.themeAccent),
+    themeBg: normalizeHex(settings.themeBg, DEFAULT_THEME_SETTINGS.themeBg),
+    themeSurface: normalizeHex(settings.themeSurface, DEFAULT_THEME_SETTINGS.themeSurface),
+    themeInk: normalizeHex(settings.themeInk, DEFAULT_THEME_SETTINGS.themeInk),
+    snowEnabled: false,
+    lightsEnabled: false,
+    ornamentsEnabled: false,
+  };
+}
+
+export function applyThemeToDocument(
+  settings: ThemeSettings,
+  highlights?: { highlightA?: string; highlightB?: string }
+): void {
   const root = document.documentElement;
+  const matchedPreset = THEME_PRESETS.find((p) => p.id === settings.themePreset);
   const bg = normalizeHex(settings.themeBg, DEFAULT_THEME_SETTINGS.themeBg);
   const surface = normalizeHex(settings.themeSurface, DEFAULT_THEME_SETTINGS.themeSurface);
   const ink = normalizeHex(settings.themeInk, DEFAULT_THEME_SETTINGS.themeInk);
   const accent = normalizeHex(settings.themeAccent, DEFAULT_THEME_SETTINGS.themeAccent);
   const dark = settings.themeSurfaceMode === 'dark' || isColorDark(bg);
 
-  const surfaceMuted = dark ? mixHex(surface, '#FFFFFF', 0.06) : mixHex(bg, ink, 0.045);
-  const surfaceHover = dark ? mixHex(surface, '#FFFFFF', 0.09) : mixHex(bg, ink, 0.035);
-  const border = dark ? rgba('#FFFFFF', 0.11) : rgba(ink, 0.1);
-  const borderStrong = dark ? rgba('#FFFFFF', 0.2) : rgba(ink, 0.18);
+  const surfaceMuted = dark ? mixHex(surface, '#FFFFFF', 0.07) : rgba(ink, 0.045);
+  const surfaceHover = dark ? rgba('#FFFFFF', 0.065) : rgba(ink, 0.035);
+  const border = dark ? rgba('#FFFFFF', 0.12) : rgba(ink, 0.09);
+  const borderStrong = dark ? rgba('#FFFFFF', 0.22) : rgba(ink, 0.17);
   const inkSecondary = dark ? mixHex(ink, bg, 0.24) : mixHex(ink, bg, 0.34);
-  const inkMuted = dark ? mixHex(ink, bg, 0.42) : mixHex(ink, bg, 0.52);
+  const inkMuted = dark ? mixHex(ink, bg, 0.42) : mixHex(ink, bg, 0.5);
 
   const accentInk = getContrastInk(accent);
   const accentHover = isColorDark(accent)
-    ? mixHex(accent, '#FFFFFF', 0.12)
+    ? mixHex(accent, '#FFFFFF', 0.14)
     : mixHex(accent, '#000000', 0.12);
 
   const danger = dark ? '#F87171' : '#B91C1C';
-  const dangerBg = dark ? 'rgba(239, 68, 68, 0.14)' : '#FEF2F2';
-  const dangerBorder = dark ? 'rgba(248, 113, 113, 0.35)' : '#FECACA';
+  const dangerBg = dark ? 'rgba(239, 68, 68, 0.16)' : 'rgba(254, 242, 242, 0.88)';
+  const dangerBorder = dark ? 'rgba(248, 113, 113, 0.35)' : 'rgba(254, 202, 202, 0.9)';
   const ok = dark ? '#34D399' : '#0F766E';
   const warn = dark ? '#FBBF24' : '#B45309';
 
+  const highlightA = normalizeHex(
+    highlights?.highlightA || matchedPreset?.highlightA,
+    accent
+  );
+  const highlightB = normalizeHex(
+    highlights?.highlightB || matchedPreset?.highlightB,
+    dark ? mixHex(accent, '#6366F1', 0.55) : mixHex(accent, '#06B6D4', 0.55)
+  );
+
   root.classList.toggle('dark', dark);
   root.setAttribute('data-theme', dark ? 'dark' : 'light');
-  root.setAttribute('data-festive', settings.festiveMode ? 'true' : 'false');
+  root.setAttribute('data-festive', 'false');
 
   root.style.setProperty('--bg', bg);
   root.style.setProperty('--surface', surface);
   root.style.setProperty('--surface-muted', surfaceMuted);
   root.style.setProperty('--surface-hover', surfaceHover);
-  root.style.setProperty('--header-bg', rgba(surface, dark ? 0.9 : 0.94));
+  root.style.setProperty('--header-bg', rgba(surface, dark ? 0.62 : 0.72));
   root.style.setProperty('--ink', ink);
   root.style.setProperty('--ink-secondary', inkSecondary);
   root.style.setProperty('--ink-muted', inkMuted);
@@ -310,7 +314,7 @@ export function applyThemeToDocument(settings: ThemeSettings): void {
   root.style.setProperty('--accent-hover', accentHover);
   root.style.setProperty('--accent-ink', accentInk);
   root.style.setProperty('--accent-soft', rgba(accent, dark ? 0.18 : 0.1));
-  root.style.setProperty('--focus-ring', rgba(accent, dark ? 0.35 : 0.18));
+  root.style.setProperty('--focus-ring', rgba(accent, dark ? 0.35 : 0.2));
   root.style.setProperty('--btn-primary-bg', accent);
   root.style.setProperty('--btn-primary-hover', accentHover);
   root.style.setProperty('--btn-primary-ink', accentInk);
@@ -319,62 +323,30 @@ export function applyThemeToDocument(settings: ThemeSettings): void {
   root.style.setProperty('--danger-border', dangerBorder);
   root.style.setProperty('--ok', ok);
   root.style.setProperty('--warn', warn);
-  root.style.setProperty('--gold', settings.festiveMode ? '#E2BD5D' : accent);
+  root.style.setProperty('--gold', accent);
+
+  // Liquid Glass variables tailored to light/dark surface luminance
+  root.style.setProperty('--glass-bg', rgba(surface, dark ? 0.54 : 0.66));
+  root.style.setProperty('--glass-bg-strong', rgba(surface, dark ? 0.72 : 0.84));
+  root.style.setProperty('--glass-border', dark ? rgba('#FFFFFF', 0.2) : rgba('#FFFFFF', 0.82));
+  root.style.setProperty('--glass-outer-border', dark ? rgba('#FFFFFF', 0.11) : rgba(ink, 0.085));
+  root.style.setProperty('--glass-highlight', dark ? rgba('#FFFFFF', 0.1) : rgba('#FFFFFF', 0.92));
+  root.style.setProperty(
+    '--glass-shadow',
+    dark
+      ? '0 22px 48px -24px rgba(0, 0, 0, 0.68), 0 4px 18px -8px rgba(0, 0, 0, 0.42)'
+      : '0 18px 42px -24px rgba(15, 23, 42, 0.18), 0 4px 14px -8px rgba(15, 23, 42, 0.08)'
+  );
+  root.style.setProperty('--tg-highlight-a', highlightA);
+  root.style.setProperty('--tg-highlight-b', highlightB);
 }
 
 const LOCAL_THEME_KEY = 'sv09_local_theme';
 
-export function loadLocalThemeOverride(): Partial<ThemeSettings> | null {
+export function clearLegacyLocalThemeOverride(): void {
   try {
-    const raw = localStorage.getItem(LOCAL_THEME_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ThemeSettings>;
-    if (!parsed || typeof parsed !== 'object') return null;
-    return parsed;
+    localStorage.removeItem(LOCAL_THEME_KEY);
   } catch {
-    return null;
+    // ignore storage errors
   }
-}
-
-export function saveLocalThemeOverride(next: ThemeSettings | null): void {
-  try {
-    if (!next) {
-      localStorage.removeItem(LOCAL_THEME_KEY);
-    } else {
-      localStorage.setItem(LOCAL_THEME_KEY, JSON.stringify(next));
-    }
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-export function findPresetForFestiveToggle(nextFestive: boolean): ThemeSettings {
-  if (nextFestive) {
-    const target = THEME_PRESETS.find((p) => p.id === 'christmas-pine')!;
-    return {
-      festiveMode: true,
-      themeSurfaceMode: target.themeSurfaceMode,
-      themePreset: target.themePreset,
-      themeAccent: target.themeAccent,
-      themeBg: target.themeBg,
-      themeSurface: target.themeSurface,
-      themeInk: target.themeInk,
-      snowEnabled: true,
-      lightsEnabled: true,
-      ornamentsEnabled: true,
-    };
-  }
-  const normal = THEME_PRESETS.find((p) => p.id === 'minimal-crimson')!;
-  return {
-    festiveMode: false,
-    themeSurfaceMode: normal.themeSurfaceMode,
-    themePreset: normal.themePreset,
-    themeAccent: normal.themeAccent,
-    themeBg: normal.themeBg,
-    themeSurface: normal.themeSurface,
-    themeInk: normal.themeInk,
-    snowEnabled: false,
-    lightsEnabled: false,
-    ornamentsEnabled: false,
-  };
 }

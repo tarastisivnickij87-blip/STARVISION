@@ -257,6 +257,48 @@
         "grantedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "grantedAt"]
+    },
+    "ContestHistory": {
+      "title": "ContestHistory",
+      "description": "Extended persistent historical metadata for past and current contest editions.",
+      "type": "object",
+      "properties": {
+        "archiveId": { "type": "string", "maxLength": 128 },
+        "contestName": { "type": "string", "maxLength": 100 },
+        "edition": { "type": "string", "maxLength": 32 },
+        "year": { "type": "string", "maxLength": 12 },
+        "slogan": { "type": "string", "maxLength": 200 },
+        "hostCity": { "type": "string", "maxLength": 80 },
+        "hostCountry": { "type": "string", "maxLength": 80 },
+        "hostCountryCode": { "type": "string", "maxLength": 4 },
+        "stages": { "type": "string", "maxLength": 400 },
+        "brandingNotes": { "type": "string", "maxLength": 500 },
+        "trophyTitle": { "type": "string", "maxLength": 120 },
+        "keyMoments": { "type": "string", "maxLength": 1200 },
+        "participantsSummary": { "type": "string", "maxLength": 600 },
+        "public": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contestName", "year", "public", "updatedAt"]
+    },
+    "CountryHistory": {
+      "title": "CountryHistory",
+      "description": "Persistent historical profile and milestones for a participating country.",
+      "type": "object",
+      "properties": {
+        "countryId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 4, "pattern": "^[A-Z]{2,4}$" },
+        "nameUk": { "type": "string", "maxLength": 60 },
+        "nameEn": { "type": "string", "maxLength": 60 },
+        "debutYear": { "type": "string", "maxLength": 12 },
+        "broadcaster": { "type": "string", "maxLength": 120 },
+        "profileNotes": { "type": "string", "maxLength": 1000 },
+        "milestones": { "type": "string", "maxLength": 1200 },
+        "bestResultNote": { "type": "string", "maxLength": 200 },
+        "public": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["countryId", "code", "nameUk", "public", "updatedAt"]
     }
   },
   "firestore": {
@@ -315,6 +357,14 @@
     "/archives/{archiveId}": {
       "schema": { "$ref": "#/entities/ArchiveRecord" },
       "description": "Archived contest results."
+    },
+    "/contestHistory/{editionId}": {
+      "schema": { "$ref": "#/entities/ContestHistory" },
+      "description": "Extended historical metadata, slogans, stages, branding, and key moments for contest editions."
+    },
+    "/countryHistories/{countryId}": {
+      "schema": { "$ref": "#/entities/CountryHistory" },
+      "description": "Historical profiles, milestones, and broadcaster details for participating countries."
     }
   }
 }

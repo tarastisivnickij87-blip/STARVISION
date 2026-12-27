@@ -810,11 +810,144 @@ export async function archiveCurrentResults(payload: Omit<FirestoreArchive, 'id'
   }
 }
 
+export async function createArchiveWithId(
+  customId: string,
+  payload: Omit<FirestoreArchive, 'id' | 'archivedAt'>
+) {
+  const id = safeId(customId);
+  try {
+    await setDoc(doc(db, 'archives', id), {
+      title: clampStr(payload.title, 120) || 'Архівний сезон',
+      contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
+      contestYear: clampStr(payload.contestYear, 12) || String(new Date().getFullYear()),
+      hostCity: clampStr(payload.hostCity, 80),
+      hostCountry: clampStr(payload.hostCountry, 80),
+      winnerCountryId: clampStr(payload.winnerCountryId, 64),
+      winnerCode: clampStr(payload.winnerCode, 4).toUpperCase().replace(/[^A-Z]/g, ''),
+      winnerNameUk: clampStr(payload.winnerNameUk, 60),
+      winnerNameEn: clampStr(payload.winnerNameEn, 60),
+      winnerArtist: clampStr(payload.winnerArtist, 80),
+      winnerSong: clampStr(payload.winnerSong, 100),
+      winnerTotalPoints: Math.max(0, Math.round(Number(payload.winnerTotalPoints) || 0)),
+      standings: payload.standings.slice(0, 60).map((s) => ({
+        rank: Math.max(1, Math.round(Number(s.rank) || 1)),
+        countryId: clampStr(s.countryId, 64),
+        code: clampStr(s.code, 4).toUpperCase().replace(/[^A-Z]/g, '') || 'XX',
+        nameUk: clampStr(s.nameUk, 60) || 'Учасник',
+        nameEn: clampStr(s.nameEn, 60) || 'Entry',
+        artist: clampStr(s.artist, 80) || 'Артист',
+        songTitle: clampStr(s.songTitle, 100) || 'Пісня',
+        juryPoints: Math.max(0, Math.round(Number(s.juryPoints) || 0)),
+        telePoints: Math.max(0, Math.round(Number(s.telePoints) || 0)),
+        totalPoints: Math.max(0, Math.round(Number(s.totalPoints) || 0)),
+      })),
+      juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
+      teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
+      public: Boolean(payload.public),
+      archivedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `archives/${id}`);
+  }
+}
+
 export async function deleteArchive(id: string) {
   try {
     await deleteDoc(doc(db, 'archives', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `archives/${id}`);
+  }
+}
+
+// ---------- Full Contest History Archive ----------
+export async function saveContestHistory(input: {
+  id?: string;
+  archiveId: string;
+  contestName: string;
+  edition: string;
+  year: string;
+  slogan: string;
+  hostCity: string;
+  hostCountry: string;
+  hostCountryCode: string;
+  stages: string;
+  brandingNotes: string;
+  trophyTitle: string;
+  keyMoments: string;
+  participantsSummary: string;
+  public: boolean;
+}) {
+  const id = input.id ? safeId(input.id) : `hist_${Date.now().toString(36)}`;
+  try {
+    await setDoc(doc(db, 'contestHistory', id), {
+      archiveId: clampStr(input.archiveId, 128),
+      contestName: clampStr(input.contestName, 100) || 'STAR VISION',
+      edition: clampStr(input.edition, 32),
+      year: clampStr(input.year, 12) || String(new Date().getFullYear()),
+      slogan: clampStr(input.slogan, 200),
+      hostCity: clampStr(input.hostCity, 80),
+      hostCountry: clampStr(input.hostCountry, 80),
+      hostCountryCode: clampStr(input.hostCountryCode, 4).toUpperCase(),
+      stages: clampStr(input.stages, 400),
+      brandingNotes: clampStr(input.brandingNotes, 500),
+      trophyTitle: clampStr(input.trophyTitle, 120),
+      keyMoments: clampStr(input.keyMoments, 1200),
+      participantsSummary: clampStr(input.participantsSummary, 600),
+      public: Boolean(input.public),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `contestHistory/${id}`);
+  }
+}
+
+export async function deleteContestHistory(id: string) {
+  try {
+    await deleteDoc(doc(db, 'contestHistory', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `contestHistory/${id}`);
+  }
+}
+
+// ---------- Country Histories ----------
+export async function saveCountryHistory(input: {
+  countryId: string;
+  code: string;
+  nameUk: string;
+  nameEn: string;
+  debutYear: string;
+  broadcaster: string;
+  profileNotes: string;
+  milestones: string;
+  bestResultNote: string;
+  public: boolean;
+}) {
+  const cleanCode = input.code.trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  const countryId = safeId(input.countryId || cleanCode);
+  try {
+    await setDoc(doc(db, 'countryHistories', countryId), {
+      countryId,
+      code: cleanCode.length >= 2 ? cleanCode : 'XX',
+      nameUk: clampStr(input.nameUk || input.nameEn, 60) || cleanCode,
+      nameEn: clampStr(input.nameEn || input.nameUk, 60),
+      debutYear: clampStr(input.debutYear, 12),
+      broadcaster: clampStr(input.broadcaster, 120),
+      profileNotes: clampStr(input.profileNotes, 1000),
+      milestones: clampStr(input.milestones, 1200),
+      bestResultNote: clampStr(input.bestResultNote, 200),
+      public: Boolean(input.public),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `countryHistories/${countryId}`);
+  }
+}
+
+export async function deleteCountryHistory(countryId: string) {
+  try {
+    await deleteDoc(doc(db, 'countryHistories', countryId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `countryHistories/${countryId}`);
   }
 }
 

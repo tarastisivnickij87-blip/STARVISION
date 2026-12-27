@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { Moon, Palette, RotateCcw, Save, Snowflake, Sun, Trees, X } from 'lucide-react';
+import { Check, Lock, Moon, RotateCcw, Save, Sun, X } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { saveThemeConfig } from '../../lib/firestoreService';
 import {
-  findPresetForFestiveToggle,
   getContrastInk,
   isColorDark,
   THEME_PRESETS,
@@ -19,15 +18,15 @@ interface ThemeStudioProps {
 }
 
 const ACCENT_SWATCHES = [
-  '#B91C1C',
-  '#DC2626',
-  '#E2BD5D',
+  '#38BDF8',
+  '#2DD4BF',
+  '#818CF8',
+  '#A78BFA',
+  '#F5B942',
+  '#FB7185',
+  '#2563EB',
   '#0F766E',
-  '#047857',
-  '#1D4ED8',
-  '#6D28D9',
   '#B45309',
-  '#BE185D',
   '#111827',
 ];
 
@@ -36,69 +35,84 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
     useFirebase();
   const [saving, setSaving] = useState(false);
 
-  const festivePresets = THEME_PRESETS.filter((p) => p.festiveMode);
-  const minimalPresets = THEME_PRESETS.filter((p) => !p.festiveMode);
+  if (!isAdmin) {
+    return (
+      <div className="min-card p-6 text-center space-y-2">
+        <Lock className="w-6 h-6 text-[var(--accent)] mx-auto" />
+        <h2 className="font-display text-base font-bold text-[var(--ink)]">
+          Доступ лише для адміністратора
+        </h2>
+        <p className="text-xs text-[var(--ink-muted)]">
+          Змінювати дизайн сайту може виключно головний адміністратор.
+        </p>
+      </div>
+    );
+  }
 
-  const applyInstant = (next: ThemeSettings) => {
-    setLocalTheme(next);
-  };
+  const darkPresets = THEME_PRESETS.filter((p) => p.themeSurfaceMode === 'dark');
+  const lightPresets = THEME_PRESETS.filter((p) => p.themeSurfaceMode === 'light');
 
-  const handleToggleFestive = (nextFestive: boolean) => {
-    applyInstant(findPresetForFestiveToggle(nextFestive));
-  };
-
-  const handleSelectPreset = (preset: ThemePresetDefinition) => {
-    applyInstant({
-      festiveMode: preset.festiveMode,
+  const applyPresetImmediately = async (preset: ThemePresetDefinition) => {
+    const next: ThemeSettings = {
+      festiveMode: false,
       themeSurfaceMode: preset.themeSurfaceMode,
       themePreset: preset.id,
       themeAccent: preset.themeAccent,
       themeBg: preset.themeBg,
       themeSurface: preset.themeSurface,
       themeInk: preset.themeInk,
-      snowEnabled: preset.snowEnabled,
-      lightsEnabled: preset.lightsEnabled,
-      ornamentsEnabled: preset.ornamentsEnabled,
-    });
-  };
-
-  const handleSurfaceMode = (mode: 'light' | 'dark') => {
-    if (mode === 'dark') {
-      applyInstant({
-        ...activeTheme,
-        themePreset: 'custom',
-        themeSurfaceMode: 'dark',
-        themeBg: activeTheme.festiveMode ? '#0A1713' : '#0E1116',
-        themeSurface: activeTheme.festiveMode ? '#11241E' : '#161B22',
-        themeInk: '#F6F3EB',
-        themeAccent: isColorDark(activeTheme.themeAccent) ? '#E2BD5D' : activeTheme.themeAccent,
-      });
-    } else {
-      applyInstant({
-        ...activeTheme,
-        themePreset: 'custom',
-        themeSurfaceMode: 'light',
-        themeBg: activeTheme.festiveMode ? '#F4F7FA' : '#F7F7F5',
-        themeSurface: '#FFFFFF',
-        themeInk: '#111827',
-        themeAccent: activeTheme.themeAccent === '#E2BD5D' ? '#B91C1C' : activeTheme.themeAccent,
-      });
+      snowEnabled: false,
+      lightsEnabled: false,
+      ornamentsEnabled: false,
+    };
+    setLocalTheme(next);
+    setSaving(true);
+    try {
+      await saveThemeConfig(config, next);
+      resetLocalTheme();
+      notify('success', 'Дизайн змінено', `Стиль «${preset.label}» застосовано для всіх відвідувачів.`);
+    } catch (err) {
+      notify(
+        'error',
+        'Помилка збереження',
+        err instanceof Error ? err.message : 'Не вдалося оновити дизайн.'
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
+  const handleSurfaceMode = (mode: 'light' | 'dark') => {
+    const target =
+      mode === 'dark'
+        ? THEME_PRESETS.find((p) => p.id === 'obsidian-liquid')!
+        : THEME_PRESETS.find((p) => p.id === 'frost-pearl')!;
+    setLocalTheme({
+      festiveMode: false,
+      themeSurfaceMode: target.themeSurfaceMode,
+      themePreset: target.id,
+      themeAccent: target.themeAccent,
+      themeBg: target.themeBg,
+      themeSurface: target.themeSurface,
+      themeInk: target.themeInk,
+      snowEnabled: false,
+      lightsEnabled: false,
+      ornamentsEnabled: false,
+    });
+  };
+
   const handleSaveGlobal = async () => {
-    if (!isAdmin) return;
     setSaving(true);
     try {
-      await saveThemeConfig(config, activeTheme);
+      await saveThemeConfig(config, {
+        ...activeTheme,
+        festiveMode: false,
+        snowEnabled: false,
+        lightsEnabled: false,
+        ornamentsEnabled: false,
+      });
       resetLocalTheme();
-      notify(
-        'success',
-        'Дизайн збережено',
-        activeTheme.festiveMode
-          ? 'Різдвяний стиль і вибрані кольори застосовано для всіх.'
-          : 'Мінімалістичний стиль і вибрані кольори застосовано для всіх.'
-      );
+      notify('success', 'Дизайн збережено', 'Обраний стиль застосовано глобально для всіх користувачів.');
     } catch (err) {
       notify(
         'error',
@@ -110,17 +124,81 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
     }
   };
 
+  const renderPresetCard = (preset: ThemePresetDefinition) => {
+    const isCurrent = activeTheme.themePreset === preset.id;
+    return (
+      <button
+        key={preset.id}
+        type="button"
+        disabled={saving}
+        onClick={() => applyPresetImmediately(preset)}
+        className={`group text-left rounded-2xl p-3 border cursor-pointer transition-all disabled:opacity-60 ${
+          isCurrent
+            ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/30 bg-[var(--accent-soft)]'
+            : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)]/60 hover:-translate-y-0.5'
+        }`}
+      >
+        {/* Mini visual preview strip */}
+        <div
+          className="h-14 rounded-xl mb-2.5 p-2 flex flex-col justify-between overflow-hidden border border-black/15 relative"
+          style={{
+            background: `linear-gradient(135deg, ${preset.themeBg} 0%, ${preset.themeSurface} 100%)`,
+          }}
+        >
+          <div
+            className="absolute -right-4 -top-4 w-16 h-16 rounded-full blur-xl opacity-55"
+            style={{ backgroundColor: preset.highlightA }}
+          />
+          <div
+            className="absolute -left-2 -bottom-4 w-14 h-14 rounded-full blur-xl opacity-45"
+            style={{ backgroundColor: preset.highlightB }}
+          />
+          <div className="relative flex items-center justify-between">
+            <span
+              className="h-1.5 w-8 rounded-full opacity-80"
+              style={{ backgroundColor: preset.themeInk }}
+            />
+            {isCurrent && (
+              <span
+                className="w-4 h-4 rounded-full flex items-center justify-center"
+                style={{
+                  backgroundColor: preset.themeAccent,
+                  color: getContrastInk(preset.themeAccent),
+                }}
+              >
+                <Check className="w-2.5 h-2.5 stroke-[3]" />
+              </span>
+            )}
+          </div>
+          <div className="relative flex items-center gap-1.5">
+            <span
+              className="h-2.5 w-10 rounded-md"
+              style={{ backgroundColor: preset.themeAccent }}
+            />
+            <span
+              className="h-2.5 w-6 rounded-md opacity-25"
+              style={{ backgroundColor: preset.themeInk }}
+            />
+          </div>
+        </div>
+
+        <div className="font-display text-xs font-bold text-[var(--ink)]">{preset.label}</div>
+        <div className="text-[11px] text-[var(--ink-muted)] mt-0.5 line-clamp-2 leading-snug">
+          {preset.description}
+        </div>
+      </button>
+    );
+  };
+
   return (
     <div className={compact ? 'space-y-4' : 'space-y-6'}>
-      <div className="flex items-start justify-between gap-3">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
         <div>
           <h2 className={`font-display font-bold text-[var(--ink)] ${compact ? 'text-base' : 'text-lg'}`}>
-            Оформлення та кольори
+            Дизайн сайту (тільки адміністратор)
           </h2>
           <p className="mt-0.5 text-xs text-[var(--ink-muted)]">
-            {isAdmin
-              ? 'Зміни видно одразу. Натисніть «Зберегти для всіх», щоб закріпити дизайн у базі даних.'
-              : 'Ви можете перемкнути стиль та кольори для себе у цьому браузері.'}
+            Натисніть на будь-який стиль, щоб одразу перемкнути оформлення для всіх відвідувачів. Зберігається постійно у базі даних.
           </p>
         </div>
         {onClose && (
@@ -135,153 +213,55 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
         )}
       </div>
 
-      {/* Mode Switch: Minimalist vs Christmas */}
-      <div className="space-y-2">
-        <div className="text-xs font-medium text-[var(--ink-secondary)]">Режим оформлення</div>
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)]">
-          <button
-            type="button"
-            onClick={() => handleToggleFestive(false)}
-            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-              !activeTheme.festiveMode
-                ? 'bg-[var(--surface)] text-[var(--ink)] border border-[var(--border-strong)] shadow-xs'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-            }`}
-          >
-            <Palette className="w-3.5 h-3.5 shrink-0" />
-            Звичайний
-          </button>
-          <button
-            type="button"
-            onClick={() => handleToggleFestive(true)}
-            className={`flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
-              activeTheme.festiveMode
-                ? 'bg-[var(--accent)] text-[var(--accent-ink)] border border-transparent'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-            }`}
-          >
-            <Snowflake className="w-3.5 h-3.5 shrink-0" />
-            Різдвяний
-          </button>
-        </div>
-      </div>
-
-      {/* Surface polarity: Light / Dark */}
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-medium text-[var(--ink-secondary)]">Фон інтерфейсу</span>
-        <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[var(--surface-muted)] border border-[var(--border)] text-xs">
-          <button
-            type="button"
-            onClick={() => handleSurfaceMode('light')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
-              activeTheme.themeSurfaceMode === 'light'
-                ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold border border-[var(--border)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
-            }`}
-          >
-            <Sun className="w-3 h-3" /> Світлий
-          </button>
+      {/* Surface Polarity */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-xs font-semibold text-[var(--ink-secondary)]">Швидкий режим фону</span>
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-muted)] border border-[var(--border)] text-xs">
           <button
             type="button"
             onClick={() => handleSurfaceMode('dark')}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg cursor-pointer transition-colors ${
               activeTheme.themeSurfaceMode === 'dark'
-                ? 'bg-[var(--surface)] text-[var(--ink)] font-semibold border border-[var(--border)]'
-                : 'text-[var(--ink-muted)] hover:text-[var(--ink)] border border-transparent'
+                ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-semibold'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
             }`}
           >
-            <Moon className="w-3 h-3" /> Темний
+            <Moon className="w-3.5 h-3.5" /> Темний
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSurfaceMode('light')}
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg cursor-pointer transition-colors ${
+              activeTheme.themeSurfaceMode === 'light'
+                ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-semibold'
+                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+            }`}
+          >
+            <Sun className="w-3.5 h-3.5" /> Світлий
           </button>
         </div>
       </div>
 
-      {/* Festive effects toggles */}
-      {activeTheme.festiveMode && (
-        <div className="space-y-2 pt-3 border-t border-[var(--border)]">
-          <div className="text-xs font-medium text-[var(--ink-secondary)] flex items-center gap-1.5">
-            <Trees className="w-3.5 h-3.5" />
-            Різдвяні ефекти
-          </div>
-          <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-[var(--ink)]">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={activeTheme.snowEnabled}
-                onChange={(e) => applyInstant({ ...activeTheme, snowEnabled: e.target.checked })}
-                className="accent-[var(--accent)]"
-              />
-              Сніг
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={activeTheme.lightsEnabled}
-                onChange={(e) => applyInstant({ ...activeTheme, lightsEnabled: e.target.checked })}
-                className="accent-[var(--accent)]"
-              />
-              Гірлянда
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={activeTheme.ornamentsEnabled}
-                onChange={(e) =>
-                  applyInstant({ ...activeTheme, ornamentsEnabled: e.target.checked })
-                }
-                className="accent-[var(--accent)]"
-              />
-              Ялинки та декор
-            </label>
-          </div>
-        </div>
-      )}
-
-      {/* Quick Presets */}
-      <div className="space-y-3 pt-3 border-t border-[var(--border)]">
-        <div className="text-xs font-medium text-[var(--ink-secondary)]">
-          {activeTheme.festiveMode ? 'Різдвяні палітри' : 'Мінімалістичні палітри'}
-        </div>
-        <div className={`grid gap-2 ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}>
-          {(activeTheme.festiveMode ? festivePresets : minimalPresets).map((preset) => {
-            const active = activeTheme.themePreset === preset.id;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => handleSelectPreset(preset)}
-                className={`text-left rounded-xl p-2.5 border cursor-pointer transition-colors ${
-                  active
-                    ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                    : 'border-[var(--border)] bg-[var(--surface)] hover:border-[var(--border-strong)]'
-                }`}
-              >
-                <div className="flex items-center gap-1.5 mb-1.5">
-                  <span
-                    className="w-4 h-4 rounded-full border border-black/15 shrink-0"
-                    style={{ backgroundColor: preset.themeBg }}
-                  />
-                  <span
-                    className="w-4 h-4 rounded-full border border-black/15 shrink-0"
-                    style={{ backgroundColor: preset.themeSurface }}
-                  />
-                  <span
-                    className="w-4 h-4 rounded-full border border-black/15 shrink-0"
-                    style={{ backgroundColor: preset.themeAccent }}
-                  />
-                </div>
-                <div className="text-xs font-semibold text-[var(--ink)] truncate">
-                  {preset.label}
-                </div>
-              </button>
-            );
-          })}
+      {/* Dark Liquid Glass Designs */}
+      <div className="space-y-2.5">
+        <div className="text-xs font-semibold text-[var(--ink-secondary)]">Темні дизайни</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {darkPresets.map(renderPresetCard)}
         </div>
       </div>
 
-      {/* Accent Quick Swatches */}
+      {/* Light Liquid Glass Designs */}
+      <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
+        <div className="text-xs font-semibold text-[var(--ink-secondary)]">Світлі дизайни</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {lightPresets.map(renderPresetCard)}
+        </div>
+      </div>
+
+      {/* Custom Accent Swatches */}
       <div className="space-y-2 pt-3 border-t border-[var(--border)]">
-        <div className="text-xs font-medium text-[var(--ink-secondary)]">
-          Швидкий вибір акценту
+        <div className="text-xs font-semibold text-[var(--ink-secondary)]">
+          Точний вибір акцентного кольору
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {ACCENT_SWATCHES.map((hex) => {
@@ -291,8 +271,9 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
                 key={hex}
                 type="button"
                 onClick={() =>
-                  applyInstant({
+                  setLocalTheme({
                     ...activeTheme,
+                    festiveMode: false,
                     themePreset: 'custom',
                     themeAccent: hex,
                   })
@@ -313,33 +294,17 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
 
       {/* Custom color pickers */}
       <div className="space-y-2.5 pt-3 border-t border-[var(--border)]">
-        <div className="text-xs font-medium text-[var(--ink-secondary)]">Свої кольори</div>
-        <div className={`grid gap-2.5 ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'}`}>
+        <div className="text-xs font-semibold text-[var(--ink-secondary)]">Власні кольори</div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {[
-            {
-              key: 'themeAccent' as const,
-              label: 'Акцент',
-              value: activeTheme.themeAccent,
-            },
-            {
-              key: 'themeBg' as const,
-              label: 'Фон',
-              value: activeTheme.themeBg,
-            },
-            {
-              key: 'themeSurface' as const,
-              label: 'Картки',
-              value: activeTheme.themeSurface,
-            },
-            {
-              key: 'themeInk' as const,
-              label: 'Текст',
-              value: activeTheme.themeInk,
-            },
+            { key: 'themeAccent' as const, label: 'Акцент', value: activeTheme.themeAccent },
+            { key: 'themeBg' as const, label: 'Фон', value: activeTheme.themeBg },
+            { key: 'themeSurface' as const, label: 'Картки', value: activeTheme.themeSurface },
+            { key: 'themeInk' as const, label: 'Текст', value: activeTheme.themeInk },
           ].map((item) => (
             <label
               key={item.key}
-              className="flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-2 cursor-pointer"
+              className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-2.5 py-2 cursor-pointer"
             >
               <input
                 type="color"
@@ -348,16 +313,18 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
                   const val = e.target.value.toUpperCase();
                   if (item.key === 'themeBg') {
                     const dark = isColorDark(val);
-                    applyInstant({
+                    setLocalTheme({
                       ...activeTheme,
+                      festiveMode: false,
                       themePreset: 'custom',
                       themeBg: val,
                       themeSurfaceMode: dark ? 'dark' : 'light',
                       themeInk: getContrastInk(val),
                     });
                   } else {
-                    applyInstant({
+                    setLocalTheme({
                       ...activeTheme,
+                      festiveMode: false,
                       themePreset: 'custom',
                       [item.key]: val,
                     });
@@ -366,7 +333,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
                 className="w-6 h-6 rounded border-0 bg-transparent p-0 cursor-pointer shrink-0"
               />
               <div className="min-w-0 leading-tight">
-                <div className="text-[11px] font-medium text-[var(--ink)]">{item.label}</div>
+                <div className="text-[11px] font-semibold text-[var(--ink)]">{item.label}</div>
                 <div className="text-[10px] font-tabular text-[var(--ink-muted)] truncate">
                   {item.value.toUpperCase()}
                 </div>
@@ -383,30 +350,28 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
             type="button"
             onClick={() => {
               resetLocalTheme();
-              notify('info', 'Скинуто', 'Повернуто збережену тему адміністратора.');
+              notify('info', 'Скасовано', 'Повернуто збережений глобальний дизайн.');
             }}
             className="inline-flex items-center gap-1.5 text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            {isAdmin ? 'Скасувати зміни' : 'Як у адміна'}
+            Скасувати попередній перегляд
           </button>
         ) : (
           <span className="text-[11px] text-[var(--ink-muted)]">
-            {isAdmin ? 'Збережено в базі' : 'Тема від адміна'}
+            Збережено глобально для всіх користувачів
           </span>
         )}
 
-        {isAdmin && (
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSaveGlobal}
-            className="min-btn-primary inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold cursor-pointer whitespace-nowrap"
-          >
-            <Save className="w-3.5 h-3.5" />
-            {saving ? 'Збереження...' : 'Зберегти для всіх'}
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={saving}
+          onClick={handleSaveGlobal}
+          className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer whitespace-nowrap"
+        >
+          <Save className="w-3.5 h-3.5" />
+          {saving ? 'Збереження...' : 'Зберегти для всіх'}
+        </button>
       </div>
     </div>
   );

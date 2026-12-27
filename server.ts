@@ -14,6 +14,7 @@ import {
   verifyPasswordHash,
 } from './server/store';
 import { computeLeaderboard, sanitizeSafeUrl } from './src/shared/scoring';
+import { telegramService } from './server/telegram';
 import {
   ArchiveEntry,
   AuthSession,
@@ -1367,6 +1368,132 @@ app.get('/api/admin/export', requireAdmin, (_req, res) => {
   res.send(JSON.stringify(safeDump, null, 2));
 });
 
+// ---------- Telegram Real-Time Channel Sync & /new Design ----------
+const TELEGRAM_FILE_ID_RE = /^[A-Za-z0-9_-]{8,256}$/;
+
+telegramService.setChangeCallback((reason) => {
+  broadcastEvent('telegram:updated', {
+    reason,
+    timestamp: new Date().toISOString(),
+    feed: telegramService.getPublicFeed(),
+  });
+});
+
+app.get('/api/telegram/status', (_req, res) => {
+  res.json(telegramService.getPublicStatus());
+});
+
+app.get('/api/telegram/feed', (_req, res) => {
+  res.json(telegramService.getPublicFeed());
+});
+
+app.get('/api/telegram/songs', (_req, res) => {
+  res.json({ songs: telegramService.getDetectedSongs() });
+});
+
+app.get('/api/telegram/design', (_req, res) => {
+  res.json(telegramService.getActiveDesign());
+});
+
+app.get('/api/telegram/design/image', (_req, res) => {
+  const img = telegramService.getActiveDesignImagePath();
+  if (!img) {
+    res.status(404).json({ error: 'No active Telegram design image.', code: 'NOT_FOUND' });
+    return;
+  }
+  res.setHeader('Content-Type', img.mimeType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'public, max-age=60');
+  res.sendFile(img.filePath);
+});
+
+app.get('/api/telegram/media/:fileId', async (req, res) => {
+  const fileId = String(req.params.fileId || '').trim();
+  if (!TELEGRAM_FILE_ID_RE.test(fileId)) {
+    res.status(400).json({ error: 'Invalid Telegram media identifier.', code: 'INVALID_FILE_ID' });
+    return;
+  }
+  try {
+    const { buffer, mimeType, filePath } = await telegramService.downloadTelegramFileBuffer(fileId);
+    const isSafeInline =
+      (mimeType.startsWith('image/') && !mimeType.includes('svg')) ||
+      mimeType.startsWith('video/') ||
+      mimeType.startsWith('audio/');
+    res.setHeader('Content-Type', isSafeInline ? mimeType : 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=1800');
+    if (!isSafeInline) {
+      const safeName = path.basename(filePath).replace(/[^a-zA-Z0-9._-]/g, '_') || 'attachment';
+      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    }
+    res.send(buffer);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Unable to fetch Telegram media.';
+    const safeMsg = msg.replace(/bot[0-9]+:[A-Za-z0-9_-]+/g, 'bot[REDACTED]');
+    res.status(502).json({ error: safeMsg, code: 'TELEGRAM_MEDIA_ERROR' });
+  }
+});
+
+app.post('/api/telegram/sync', async (_req, res) => {
+  try {
+    const result = await telegramService.syncNow(true);
+    res.json({
+      ...result,
+      feed: telegramService.getPublicFeed(),
+    });
+  } catch (err) {
+    console.error('Telegram sync error:', err instanceof Error ? err.message : 'unknown');
+    res.status(500).json({
+      ok: false,
+      status: 'error',
+      message: 'Telegram sync failed unexpectedly.',
+      newPosts: 0,
+    });
+  }
+});
+
+app.post('/api/telegram/webhook', async (req, res) => {
+  const secretHeader = req.header('x-telegram-bot-api-secret-token');
+  if (!telegramService.verifyWebhookSecret(secretHeader)) {
+    res.status(401).json({ error: 'Invalid webhook secret token.', code: 'UNAUTHORIZED' });
+    return;
+  }
+  try {
+    if (!req.body || typeof req.body !== 'object') {
+      res.status(400).json({ error: 'Invalid update payload.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const { changed, designChanged } = await telegramService.processUpdate(req.body);
+    if (changed) {
+      broadcastEvent('telegram:updated', {
+        reason: 'telegram:feed',
+        timestamp: new Date().toISOString(),
+        feed: telegramService.getPublicFeed(),
+      });
+    }
+    if (designChanged) {
+      broadcastEvent('telegram:updated', {
+        reason: 'telegram:design',
+        timestamp: new Date().toISOString(),
+        feed: telegramService.getPublicFeed(),
+      });
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('Telegram webhook error:', err instanceof Error ? err.message : 'unknown');
+    res.status(500).json({ ok: false, error: 'Webhook processing failed.' });
+  }
+});
+
+app.delete('/api/telegram/design', requireAdmin, async (_req, res) => {
+  try {
+    await telegramService.clearActiveDesign();
+    res.json({ ok: true });
+  } catch {
+    res.status(500).json({ error: 'Failed to clear Telegram design.', code: 'DATABASE_ERROR' });
+  }
+});
+
 // Unknown API route handler
 app.all('/api/*', (_req, res) => {
   res.status(404).json({ error: 'API endpoint not found.', code: 'NOT_FOUND' });
@@ -1390,6 +1517,8 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  telegramService.startPolling();
 
   app.listen(port, '0.0.0.0', () => {
     console.log(`STAR VISION 09 server listening on http://localhost:${port}`);
