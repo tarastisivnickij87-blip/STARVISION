@@ -299,6 +299,18 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["countryId", "code", "nameUk", "public", "updatedAt"]
+    },
+    "AppearanceConfig": {
+      "title": "AppearanceConfig",
+      "description": "Global admin-controlled background photo and visual blur/opacity settings.",
+      "type": "object",
+      "properties": {
+        "bgImage": { "type": "string", "maxLength": 300000 },
+        "bgBlur": { "type": "number" },
+        "bgOpacity": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bgImage", "bgBlur", "bgOpacity", "updatedAt"]
     }
   },
   "firestore": {
@@ -365,6 +377,10 @@
     "/countryHistories/{countryId}": {
       "schema": { "$ref": "#/entities/CountryHistory" },
       "description": "Historical profiles, milestones, and broadcaster details for participating countries."
+    },
+    "/appearance/{docId}": {
+      "schema": { "$ref": "#/entities/AppearanceConfig" },
+      "description": "Admin-managed global background photo, blur, and opacity."
     }
   }
 }

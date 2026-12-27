@@ -13,7 +13,6 @@ import { ContestsNewsView } from './components/minimal/ContestsNewsView';
 import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
 import { LeaderboardView } from './components/minimal/LeaderboardView';
 import { NavTab, OverviewView } from './components/minimal/OverviewView';
-import { TelegramFeedView } from './components/minimal/TelegramFeedView';
 import { VotingView } from './components/minimal/VotingView';
 
 export default function App() {
@@ -25,6 +24,8 @@ export default function App() {
     config,
     newComplaintsCount,
     telegramDesign,
+    appearance,
+    previewAppearance,
     hasLocalThemeOverride,
   } = useFirebase();
   const [tab, setTab] = useState<NavTab>('home');
@@ -85,7 +86,6 @@ export default function App() {
 
   const navLinks: Array<{ id: NavTab; label: string; dot?: boolean }> = [
     { id: 'home', label: 'Головна' },
-    { id: 'feed', label: 'Стрічка' },
     { id: 'archive', label: 'Архів' },
     { id: 'countries', label: 'Країни' },
     { id: 'contests', label: 'Новини' },
@@ -96,8 +96,11 @@ export default function App() {
     ...(isAdmin ? [{ id: 'admin' as NavTab, label: 'Адмін', dot: newComplaintsCount > 0 }] : []),
   ];
 
+  const effectiveAppearance = previewAppearance || appearance;
+  const customBgUrl = effectiveAppearance.bgImage?.trim() || '';
+  const showCustomBackdrop = Boolean(customBgUrl);
   const showTelegramBackdrop = Boolean(
-    !hasLocalThemeOverride && telegramDesign?.active && telegramDesign.imageUrl
+    !showCustomBackdrop && !hasLocalThemeOverride && telegramDesign?.active && telegramDesign.imageUrl
   );
 
   if (!authReady) {
@@ -114,10 +117,23 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)]">
-      {/* Blurred /new Design background layer when set by admin in Telegram */}
+      {/* Custom admin background photo (saved globally in Firestore) */}
+      {showCustomBackdrop && (
+        <div
+          className="sv-design-photo sv-design-photo-live"
+          style={{
+            backgroundImage: `url("${customBgUrl}")`,
+            filter: `blur(${effectiveAppearance.bgBlur}px) saturate(125%)`,
+            opacity: effectiveAppearance.bgOpacity,
+          }}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Fallback blurred /new Design background layer when set in Telegram */}
       {showTelegramBackdrop && telegramDesign?.imageUrl && (
         <div
-          className="sv-design-photo"
+          className="sv-design-photo sv-design-photo-live"
           style={{ backgroundImage: `url("${telegramDesign.imageUrl}")` }}
           aria-hidden="true"
         />
@@ -265,7 +281,6 @@ export default function App() {
               onOpenTheme={() => openAdminSection('theme')}
             />
           )}
-          {tab === 'feed' && <TelegramFeedView notify={notify} />}
           {tab === 'archive' && (
             <ArchiveHistoryView initialArchiveId={linkedArchiveId} notify={notify} />
           )}
@@ -310,13 +325,6 @@ export default function App() {
                 Дизайн сайту
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => navigate('feed')}
-              className="hover:text-[var(--ink)] cursor-pointer"
-            >
-              Стрічка
-            </button>
             <button
               type="button"
               onClick={() => navigate('archive')}

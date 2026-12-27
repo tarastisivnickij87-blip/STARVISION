@@ -17,6 +17,7 @@ import {
 } from './firebase';
 import {
   createArchiveWithId,
+  DEFAULT_APPEARANCE,
   ensureUserProfile,
   initializeCoreDatabase,
   makeDefaultConfig,
@@ -24,6 +25,7 @@ import {
 } from './firestoreService';
 import { isPastSeasonSong } from './telegramSongParser';
 import {
+  AppearanceConfig,
   ComplaintItem,
   ContestEdition,
   ContestHistoryRecord,
@@ -76,6 +78,9 @@ interface FirebaseContextValue {
   newComplaintsCount: number;
   directoryUsers: UserPublicProfile[];
   activeTheme: ThemeSettings;
+  appearance: Omit<AppearanceConfig, 'updatedAt'>;
+  previewAppearance: Omit<AppearanceConfig, 'updatedAt'> | null;
+  setPreviewAppearance: (next: Omit<AppearanceConfig, 'updatedAt'> | null) => void;
   hasLocalThemeOverride: boolean;
   setLocalTheme: (theme: ThemeSettings) => void;
   resetLocalTheme: () => void;
@@ -107,6 +112,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
   const [config, setConfig] = useState<PersistentContestConfig>(makeDefaultConfig());
   const [configExists, setConfigExists] = useState(false);
+  const [appearance, setAppearance] =
+    useState<Omit<AppearanceConfig, 'updatedAt'>>(DEFAULT_APPEARANCE);
+  const [previewAppearance, setPreviewAppearanceState] = useState<Omit<
+    AppearanceConfig,
+    'updatedAt'
+  > | null>(null);
   const [countries, setCountries] = useState<FirestoreCountry[]>([]);
   const [contests, setContests] = useState<ContestEdition[]>([]);
   const [news, setNews] = useState<NewsPost[]>([]);
@@ -300,8 +311,17 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     setAdminPreviewTheme(sanitizeToModernTheme(next));
   };
 
+  const setPreviewAppearance = useCallback(
+    (next: Omit<AppearanceConfig, 'updatedAt'> | null) => {
+      if (!isAdmin) return;
+      setPreviewAppearanceState(next);
+    },
+    [isAdmin]
+  );
+
   const resetLocalTheme = () => {
     setAdminPreviewTheme(null);
+    setPreviewAppearanceState(null);
     clearLegacyLocalThemeOverride();
   };
 
@@ -381,6 +401,28 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         }
       },
       (err) => console.error('Config listener error:', err)
+    );
+  }, [authReady]);
+
+  // Public global appearance/background photo (live)
+  useEffect(() => {
+    if (!authReady) return;
+    return onSnapshot(
+      doc(db, 'appearance', 'main'),
+      (snap) => {
+        if (snap.exists()) {
+          const d = snap.data() as Partial<AppearanceConfig>;
+          setAppearance({
+            bgImage: typeof d.bgImage === 'string' ? d.bgImage : '',
+            bgBlur: typeof d.bgBlur === 'number' ? d.bgBlur : DEFAULT_APPEARANCE.bgBlur,
+            bgOpacity:
+              typeof d.bgOpacity === 'number' ? d.bgOpacity : DEFAULT_APPEARANCE.bgOpacity,
+          });
+        } else {
+          setAppearance(DEFAULT_APPEARANCE);
+        }
+      },
+      (err) => console.error('Appearance listener error:', err)
     );
   }, [authReady]);
 
@@ -822,7 +864,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         newComplaintsCount,
         directoryUsers,
         activeTheme,
-        hasLocalThemeOverride: Boolean(isAdmin && adminPreviewTheme),
+        appearance,
+        previewAppearance: isAdmin ? previewAppearance : null,
+        setPreviewAppearance,
+        hasLocalThemeOverride: Boolean(isAdmin && (adminPreviewTheme || previewAppearance)),
         setLocalTheme,
         resetLocalTheme,
         refreshProfile: setProfile,

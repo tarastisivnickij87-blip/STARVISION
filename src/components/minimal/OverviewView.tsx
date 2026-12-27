@@ -4,7 +4,6 @@ import {
   Calendar,
   Globe,
   Palette,
-  Radio,
   Trophy,
 } from 'lucide-react';
 import heroStageImg from '../../assets/images/modern_gala_stage_1798385862609.jpg';
@@ -15,7 +14,6 @@ import { CountryFlag } from '../CountryFlag';
 
 export type NavTab =
   | 'home'
-  | 'feed'
   | 'archive'
   | 'countries'
   | 'contests'
@@ -49,13 +47,10 @@ export function OverviewView({ onNavigate, onSignIn, onOpenTheme }: OverviewView
     juryVotes,
     teleVotes,
     directoryUsers,
-    telegramPosts,
-    telegramStatus,
-    telegramSecondsLeft,
   } = useFirebase();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const kpiReveal = useScrollReveal<HTMLElement>();
-  const feedReveal = useScrollReveal<HTMLElement>();
+  const splitReveal = useScrollReveal<HTMLElement>();
 
   const { winner } = useMemo(
     () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
@@ -109,16 +104,8 @@ export function OverviewView({ onNavigate, onSignIn, onOpenTheme }: OverviewView
             <div className="sv-stagger-4 flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={() => onNavigate('feed')}
-                className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Radio className="w-4 h-4" />
-                Жива стрічка
-              </button>
-              <button
-                type="button"
                 onClick={() => onNavigate('countries')}
-                className="inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold border border-white/25 bg-white/10 backdrop-blur-md text-white hover:bg-white/20 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Globe className="w-4 h-4" />
                 Країни-учасниці
@@ -235,84 +222,11 @@ export function OverviewView({ onNavigate, onSignIn, onOpenTheme }: OverviewView
         </div>
       </section>
 
-      {/* Real-Time Telegram Live Feed Preview */}
-      <section ref={feedReveal.ref} className={`space-y-4 ${feedReveal.className}`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
-          <h2 className="font-display text-lg font-bold text-[var(--ink)] flex items-center gap-2.5">
-            <span className="sv-live-pulse" aria-hidden="true" />
-            <Radio className="w-4 h-4 text-[var(--accent)]" />
-            Жива стрічка Telegram
-          </h2>
-          <div className="flex items-center gap-3 text-xs">
-            <span className="text-[var(--ink-muted)] font-tabular hidden sm:inline">
-              Оновлення через {telegramSecondsLeft} с
-            </span>
-            <button
-              type="button"
-              onClick={() => onNavigate('feed')}
-              className="font-semibold text-[var(--accent)] hover:underline cursor-pointer"
-            >
-              Відкрити стрічку →
-            </button>
-          </div>
-        </div>
-
-        {telegramPosts.length === 0 ? (
-          <div className="min-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[var(--ink-muted)]">
-            <span>
-              {telegramStatus.configured
-                ? 'Очікуємо перших дописів із підключеного каналу Telegram.'
-                : 'Канал Telegram ще не підключено — стрічка показує лише реальні публікації після налаштування серверних змінних.'}
-            </span>
-            <button
-              type="button"
-              onClick={() => onNavigate('feed')}
-              className="min-btn-secondary px-3.5 py-2 text-xs shrink-0 cursor-pointer"
-            >
-              Налаштування стрічки
-            </button>
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {telegramPosts.slice(0, 3).map((post) => {
-              const firstPhoto = post.media.find((m) => m.type === 'photo');
-              return (
-                <button
-                  key={post.id}
-                  type="button"
-                  onClick={() => onNavigate('feed')}
-                  className="min-card sv-glass-hover overflow-hidden text-left cursor-pointer flex flex-col"
-                >
-                  {firstPhoto && (
-                    <img
-                      src={firstPhoto.proxyUrl}
-                      alt=""
-                      loading="lazy"
-                      className="w-full h-36 object-cover border-b border-[var(--border)]"
-                    />
-                  )}
-                  <div className="p-4 space-y-2 flex-1">
-                    <div className="text-[11px] font-tabular text-[var(--ink-muted)]">
-                      {new Date(post.publishedAt).toLocaleString('uk-UA', {
-                        day: '2-digit',
-                        month: 'short',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </div>
-                    <p className="text-xs sm:text-sm text-[var(--ink)] line-clamp-3 leading-relaxed">
-                      {post.text || 'Медіапублікація з каналу'}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
       {/* Contests & News split preview */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <section
+        ref={splitReveal.ref}
+        className={`grid grid-cols-1 lg:grid-cols-12 gap-8 ${splitReveal.className}`}
+      >
         <div className="lg:col-span-6 space-y-4">
           <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
             <h2 className="font-display text-lg font-bold text-[var(--ink)] flex items-center gap-2">

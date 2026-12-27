@@ -28,6 +28,7 @@ import {
   OperationType,
 } from './firebase';
 import {
+  AppearanceConfig,
   AppUserRole,
   ComplaintCategory,
   ComplaintStatus,
@@ -247,6 +248,40 @@ export async function saveContestConfig(next: Omit<PersistentContestConfig, 'upd
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'config/main');
+  }
+}
+
+export const DEFAULT_APPEARANCE: Omit<AppearanceConfig, 'updatedAt'> = {
+  bgImage: '',
+  bgBlur: 18,
+  bgOpacity: 0.42,
+};
+
+export async function saveAppearanceConfig(next: Omit<AppearanceConfig, 'updatedAt'>) {
+  const ref = doc(db, 'appearance', 'main');
+  const rawImg = String(next.bgImage ?? '').trim();
+  const isValidImg =
+    rawImg === '' ||
+    /^https:\/\/[^\s"<>()]+$/i.test(rawImg) ||
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawImg);
+  if (!isValidImg) {
+    throw new Error('Оберіть файл PNG/JPG/WebP або коректне посилання https://');
+  }
+  if (rawImg.length > 300000) {
+    throw new Error('Зображення занадто велике після стиснення. Спробуйте інше фото.');
+  }
+  const bgBlur = Math.max(0, Math.min(40, Math.round(Number(next.bgBlur) || 0)));
+  const bgOpacity = Math.max(0, Math.min(1, Number(Number(next.bgOpacity).toFixed(2))));
+
+  try {
+    await setDoc(ref, {
+      bgImage: rawImg,
+      bgBlur,
+      bgOpacity: Number.isFinite(bgOpacity) ? bgOpacity : 0.42,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'appearance/main');
   }
 }
 

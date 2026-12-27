@@ -121,41 +121,55 @@
 .sv-ambient-canvas::before {
   top: -18vh;
   left: -14vw;
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 30%, transparent), transparent 68%);
-  animation: sv-aurora-drift-a 16s ease-in-out infinite;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 42%, transparent), transparent 68%);
+  animation: sv-aurora-drift-a 13s ease-in-out infinite;
 }
 
 .sv-ambient-canvas::after {
   bottom: -20vh;
   right: -12vw;
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 28%, transparent), transparent 68%);
-  animation: sv-aurora-drift-b 20s ease-in-out infinite;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 38%, transparent), transparent 68%);
+  animation: sv-aurora-drift-b 17s ease-in-out infinite;
 }
 
 html.dark .sv-ambient-canvas::before {
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 42%, transparent), transparent 68%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 52%, transparent), transparent 68%);
 }
 
 html.dark .sv-ambient-canvas::after {
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 36%, transparent), transparent 68%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 44%, transparent), transparent 68%);
 }
 
-/* Subtle /new Design background image layer behind ambient glass */
+@keyframes sv-bg-drift {
+  0%, 100% {
+    transform: scale(1.06) translate3d(0, 0, 0);
+  }
+  50% {
+    transform: scale(1.13) translate3d(-1.5%, -1%, 0);
+  }
+}
+
+/* Custom admin background photo layer behind Liquid Glass surfaces */
 .sv-design-photo {
   position: fixed;
-  inset: -24px;
+  inset: -28px;
   z-index: 0;
   pointer-events: none;
   background-size: cover;
   background-position: center;
-  filter: blur(28px) saturate(125%);
-  opacity: 0.28;
+  filter: blur(22px) saturate(125%);
+  opacity: 0.34;
   transform: scale(1.06);
-  transition: opacity 500ms ease;
+  transition: opacity 420ms ease, filter 320ms ease;
+  will-change: transform;
+}
+
+.sv-design-photo-live {
+  animation: sv-bg-drift 26s ease-in-out infinite;
 }
 
 html.dark .sv-design-photo {
-  opacity: 0.34;
+  opacity: 0.4;
 }
 
 /* Liquid Glass primary container surface */
@@ -486,7 +500,8 @@ html.dark .sv-design-photo {
   .sv-stagger-3,
   .sv-stagger-4,
   .sv-ambient-canvas::before,
-  .sv-ambient-canvas::after {
+  .sv-ambient-canvas::after,
+  .sv-design-photo-live {
     animation: none !important;
   }
   .sv-glass-hover::after {

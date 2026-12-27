@@ -42,6 +42,13 @@ export interface PersistentContestConfig {
   updatedAt?: Timestamp;
 }
 
+export interface AppearanceConfig {
+  bgImage: string;
+  bgBlur: number;
+  bgOpacity: number;
+  updatedAt?: Timestamp;
+}
+
 export interface UserPublicProfile {
   uid: string;
   displayName: string;

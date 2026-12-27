@@ -478,6 +478,21 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAppearanceConfig(data) {
+      return data.keys().hasAll(['bgImage', 'bgBlur', 'bgOpacity', 'updatedAt'])
+        && data.keys().hasOnly(['bgImage', 'bgBlur', 'bgOpacity', 'updatedAt'])
+        && data.bgImage is string
+        && data.bgImage.size() <= 300000
+        && (
+          data.bgImage == ''
+          || data.bgImage.matches('^https://[^\\s"<>()]+$')
+          || data.bgImage.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+        )
+        && data.bgBlur is number && data.bgBlur >= 0 && data.bgBlur <= 40
+        && data.bgOpacity is number && data.bgOpacity >= 0 && data.bgOpacity <= 1
+        && data.updatedAt is timestamp;
+    }
+
     // ---------- Collection Match Blocks ----------
     match /config/{configId} {
       allow get: if isValidId(configId);
@@ -841,6 +856,16 @@ service cloud.firestore {
           'profileNotes', 'milestones', 'bestResultNote', 'public', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(countryId);
+    }
+
+    match /appearance/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && isValidId(docId)
+        && isValidAppearanceConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(docId);
     }
   }
 }
