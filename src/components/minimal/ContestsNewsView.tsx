@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { Calendar, MapPin, Pin, Plus, Trash2 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import {
@@ -15,8 +15,10 @@ import {
   NewsPost,
 } from '../../lib/firestoreTypes';
 import { NotificationKind } from '../../shared/types';
+import { ScrollReveal } from '../ScrollReveal';
 
 interface ContestsNewsViewProps {
+  initialSubTab?: 'contests' | 'news';
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -34,10 +36,17 @@ const CATEGORY_MAP: Record<NewsCategory, string> = {
   results: 'Результати',
 };
 
-export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
+export function ContestsNewsView({
+  initialSubTab = 'contests',
+  notify,
+}: ContestsNewsViewProps) {
   const { user, profile, isAdmin, isCurator, contests, news } = useFirebase();
-  const [subTab, setSubTab] = useState<'contests' | 'news'>('contests');
+  const [subTab, setSubTab] = useState<'contests' | 'news'>(initialSubTab);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
 
   const [editingContestId, setEditingContestId] = useState<string | null>(null);
   const [showContestForm, setShowContestForm] = useState(false);
@@ -109,10 +118,14 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
         ...contestForm,
         createdBy: user.uid,
       });
-      notify('success', 'Збережено', editingContestId ? 'Конкурс оновлено.' : 'Новий конкурс створено.');
+      notify(
+        'success',
+        'Збережено',
+        editingContestId ? 'Запис історії конкурсу оновлено.' : 'Запис історії конкурсу додано.'
+      );
       resetContestForm();
     } catch (err) {
-      notify('error', 'Помилка', err instanceof Error ? err.message : 'Не вдалося зберегти конкурс.');
+      notify('error', 'Помилка', err instanceof Error ? err.message : 'Не вдалося зберегти запис.');
     } finally {
       setSaving(false);
     }
@@ -169,10 +182,12 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink)]">
-            Конкурси та новини
+            {subTab === 'contests' ? 'Історія конкурсів' : 'Новини та оголошення'}
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Актуальні сезони, нові конкурси та офіційні оголошення для учасників.
+            {subTab === 'contests'
+              ? 'Усі сезони, міста проведення, роки та хронологія конкурсів.'
+              : 'Актуальні офіційні публікації, розклад та новини для учасників.'}
           </p>
         </div>
 
@@ -181,18 +196,18 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
             <button
               type="button"
               onClick={() => setSubTab('contests')}
-              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors ${
+              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors whitespace-nowrap ${
                 subTab === 'contests'
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
               }`}
             >
-              Нові конкурси ({contests.length})
+              Історія конкурсів ({contests.length})
             </button>
             <button
               type="button"
               onClick={() => setSubTab('news')}
-              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors ${
+              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors whitespace-nowrap ${
                 subTab === 'news'
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
@@ -217,15 +232,15 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
                 className="min-btn-primary inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-medium cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                {showContestForm ? 'Скасувати' : 'Створити новий конкурс'}
+                {showContestForm ? 'Скасувати' : 'Додати запис історії'}
               </button>
             </div>
           )}
 
           {isAdmin && showContestForm && (
-            <form onSubmit={handleSaveContest} className="min-card p-6 space-y-4">
+            <form onSubmit={handleSaveContest} className="sv-modal-card p-6 space-y-4">
               <h2 className="font-display text-base font-bold text-[var(--ink)]">
-                {editingContestId ? 'Редагувати конкурс' : 'Новий конкурс'}
+                {editingContestId ? 'Редагувати запис історії' : 'Новий запис історії конкурсу'}
               </h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 <input
@@ -303,7 +318,7 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
                 </select>
                 <textarea
                   rows={3}
-                  placeholder="Опис конкурсу, умови участі, дати..."
+                  placeholder="Опис сезону, події, дати..."
                   value={contestForm.description}
                   onChange={(e) => setContestForm({ ...contestForm, description: e.target.value })}
                   className="min-input px-3 py-2 text-sm sm:col-span-2 lg:col-span-3"
@@ -323,7 +338,7 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
                   disabled={saving}
                   className="min-btn-primary rounded-lg px-4 py-2 text-xs font-medium cursor-pointer"
                 >
-                  {saving ? 'Збереження...' : 'Зберегти конкурс'}
+                  {saving ? 'Збереження...' : 'Зберегти'}
                 </button>
               </div>
             </form>
@@ -331,61 +346,63 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
 
           {contests.length === 0 ? (
             <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
-              Нових конкурсів поки немає.
+              Історія конкурсів поки порожня.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {contests.map((c) => (
-                <article key={c.id} className="min-card p-5 flex flex-col justify-between gap-4">
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-                      <span>{STATUS_MAP[c.status]}</span>
-                      <span className="font-tabular">
-                        {c.year}
-                        {c.visibility === 'draft' ? ' · Чернетка' : ''}
-                      </span>
-                    </div>
-                    <h3 className="font-display text-lg font-bold text-[var(--ink)]">{c.title}</h3>
-                    <div className="text-xs text-[var(--ink-secondary)] flex flex-wrap items-center gap-x-3 gap-y-1">
-                      <span className="inline-flex items-center gap-1">
-                        <MapPin className="w-3.5 h-3.5" /> {c.hostCity}, {c.hostCountry}
-                      </span>
-                      {(c.startDate || c.deadline) && (
-                        <span className="inline-flex items-center gap-1 font-tabular">
-                          <Calendar className="w-3.5 h-3.5" />
-                          {c.startDate || '—'} → {c.deadline || '—'}
+              {contests.map((c, idx) => (
+                <ScrollReveal key={c.id} delayMs={Math.min(idx * 50, 200)}>
+                  <article className="min-card sv-glass-hover p-5 flex flex-col justify-between gap-4 h-full">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                        <span>{STATUS_MAP[c.status]}</span>
+                        <span className="font-tabular">
+                          {c.year}
+                          {c.visibility === 'draft' ? ' · Чернетка' : ''}
                         </span>
+                      </div>
+                      <h3 className="font-display text-lg font-bold text-[var(--ink)]">{c.title}</h3>
+                      <div className="text-xs text-[var(--ink-secondary)] flex flex-wrap items-center gap-x-3 gap-y-1">
+                        <span className="inline-flex items-center gap-1">
+                          <MapPin className="w-3.5 h-3.5" /> {c.hostCity}, {c.hostCountry}
+                        </span>
+                        {(c.startDate || c.deadline) && (
+                          <span className="inline-flex items-center gap-1 font-tabular">
+                            <Calendar className="w-3.5 h-3.5" />
+                            {c.startDate || '—'} → {c.deadline || '—'}
+                          </span>
+                        )}
+                      </div>
+                      {c.description && (
+                        <p className="text-sm text-[var(--ink-secondary)] leading-relaxed pt-1">
+                          {c.description}
+                        </p>
                       )}
                     </div>
-                    {c.description && (
-                      <p className="text-sm text-[var(--ink-secondary)] leading-relaxed pt-1">
-                        {c.description}
-                      </p>
-                    )}
-                  </div>
 
-                  {isAdmin && (
-                    <div className="pt-3 border-t border-[var(--border)] flex items-center justify-end gap-3 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => editContest(c)}
-                        className="text-[var(--ink-secondary)] hover:text-[var(--ink)] font-medium cursor-pointer"
-                      >
-                        Редагувати
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await deleteContestEdition(c.id);
-                          notify('success', 'Видалено', `Конкурс «${c.title}» видалено.`);
-                        }}
-                        className="text-[var(--danger)] hover:underline font-medium cursor-pointer inline-flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3 h-3" /> Видалити
-                      </button>
-                    </div>
-                  )}
-                </article>
+                    {isAdmin && (
+                      <div className="pt-3 border-t border-[var(--border)] flex items-center justify-end gap-3 text-xs">
+                        <button
+                          type="button"
+                          onClick={() => editContest(c)}
+                          className="text-[var(--ink-secondary)] hover:text-[var(--ink)] font-medium cursor-pointer"
+                        >
+                          Редагувати
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await deleteContestEdition(c.id);
+                            notify('success', 'Видалено', `Запис «${c.title}» видалено.`);
+                          }}
+                          className="text-[var(--danger)] hover:underline font-medium cursor-pointer inline-flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3 h-3" /> Видалити
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                </ScrollReveal>
               ))}
             </div>
           )}
@@ -411,7 +428,7 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
           )}
 
           {isCurator && showNewsForm && (
-            <form onSubmit={handleSaveNews} className="min-card p-6 space-y-4">
+            <form onSubmit={handleSaveNews} className="sv-modal-card p-6 space-y-4">
               <h2 className="font-display text-base font-bold text-[var(--ink)]">
                 {editingNewsId ? 'Редагувати новину' : 'Нова публікація'}
               </h2>
@@ -485,53 +502,55 @@ export function ContestsNewsView({ notify }: ContestsNewsViewProps) {
             </div>
           ) : (
             <div className="space-y-4">
-              {news.map((post) => {
+              {news.map((post, idx) => {
                 const canModify = isAdmin || (isCurator && post.authorId === user?.uid);
                 return (
-                  <article key={post.id} className="min-card p-5 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-                      <div className="flex items-center gap-2">
-                        {post.pinned && <Pin className="w-3 h-3 text-[var(--accent)]" />}
-                        <span>{CATEGORY_MAP[post.category]}</span>
-                        <span>·</span>
-                        <span>{post.authorName}</span>
-                        {!post.published && (
-                          <>
-                            <span>·</span>
-                            <span className="text-[var(--warn)]">Чернетка</span>
-                          </>
-                        )}
+                  <ScrollReveal key={post.id} delayMs={Math.min(idx * 45, 180)}>
+                    <article className="min-card sv-glass-hover p-5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                        <div className="flex items-center gap-2">
+                          {post.pinned && <Pin className="w-3 h-3 text-[var(--accent)]" />}
+                          <span>{CATEGORY_MAP[post.category]}</span>
+                          <span>·</span>
+                          <span>{post.authorName}</span>
+                          {!post.published && (
+                            <>
+                              <span>·</span>
+                              <span className="text-[var(--warn)]">Чернетка</span>
+                            </>
+                          )}
+                        </div>
+                        <span className="font-tabular">{formatTimestamp(post.createdAt)}</span>
                       </div>
-                      <span className="font-tabular">{formatTimestamp(post.createdAt)}</span>
-                    </div>
-                    <h3 className="font-display text-lg font-bold text-[var(--ink)]">
-                      {post.title}
-                    </h3>
-                    <p className="text-sm text-[var(--ink-secondary)] whitespace-pre-line leading-relaxed">
-                      {post.body}
-                    </p>
-                    {canModify && (
-                      <div className="pt-3 border-t border-[var(--border)] flex justify-end gap-3 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => editNews(post)}
-                          className="text-[var(--ink-secondary)] hover:text-[var(--ink)] font-medium cursor-pointer"
-                        >
-                          Редагувати
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await deleteNewsPost(post.id);
-                            notify('success', 'Видалено', 'Новину видалено.');
-                          }}
-                          className="text-[var(--danger)] hover:underline font-medium cursor-pointer"
-                        >
-                          Видалити
-                        </button>
-                      </div>
-                    )}
-                  </article>
+                      <h3 className="font-display text-lg font-bold text-[var(--ink)]">
+                        {post.title}
+                      </h3>
+                      <p className="text-sm text-[var(--ink-secondary)] whitespace-pre-line leading-relaxed">
+                        {post.body}
+                      </p>
+                      {canModify && (
+                        <div className="pt-3 border-t border-[var(--border)] flex justify-end gap-3 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => editNews(post)}
+                            className="text-[var(--ink-secondary)] hover:text-[var(--ink)] font-medium cursor-pointer"
+                          >
+                            Редагувати
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await deleteNewsPost(post.id);
+                              notify('success', 'Видалено', 'Новину видалено.');
+                            }}
+                            className="text-[var(--danger)] hover:underline font-medium cursor-pointer"
+                          >
+                            Видалити
+                          </button>
+                        </div>
+                      )}
+                    </article>
+                  </ScrollReveal>
                 );
               })}
             </div>

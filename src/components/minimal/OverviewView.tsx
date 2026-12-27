@@ -1,16 +1,7 @@
-import { useMemo, useState } from 'react';
-import {
-  ArrowRight,
-  Calendar,
-  Globe,
-  Palette,
-  Trophy,
-} from 'lucide-react';
-import heroStageImg from '../../assets/images/modern_gala_stage_1798385862609.jpg';
+import { ArrowRight, Globe, Newspaper, Palette, Pin } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
-import { computeFirestoreLeaderboard, formatTimestamp } from '../../lib/firestoreTypes';
-import { useScrollReveal } from '../../lib/useScrollReveal';
-import { CountryFlag } from '../CountryFlag';
+import { formatTimestamp } from '../../lib/firestoreTypes';
+import { ScrollReveal } from '../ScrollReveal';
 
 export type NavTab =
   | 'home'
@@ -24,17 +15,10 @@ export type NavTab =
   | 'admin';
 
 interface OverviewViewProps {
-  onNavigate: (tab: NavTab) => void;
+  onNavigate: (tab: NavTab, contestsSubTab?: 'contests' | 'news') => void;
   onSignIn: () => void;
   onOpenTheme: () => void;
 }
-
-const STATUS_LABEL: Record<string, string> = {
-  upcoming: 'Скоро',
-  registration: 'Реєстрація',
-  active: 'Активний',
-  finished: 'Завершено',
-};
 
 export function OverviewView({ onNavigate, onSignIn, onOpenTheme }: OverviewViewProps) {
   const {
@@ -44,279 +28,169 @@ export function OverviewView({ onNavigate, onSignIn, onOpenTheme }: OverviewView
     countries,
     contests,
     news,
-    juryVotes,
-    teleVotes,
-    directoryUsers,
   } = useFirebase();
-  const [heroImgFailed, setHeroImgFailed] = useState(false);
-  const kpiReveal = useScrollReveal<HTMLElement>();
-  const splitReveal = useScrollReveal<HTMLElement>();
 
-  const { winner } = useMemo(
-    () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
-    [countries, juryVotes, teleVotes, config.juryPoints]
-  );
-
-  const totalCurators = directoryUsers.filter((u) => u.role === 'curator').length;
+  const topNews = news.slice(0, 3);
 
   return (
-    <div className="space-y-12 pb-16">
-      {/* Modern International Music Contest Hero */}
-      <section className="relative overflow-hidden rounded-3xl border border-white/15 bg-[#070B14] text-white shadow-2xl">
-        {!heroImgFailed && (
-          <img
-            src={heroStageImg}
-            alt="Головна сцена STAR VISION 09"
-            referrerPolicy="no-referrer"
-            onError={() => setHeroImgFailed(true)}
-            className="sv-hero-zoom absolute inset-0 w-full h-full object-cover opacity-72"
-          />
-        )}
-        <div
-          className="absolute inset-0"
-          style={{
-            background:
-              'linear-gradient(105deg, rgba(7, 11, 20, 0.92) 0%, rgba(7, 11, 20, 0.62) 52%, rgba(7, 11, 20, 0.84) 100%)',
-          }}
-          aria-hidden="true"
-        />
-
-        <div className="relative z-10 p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
-          <div className="lg:col-span-8 space-y-5">
+    <div className="space-y-10 pb-16">
+      {/* Transparent Liquid Glass Hero with integrated News */}
+      <section className="min-card rounded-3xl p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+        <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
+          <div className="space-y-5">
             <div className="sv-stagger-1 text-xs font-semibold tracking-wide text-[var(--accent)] flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span>Міжнародний музичний конкурс</span>
-              <span className="text-white/40">·</span>
-              <span className="text-white/80">
+              <span className="text-[var(--ink-muted)]">·</span>
+              <span className="text-[var(--ink-secondary)]">
                 {config.hostCity}, {config.hostCountry}
               </span>
-              <span className="text-white/40">·</span>
-              <span className="font-tabular text-white/90">{config.contestYear}</span>
+              <span className="text-[var(--ink-muted)]">·</span>
+              <span className="font-tabular text-[var(--ink)]">{config.contestYear}</span>
             </div>
 
-            <h1 className="sv-stagger-2 font-display text-3xl sm:text-5xl lg:text-[54px] font-black tracking-tight text-white leading-[1.04] text-balance">
+            <h1 className="sv-stagger-2 font-display text-3xl sm:text-5xl lg:text-[54px] font-black tracking-tight text-[var(--ink)] leading-[1.04] text-balance">
               {config.mainTitle}
             </h1>
 
-            <p className="sv-stagger-3 text-sm sm:text-base text-white/78 max-w-2xl leading-relaxed font-medium">
+            <p className="sv-stagger-3 text-sm sm:text-base text-[var(--ink-secondary)] max-w-2xl leading-relaxed font-medium">
               {config.slogan}
             </p>
-
-            <div className="sv-stagger-4 flex flex-wrap items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigate('countries')}
-                className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <Globe className="w-4 h-4" />
-                Країни-учасниці
-              </button>
-              <button
-                type="button"
-                onClick={() => onNavigate('results')}
-                className="inline-flex items-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-semibold border border-white/25 bg-white/10 backdrop-blur-md text-white hover:bg-white/20 transition-all whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                Результати
-              </button>
-              {!user && (
-                <button
-                  type="button"
-                  onClick={onSignIn}
-                  className="inline-flex items-center gap-1.5 rounded-2xl px-4 py-2.5 text-sm font-semibold border border-white/20 bg-black/30 backdrop-blur-md text-white/90 hover:text-white hover:bg-white/15 transition-all whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Увійти
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              )}
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={onOpenTheme}
-                  className="inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-white/85 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <Palette className="w-4 h-4" />
-                  Дизайн сайту
-                </button>
-              )}
-            </div>
           </div>
 
-          <div className="lg:col-span-4 sv-stagger-4">
-            <div className="sv-glass-hover rounded-2xl border border-white/20 bg-white/10 backdrop-blur-xl p-5 space-y-3.5 shadow-xl">
-              <div className="flex items-center justify-between text-xs text-white/75 font-medium">
-                <span>Поточний лідер</span>
-                <span>{config.resultsPublic ? 'Онлайн' : 'Приховано'}</span>
+          <div className="sv-stagger-4 flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => onNavigate('countries')}
+              className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Globe className="w-4 h-4" />
+              Країни-учасниці
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('results')}
+              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Результати
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('contests', 'contests')}
+              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Історія конкурсів
+            </button>
+            {!user && (
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Увійти
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onOpenTheme}
+                className="inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Palette className="w-4 h-4" />
+                Дизайн сайту
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Integrated News Card inside transparent hero */}
+        <div className="lg:col-span-5 sv-stagger-4 flex flex-col">
+          <div className="flex-1 rounded-2xl border border-[var(--glass-outer-border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4 shadow-sm">
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
+                <Newspaper className="w-4 h-4 text-[var(--accent)]" />
+                <span>Новини та оголошення</span>
               </div>
-              {config.resultsPublic && winner ? (
-                <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <CountryFlag code={winner.country.code} size="md" />
-                    <div className="min-w-0">
-                      <div className="font-display text-base font-bold text-white truncate">
-                        {winner.country.nameUk}
-                      </div>
-                      <div className="text-xs text-white/70 truncate">
-                        {winner.country.artist}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-tabular text-2xl font-extrabold text-[var(--accent)]">
-                      {winner.totalPoints}
-                    </div>
-                    <div className="text-[11px] text-white/70">балів</div>
-                  </div>
-                </div>
-              ) : (
-                <p className="text-xs text-white/75 leading-relaxed">
-                  Очікуємо перших голосів від журі та глядачів.
-                </p>
-              )}
-              <div className="pt-3 border-t border-white/15 flex items-center justify-between text-xs text-white/80 font-medium">
-                <span>Журі: {config.juryOpen ? 'відкрито' : 'закрито'}</span>
-                <span>Глядачі: {config.teleOpen ? 'відкрито' : 'закрито'}</span>
+              <button
+                type="button"
+                onClick={() => onNavigate('contests', 'news')}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <span>Усі новини</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {topNews.length === 0 ? (
+              <div className="py-6 text-xs text-[var(--ink-muted)] leading-relaxed">
+                Поки що немає публікацій. Адміністратори та куратори можуть додавати новини конкурсу.
               </div>
+            ) : (
+              <div className="divide-y divide-[var(--border)] flex-1">
+                {topNews.map((post) => (
+                  <button
+                    key={post.id}
+                    type="button"
+                    onClick={() => onNavigate('contests', 'news')}
+                    className="w-full text-left py-3 first:pt-1 last:pb-1 space-y-1 group cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate inline-flex items-center gap-1.5">
+                        {post.pinned && <Pin className="w-3 h-3 text-[var(--accent)] shrink-0" />}
+                        <span className="truncate">{post.title}</span>
+                      </span>
+                      <span className="text-[11px] font-tabular text-[var(--ink-muted)] shrink-0">
+                        {formatTimestamp(post.createdAt)}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[var(--ink-secondary)] line-clamp-2 leading-relaxed">
+                      {post.body}
+                    </p>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-2.5 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--ink-muted)] font-medium">
+              <span>Журі: {config.juryOpen ? 'відкрито' : 'закрито'}</span>
+              <span>Глядачі: {config.teleOpen ? 'відкрито' : 'закрито'}</span>
             </div>
           </div>
         </div>
       </section>
 
       {/* Hairline KPI Strip */}
-      <section
-        ref={kpiReveal.ref}
-        className={`grid grid-cols-2 lg:grid-cols-4 gap-4 ${kpiReveal.className}`}
-      >
-        <button
-          type="button"
-          onClick={() => onNavigate('countries')}
-          className="min-card sv-glass-hover px-5 py-4 text-left cursor-pointer group transition-all"
-        >
-          <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] group-hover:text-[var(--accent)] transition-colors">
-            <span>Країн-учасниць</span>
-            <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
-          </div>
-          <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">
-            {countries.length}
-          </div>
-        </button>
-        <div className="min-card sv-glass-hover px-5 py-4">
-          <div className="text-xs text-[var(--ink-muted)]">Бюлетенів журі</div>
-          <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">
-            {juryVotes.length}
-            <span className="text-sm font-normal text-[var(--ink-muted)]">
-              {' '}
-              / {countries.length}
-            </span>
-          </div>
-        </div>
-        <div className="min-card sv-glass-hover px-5 py-4">
-          <div className="text-xs text-[var(--ink-muted)]">Нових конкурсів</div>
-          <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">
-            {contests.length}
-          </div>
-        </div>
-        <div className="min-card sv-glass-hover px-5 py-4">
-          <div className="text-xs text-[var(--ink-muted)]">Кураторів у базі</div>
-          <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">
-            {user ? totalCurators : '—'}
-          </div>
-        </div>
-      </section>
+      <ScrollReveal>
+        <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('countries')}
+            className="min-card sv-glass-hover px-5 py-4 text-left cursor-pointer group transition-all"
+          >
+            <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] group-hover:text-[var(--accent)] transition-colors">
+              <span>Країн-учасниць</span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
+            </div>
+            <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">
+              {countries.length}
+            </div>
+          </button>
 
-      {/* Contests & News split preview */}
-      <section
-        ref={splitReveal.ref}
-        className={`grid grid-cols-1 lg:grid-cols-12 gap-8 ${splitReveal.className}`}
-      >
-        <div className="lg:col-span-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-            <h2 className="font-display text-lg font-bold text-[var(--ink)] flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-[var(--accent)]" />
-              Нові конкурси
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('contests')}
-              className="text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] cursor-pointer"
-            >
-              Усі →
-            </button>
-          </div>
-          {contests.length === 0 ? (
-            <div className="min-card p-6 text-sm text-[var(--ink-muted)]">
-              Нових сезонів ще не додано. Адміністратор може створити їх у розділі «Конкурси та новини».
+          <button
+            type="button"
+            onClick={() => onNavigate('contests', 'contests')}
+            className="min-card sv-glass-hover px-5 py-4 text-left cursor-pointer group transition-all"
+          >
+            <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] group-hover:text-[var(--accent)] transition-colors">
+              <span>Історія конкурсів</span>
+              <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
             </div>
-          ) : (
-            <div className="divide-y divide-[var(--border)] min-card overflow-hidden">
-              {contests.slice(0, 4).map((item) => (
-                <div key={item.id} className="p-4 flex items-start justify-between gap-4">
-                  <div className="min-w-0 space-y-1">
-                    <div className="text-sm font-semibold text-[var(--ink)] truncate">
-                      {item.title}
-                    </div>
-                    <div className="text-xs text-[var(--ink-muted)] flex flex-wrap items-center gap-x-2">
-                      <span>
-                        {item.hostCity}, {item.hostCountry}
-                      </span>
-                      <span>·</span>
-                      <span className="font-tabular">{item.year}</span>
-                      {item.deadline && (
-                        <>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1 font-tabular">
-                            <Calendar className="w-3 h-3" /> {item.deadline}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  <span className="text-xs font-medium text-[var(--ink-secondary)] shrink-0">
-                    {STATUS_LABEL[item.status] || item.status}
-                  </span>
-                </div>
-              ))}
+            <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">
+              {contests.length}
             </div>
-          )}
-        </div>
-
-        <div className="lg:col-span-6 space-y-4">
-          <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
-            <h2 className="font-display text-lg font-bold text-[var(--ink)]">
-              Новини та оголошення
-            </h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('contests')}
-              className="text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink)] cursor-pointer"
-            >
-              Читати →
-            </button>
-          </div>
-          {news.length === 0 ? (
-            <div className="min-card p-6 text-sm text-[var(--ink-muted)]">
-              Поки що немає публікацій. Адміністратори та куратори можуть додавати новини конкурсу.
-            </div>
-          ) : (
-            <div className="divide-y divide-[var(--border)] min-card overflow-hidden">
-              {news.slice(0, 4).map((post) => (
-                <div key={post.id} className="p-4 space-y-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-sm font-semibold text-[var(--ink)] truncate">
-                      {post.pinned ? '📌 ' : ''}
-                      {post.title}
-                    </div>
-                    <span className="text-[11px] font-tabular text-[var(--ink-muted)] shrink-0">
-                      {formatTimestamp(post.createdAt)}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[var(--ink-secondary)] line-clamp-2 leading-relaxed">
-                    {post.body}
-                  </p>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      </section>
+          </button>
+        </section>
+      </ScrollReveal>
     </div>
   );
 }

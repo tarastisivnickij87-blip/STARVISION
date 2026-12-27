@@ -29,6 +29,7 @@ export default function App() {
     hasLocalThemeOverride,
   } = useFirebase();
   const [tab, setTab] = useState<NavTab>('home');
+  const [contestsSubTab, setContestsSubTab] = useState<'contests' | 'news'>('contests');
   const [adminSection, setAdminSection] = useState<AdminSection>('users');
   const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -65,8 +66,13 @@ export default function App() {
     notify('info', 'Вихід', 'Ви вийшли з акаунта.');
   };
 
-  const navigate = (next: NavTab) => {
+  const navigate = (next: NavTab, subTab?: 'contests' | 'news') => {
     setTab(next);
+    if (next === 'contests') {
+      setContestsSubTab(subTab ?? 'contests');
+    } else {
+      setContestsSubTab('contests');
+    }
     if (next !== 'archive') setLinkedArchiveId(null);
     setMobileMenu(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -84,17 +90,34 @@ export default function App() {
     navigate('admin');
   };
 
-  const navLinks: Array<{ id: NavTab; label: string; dot?: boolean }> = [
-    { id: 'home', label: 'Головна' },
-    { id: 'archive', label: 'Архів' },
-    { id: 'countries', label: 'Країни' },
-    { id: 'contests', label: 'Новини' },
-    { id: 'voting', label: 'Голосування' },
-    { id: 'results', label: 'Результати' },
-    { id: 'chats', label: 'Чати' },
-    { id: 'complaints', label: 'Скарги' },
-    ...(isAdmin ? [{ id: 'admin' as NavTab, label: 'Адмін', dot: newComplaintsCount > 0 }] : []),
+  const navLinks: Array<{
+    key: string;
+    id: NavTab;
+    label: string;
+    subTab?: 'contests' | 'news';
+    dot?: boolean;
+  }> = [
+    { key: 'home', id: 'home', label: 'Головна' },
+    { key: 'archive', id: 'archive', label: 'Архів' },
+    { key: 'countries', id: 'countries', label: 'Країни' },
+    { key: 'contests', id: 'contests', label: 'Історія конкурсів', subTab: 'contests' },
+    { key: 'news', id: 'contests', label: 'Новини', subTab: 'news' },
+    { key: 'voting', id: 'voting', label: 'Голосування' },
+    { key: 'results', id: 'results', label: 'Результати' },
+    { key: 'chats', id: 'chats', label: 'Чати' },
+    { key: 'complaints', id: 'complaints', label: 'Скарги' },
+    ...(isAdmin
+      ? [{ key: 'admin', id: 'admin' as NavTab, label: 'Адмін', dot: newComplaintsCount > 0 }]
+      : []),
   ];
+
+  const isNavLinkActive = (link: (typeof navLinks)[number]) => {
+    if (link.id !== tab) return false;
+    if (link.id === 'contests' && link.subTab) {
+      return contestsSubTab === link.subTab;
+    }
+    return true;
+  };
 
   const effectiveAppearance = previewAppearance || appearance;
   const customBgUrl = effectiveAppearance.bgImage?.trim() || '';
@@ -155,12 +178,12 @@ export default function App() {
 
           <nav className="hidden xl:flex items-center gap-4 text-[12px] font-semibold">
             {navLinks.map((link) => {
-              const active = tab === link.id;
+              const active = isNavLinkActive(link);
               return (
                 <button
-                  key={link.id}
+                  key={link.key}
                   type="button"
-                  onClick={() => navigate(link.id)}
+                  onClick={() => navigate(link.id, link.subTab)}
                   className={`whitespace-nowrap shrink-0 cursor-pointer pb-1 border-b-2 transition-all flex items-center gap-1 ${
                     active
                       ? 'text-[var(--ink)] border-[var(--accent)]'
@@ -240,21 +263,24 @@ export default function App() {
 
         {mobileMenu && (
           <div className="xl:hidden border-t border-[var(--border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 py-3 space-y-1">
-            {navLinks.map((link) => (
-              <button
-                key={link.id}
-                type="button"
-                onClick={() => navigate(link.id)}
-                className={`block w-full text-left rounded-xl px-3 py-2 text-sm font-semibold cursor-pointer transition-colors ${
-                  tab === link.id
-                    ? 'bg-[var(--surface-muted)] text-[var(--ink)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {link.label}
-                {link.dot ? ` (${newComplaintsCount})` : ''}
-              </button>
-            ))}
+            {navLinks.map((link) => {
+              const active = isNavLinkActive(link);
+              return (
+                <button
+                  key={link.key}
+                  type="button"
+                  onClick={() => navigate(link.id, link.subTab)}
+                  className={`block w-full text-left rounded-xl px-3 py-2 text-sm font-semibold cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[var(--surface-muted)] text-[var(--ink)]'
+                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {link.label}
+                  {link.dot ? ` (${newComplaintsCount})` : ''}
+                </button>
+              );
+            })}
             {isAdmin && (
               <button
                 type="button"
@@ -273,7 +299,7 @@ export default function App() {
       </header>
 
       <main className="relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
-        <div key={tab} className="sv-view-enter">
+        <div key={tab === 'contests' ? `${tab}-${contestsSubTab}` : tab} className="sv-view-enter">
           {tab === 'home' && (
             <OverviewView
               onNavigate={navigate}
@@ -287,7 +313,9 @@ export default function App() {
           {tab === 'countries' && (
             <CountryHistoriesView onOpenArchive={openArchiveEdition} notify={notify} />
           )}
-          {tab === 'contests' && <ContestsNewsView notify={notify} />}
+          {tab === 'contests' && (
+            <ContestsNewsView initialSubTab={contestsSubTab} notify={notify} />
+          )}
           {tab === 'chats' && <ChatsView onSignIn={handleSignIn} notify={notify} />}
           {tab === 'voting' && <VotingView onSignIn={handleSignIn} notify={notify} />}
           {tab === 'results' && <LeaderboardView />}

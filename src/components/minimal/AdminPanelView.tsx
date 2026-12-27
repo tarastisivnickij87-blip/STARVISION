@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Check,
@@ -7,7 +7,6 @@ import {
   Lock,
   Palette,
   Plus,
-  Radio,
   RefreshCw,
   Save,
   Settings,
@@ -52,14 +51,12 @@ import {
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ThemeStudio } from './ThemeStudio';
-import { AdminTelegramTab } from './AdminTelegramTab';
 
 export type AdminSection =
   | 'users'
   | 'complaints'
   | 'countries'
   | 'theme'
-  | 'telegram'
   | 'settings'
   | 'codes'
   | 'archive';
@@ -106,6 +103,8 @@ export function AdminPanelView({
 
   const [section, setSection] = useState<AdminSection>(initialSection);
   const [saving, setSaving] = useState(false);
+  const countryFormRef = useRef<HTMLFormElement | null>(null);
+  const userFormRef = useRef<HTMLFormElement | null>(null);
 
   useEffect(() => {
     setSection(initialSection);
@@ -263,6 +262,9 @@ export function AdminPanelView({
       active: u.active,
       notes: u.notes || '',
     });
+    window.requestAnimationFrame(() => {
+      userFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
   };
 
   const handleSaveUser = async (e: FormEvent) => {
@@ -395,6 +397,22 @@ export function AdminPanelView({
     }
   };
 
+  const resetCountryForm = () => {
+    setEditingCountryId(null);
+    setCountryForm({
+      code: '',
+      nameUk: '',
+      nameEn: '',
+      artist: '',
+      nickname: '',
+      songTitle: '',
+      duration: '03:00',
+      runningOrder: countries.length + 1,
+      performanceInfoUk: '',
+      curatorUid: '',
+    });
+  };
+
   const editCountry = (c: FirestoreCountry) => {
     setEditingCountryId(c.id);
     setCountryForm({
@@ -408,6 +426,9 @@ export function AdminPanelView({
       runningOrder: c.runningOrder,
       performanceInfoUk: c.performanceInfoUk,
       curatorUid: c.curatorUid || '',
+    });
+    window.requestAnimationFrame(() => {
+      countryFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
   };
 
@@ -484,7 +505,6 @@ export function AdminPanelView({
 
   const navItems: Array<{ id: AdminSection; label: string; Icon: typeof Users; badge?: number }> = [
     { id: 'theme', label: 'Дизайн і тема', Icon: Palette },
-    { id: 'telegram', label: 'Telegram і /new Design', Icon: Radio },
     { id: 'users', label: 'Користувачі і куратори', Icon: Users, badge: directoryUsers.length },
     {
       id: 'complaints',
@@ -582,8 +602,9 @@ export function AdminPanelView({
 
               {editingUser && (
                 <form
+                  ref={userFormRef}
                   onSubmit={handleSaveUser}
-                  className="min-card p-5 space-y-4 border-[var(--accent)]"
+                  className="sv-modal-card p-5 space-y-4 border-2 border-[var(--accent)]"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div>
@@ -943,23 +964,42 @@ export function AdminPanelView({
           {/* COUNTRIES & JURY LOCKS */}
           {section === 'countries' && (
             <div className="space-y-5">
-              <form onSubmit={handleSaveCountry} className="min-card p-5 space-y-4">
+              <form
+                ref={countryFormRef}
+                onSubmit={handleSaveCountry}
+                className={`p-5 space-y-4 ${
+                  editingCountryId
+                    ? 'sv-modal-card border-2 border-[var(--accent)]'
+                    : 'min-card'
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="font-display text-base font-bold text-[var(--ink)]">
                     {editingCountryId ? 'Редагувати країну' : 'Додати країну'}
                   </h2>
-                  {countries.length === 0 && (
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await seedStarterCountries();
-                        notify('success', 'Додано', 'Імпортовано 8 стартових країн.');
-                      }}
-                      className="text-xs font-medium text-[var(--ok)] hover:underline cursor-pointer"
-                    >
-                      Додати стартові країни
-                    </button>
-                  )}
+                  <div className="flex items-center gap-3">
+                    {editingCountryId && (
+                      <button
+                        type="button"
+                        onClick={resetCountryForm}
+                        className="text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                      >
+                        Скасувати
+                      </button>
+                    )}
+                    {countries.length === 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await seedStarterCountries();
+                          notify('success', 'Додано', 'Імпортовано 8 стартових країн.');
+                        }}
+                        className="text-xs font-medium text-[var(--ok)] hover:underline cursor-pointer"
+                      >
+                        Додати стартові країни
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1611,8 +1651,6 @@ export function AdminPanelView({
               )}
             </div>
           )}
-          {/* TELEGRAM SYNC & /new Design */}
-          {section === 'telegram' && <AdminTelegramTab notify={notify} />}
         </div>
       </div>
     </div>

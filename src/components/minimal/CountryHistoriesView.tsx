@@ -1,4 +1,5 @@
 import { FormEvent, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -17,6 +18,7 @@ import { saveCountryHistory } from '../../lib/firestoreService';
 import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
+import { ScrollReveal } from '../ScrollReveal';
 
 interface CountryHistoriesViewProps {
   onOpenArchive: (archiveId: string) => void;
@@ -268,7 +270,7 @@ export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistories
   };
 
   return (
-    <div className="space-y-8 pb-16 sv-view-enter">
+    <div className="space-y-8 pb-16">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
@@ -492,10 +494,11 @@ export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistories
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((c) => {
+          {filtered.map((c, idx) => {
             const expanded = expandedKey === c.key;
             return (
-              <article key={c.key} className="min-card sv-glass-hover overflow-hidden flex flex-col">
+              <ScrollReveal key={c.key} delayMs={Math.min((idx % 4) * 45, 160)}>
+                <article className="min-card sv-glass-hover overflow-hidden flex flex-col h-full">
                 <div className="p-5 space-y-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0">
@@ -668,7 +671,8 @@ export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistories
                     )}
                   </div>
                 )}
-              </article>
+                </article>
+              </ScrollReveal>
             );
           })}
         </div>
@@ -677,18 +681,21 @@ export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistories
       )}
 
       {/* Admin Country Profile Modal */}
-      {editing && isAdmin && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setEditing(null)}
-          role="dialog"
-          aria-modal="true"
-        >
-          <form
-            onSubmit={handleSave}
-            onClick={(e) => e.stopPropagation()}
-            className="min-card w-full max-w-xl max-h-[90vh] overflow-y-auto min-scroll p-6 space-y-4 bg-[var(--surface)]"
+      {editing &&
+        isAdmin &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setEditing(null)}
+            role="dialog"
+            aria-modal="true"
           >
+            <form
+              onSubmit={handleSave}
+              onClick={(e) => e.stopPropagation()}
+              className="sv-modal-card w-full max-w-xl max-h-[90vh] overflow-y-auto min-scroll p-6 space-y-4"
+            >
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <h2 className="font-display text-lg font-bold text-[var(--ink)]">
                 Профіль та історія країни
@@ -796,7 +803,8 @@ export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistories
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

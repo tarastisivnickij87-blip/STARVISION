@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Archive,
   Award,
@@ -27,6 +28,7 @@ import {
 } from '../../lib/firestoreTypes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
+import { ScrollReveal } from '../ScrollReveal';
 
 interface ArchiveHistoryViewProps {
   initialArchiveId?: string | null;
@@ -247,7 +249,7 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
   };
 
   return (
-    <div className="space-y-8 pb-16 sv-view-enter">
+    <div className="space-y-8 pb-16">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
@@ -374,10 +376,11 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
         </div>
       ) : (
         <div className="space-y-4">
-          {filteredEditions.map((ed) => {
+          {filteredEditions.map((ed, idx) => {
             const expanded = expandedKey === ed.key;
             return (
-              <article key={ed.key} className="min-card sv-glass-hover overflow-hidden">
+              <ScrollReveal key={ed.key} delayMs={Math.min(idx * 45, 180)}>
+                <article className="min-card sv-glass-hover overflow-hidden">
                 <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
@@ -590,25 +593,29 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
                     )}
                   </div>
                 )}
-              </article>
+                </article>
+              </ScrollReveal>
             );
           })}
         </div>
       )}
 
       {/* Admin Editor Modal */}
-      {formOpen && isAdmin && (
-        <div
-          className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setFormOpen(false)}
-          role="dialog"
-          aria-modal="true"
-        >
-          <form
-            onSubmit={handleSubmit}
-            onClick={(e) => e.stopPropagation()}
-            className="min-card w-full max-w-2xl max-h-[90vh] overflow-y-auto min-scroll p-6 space-y-4 bg-[var(--surface)]"
+      {formOpen &&
+        isAdmin &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setFormOpen(false)}
+            role="dialog"
+            aria-modal="true"
           >
+            <form
+              onSubmit={handleSubmit}
+              onClick={(e) => e.stopPropagation()}
+              className="sv-modal-card w-full max-w-2xl max-h-[90vh] overflow-y-auto min-scroll p-6 space-y-4"
+            >
             <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <h2 className="font-display text-lg font-bold text-[var(--ink)]">
                 {form.id ? 'Редагувати історію випуску' : 'Новий запис історії конкурсу'}
@@ -779,7 +786,8 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
