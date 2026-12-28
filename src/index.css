@@ -80,22 +80,49 @@
   }
 }
 
-/* Soft animated Liquid Aurora canvas so frosted glass visibly refracts moving light */
+/* Kinetic Liquid Aurora canvas so frosted glass refracts visibly moving waves of light */
 @keyframes sv-aurora-drift-a {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1);
+  0% {
+    transform: translate3d(-6vw, -4vh, 0) scale(1) rotate(0deg);
   }
-  50% {
-    transform: translate3d(5vw, 4vh, 0) scale(1.12);
+  33% {
+    transform: translate3d(14vw, 8vh, 0) scale(1.18) rotate(12deg);
+  }
+  66% {
+    transform: translate3d(4vw, 18vh, 0) scale(1.06) rotate(-8deg);
+  }
+  100% {
+    transform: translate3d(-6vw, -4vh, 0) scale(1) rotate(0deg);
   }
 }
 
 @keyframes sv-aurora-drift-b {
-  0%, 100% {
-    transform: translate3d(0, 0, 0) scale(1.04);
+  0% {
+    transform: translate3d(6vw, 4vh, 0) scale(1.04) rotate(0deg);
+  }
+  40% {
+    transform: translate3d(-16vw, -10vh, 0) scale(1.16) rotate(-14deg);
+  }
+  75% {
+    transform: translate3d(-4vw, -18vh, 0) scale(0.96) rotate(9deg);
+  }
+  100% {
+    transform: translate3d(6vw, 4vh, 0) scale(1.04) rotate(0deg);
+  }
+}
+
+@keyframes sv-aurora-drift-c {
+  0% {
+    transform: translate3d(-12vw, 10vh, 0) scale(0.95);
+    opacity: 0.55;
   }
   50% {
-    transform: translate3d(-6vw, -3vh, 0) scale(0.95);
+    transform: translate3d(16vw, -12vh, 0) scale(1.18);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(-12vw, 10vh, 0) scale(0.95);
+    opacity: 0.55;
   }
 }
 
@@ -108,68 +135,90 @@
 }
 
 .sv-ambient-canvas::before,
-.sv-ambient-canvas::after {
+.sv-ambient-canvas::after,
+.sv-ambient-stream {
   content: '';
   position: absolute;
-  width: 75vw;
-  height: 65vh;
   border-radius: 9999px;
-  filter: blur(72px);
-  will-change: transform;
+  will-change: transform, opacity;
 }
 
 .sv-ambient-canvas::before {
-  top: -18vh;
-  left: -14vw;
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 42%, transparent), transparent 68%);
-  animation: sv-aurora-drift-a 13s ease-in-out infinite;
+  width: 78vw;
+  height: 70vh;
+  top: -20vh;
+  left: -16vw;
+  filter: blur(68px);
+  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 52%, transparent), transparent 66%);
+  animation: sv-aurora-drift-a 14s ease-in-out infinite;
 }
 
 .sv-ambient-canvas::after {
-  bottom: -20vh;
-  right: -12vw;
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 38%, transparent), transparent 68%);
-  animation: sv-aurora-drift-b 17s ease-in-out infinite;
+  width: 76vw;
+  height: 68vh;
+  bottom: -22vh;
+  right: -14vw;
+  filter: blur(72px);
+  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 48%, transparent), transparent 66%);
+  animation: sv-aurora-drift-b 18s ease-in-out infinite;
+}
+
+.sv-ambient-stream {
+  width: 62vw;
+  height: 56vh;
+  top: 24vh;
+  left: 18vw;
+  filter: blur(80px);
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--accent) 36%, transparent) 0%,
+    color-mix(in srgb, var(--gold) 24%, transparent) 45%,
+    transparent 72%
+  );
+  animation: sv-aurora-drift-c 12s ease-in-out infinite;
 }
 
 html.dark .sv-ambient-canvas::before {
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 52%, transparent), transparent 68%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 62%, transparent), transparent 66%);
 }
 
 html.dark .sv-ambient-canvas::after {
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 44%, transparent), transparent 68%);
+  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 56%, transparent), transparent 66%);
 }
 
 @keyframes sv-bg-drift {
-  0%, 100% {
-    transform: scale(1.06) translate3d(0, 0, 0);
+  0% {
+    transform: scale(1.08) translate3d(-2%, -1.5%, 0);
   }
   50% {
-    transform: scale(1.13) translate3d(-1.5%, -1%, 0);
+    transform: scale(1.16) translate3d(2.5%, 2%, 0);
+  }
+  100% {
+    transform: scale(1.08) translate3d(-2%, -1.5%, 0);
   }
 }
 
 /* Custom admin background photo layer behind Liquid Glass surfaces */
 .sv-design-photo {
   position: fixed;
-  inset: -28px;
+  inset: -36px;
   z-index: 0;
   pointer-events: none;
   background-size: cover;
   background-position: center;
   filter: blur(22px) saturate(125%);
-  opacity: 0.34;
-  transform: scale(1.06);
+  opacity: 0.36;
+  transform: scale(1.08);
   transition: opacity 420ms ease, filter 320ms ease;
   will-change: transform;
 }
 
 .sv-design-photo-live {
-  animation: sv-bg-drift 26s ease-in-out infinite;
+  animation: sv-bg-drift 18s ease-in-out infinite;
 }
 
 html.dark .sv-design-photo {
-  opacity: 0.4;
+  opacity: 0.44;
 }
 
 /* Liquid Glass & solid modal components inside @layer components so utility overrides work reliably */
@@ -510,6 +559,7 @@ html.dark .sv-design-photo {
   .sv-stagger-4,
   .sv-ambient-canvas::before,
   .sv-ambient-canvas::after,
+  .sv-ambient-stream,
   .sv-design-photo-live {
     animation: none !important;
   }

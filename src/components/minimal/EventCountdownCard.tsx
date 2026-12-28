@@ -43,7 +43,7 @@ export function EventCountdownCard({ onOpenSettings }: EventCountdownCardProps) 
       <button
         type="button"
         onClick={onOpenSettings}
-        className="w-full text-left rounded-2xl border border-dashed border-[var(--glass-outer-border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 py-3 flex items-center justify-between gap-3 hover:border-[var(--accent)] transition-colors cursor-pointer group shrink-0"
+        className="min-card w-full text-left border-dashed px-4 py-3 flex items-center justify-between gap-3 hover:border-[var(--accent)] transition-colors cursor-pointer group shrink-0"
       >
         <div className="flex items-center gap-2.5 min-w-0">
           <Clock className="w-4 h-4 text-[var(--accent)] shrink-0" />
@@ -90,7 +90,7 @@ export function EventCountdownCard({ onOpenSettings }: EventCountdownCardProps) 
 
   return (
     <div
-      className="rounded-2xl border border-[var(--glass-outer-border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 py-3.5 shadow-sm space-y-2.5 shrink-0"
+      className="min-card px-4 py-3.5 space-y-2.5 shrink-0"
       role="status"
       aria-live="off"
     >

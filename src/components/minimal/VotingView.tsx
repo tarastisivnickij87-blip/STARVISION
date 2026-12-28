@@ -1,5 +1,17 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Lock, RotateCcw, Send, Ticket } from 'lucide-react';
+import {
+  Award,
+  CheckCircle2,
+  Lock,
+  Minus,
+  Plus,
+  RotateCcw,
+  Search,
+  Send,
+  Ticket,
+  Tv,
+  X,
+} from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import {
   submitJuryBallot,
@@ -28,6 +40,9 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
 
   const [selectedFromId, setSelectedFromId] = useState('');
   const [juryMap, setJuryMap] = useState<Record<number, string>>({});
+  const [activeJurySlot, setActiveJurySlot] = useState<number | null>(null);
+  const [jurySearch, setJurySearch] = useState('');
+  const [juryOnlyUnpicked, setJuryOnlyUnpicked] = useState(false);
   const [juryBusy, setJuryBusy] = useState(false);
 
   useEffect(() => {
@@ -41,18 +56,6 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     () => juryVotes.find((v) => v.fromCountryId === selectedFromId) || null,
     [juryVotes, selectedFromId]
   );
-
-  useEffect(() => {
-    if (!existingBallot) {
-      setJuryMap({});
-      return;
-    }
-    const next: Record<number, string> = {};
-    existingBallot.allocations.forEach((a) => {
-      next[a.points] = a.countryId;
-    });
-    setJuryMap(next);
-  }, [existingBallot, selectedFromId]);
 
   const blockedCountrySet = useMemo(() => {
     if (isAdmin) return new Set<string>();
@@ -74,12 +77,52 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     return sorted.slice(0, Math.min(sorted.length, eligibleJuryTargets.length));
   }, [config.juryPoints, eligibleJuryTargets.length]);
 
-  const juryUsedIds = useMemo(() => new Set(Object.values(juryMap).filter(Boolean)), [juryMap]);
+  useEffect(() => {
+    if (!existingBallot) {
+      setJuryMap({});
+      setActiveJurySlot(juryScale[0] ?? null);
+      return;
+    }
+    const next: Record<number, string> = {};
+    existingBallot.allocations.forEach((a) => {
+      next[a.points] = a.countryId;
+    });
+    setJuryMap(next);
+    const firstEmpty = juryScale.find((pts) => !next[pts]);
+    setActiveJurySlot(firstEmpty ?? juryScale[0] ?? null);
+  }, [existingBallot, selectedFromId, juryScale]);
+
+  const countryById = useMemo(() => new Map(countries.map((c) => [c.id, c])), [countries]);
+
+  const pointsByCountryForJury = useMemo(() => {
+    const m = new Map<string, number>();
+    Object.entries(juryMap).forEach(([pts, cid]) => {
+      if (cid) m.set(cid, Number(pts));
+    });
+    return m;
+  }, [juryMap]);
+
   const juryLocked = Boolean(existingBallot?.locked) && !isAdmin;
-  const juryReady =
-    juryScale.length > 0 && juryScale.every((pts) => Boolean(juryMap[pts]));
+  const juryInteractiveDisabled = juryLocked || (!config.juryOpen && !isAdmin);
+  const juryFilledCount = juryScale.filter((pts) => Boolean(juryMap[pts])).length;
+  const juryReady = juryScale.length > 0 && juryFilledCount === juryScale.length;
+
+  const filteredJuryTargets = useMemo(() => {
+    const q = jurySearch.trim().toLowerCase();
+    return eligibleJuryTargets.filter((c) => {
+      if (juryOnlyUnpicked && pointsByCountryForJury.has(c.id)) return false;
+      if (!q) return true;
+      return (
+        c.nameUk.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(q) ||
+        c.artist.toLowerCase().includes(q) ||
+        c.songTitle.toLowerCase().includes(q)
+      );
+    });
+  }, [eligibleJuryTargets, jurySearch, juryOnlyUnpicked, pointsByCountryForJury]);
 
   const handleAssignJury = (pts: number, targetId: string) => {
+    if (juryInteractiveDisabled) return;
     setJuryMap((prev) => {
       const next = { ...prev };
       if (targetId) {
@@ -91,8 +134,26 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
       } else {
         delete next[pts];
       }
+      const nextEmpty = juryScale.find((s) => !next[s]);
+      setActiveJurySlot(nextEmpty ?? pts);
       return next;
     });
+  };
+
+  const handleClickJuryCountry = (targetId: string) => {
+    if (juryInteractiveDisabled) return;
+    const currentPts = pointsByCountryForJury.get(targetId);
+    if (currentPts !== undefined && activeJurySlot === currentPts) {
+      handleAssignJury(currentPts, '');
+      setActiveJurySlot(currentPts);
+      return;
+    }
+    const targetSlot =
+      activeJurySlot !== null && juryScale.includes(activeJurySlot)
+        ? activeJurySlot
+        : juryScale.find((s) => !juryMap[s]) ?? juryScale[0];
+    if (targetSlot === undefined) return;
+    handleAssignJury(targetSlot, targetId);
   };
 
   const handleSubmitJury = async () => {
@@ -130,10 +191,13 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     }
   };
 
+  // Televote state
   const [codeInput, setCodeInput] = useState('');
   const [verifiedCode, setVerifiedCode] = useState<FirestoreVotingCode | null>(null);
   const [teleMap, setTeleMap] = useState<Record<number, string>>({});
+  const [activeTeleSlotIdx, setActiveTeleSlotIdx] = useState<number>(0);
   const [teleFlex, setTeleFlex] = useState<Record<string, number>>({});
+  const [teleSearch, setTeleSearch] = useState('');
   const [teleBusy, setTeleBusy] = useState(false);
 
   const teleEligible = useMemo(() => {
@@ -142,6 +206,18 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     }
     return countries;
   }, [countries, config.teleRestrictOwnCountry, verifiedCode]);
+
+  const filteredTeleEligible = useMemo(() => {
+    const q = teleSearch.trim().toLowerCase();
+    if (!q) return teleEligible;
+    return teleEligible.filter(
+      (c) =>
+        c.nameUk.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(q) ||
+        c.artist.toLowerCase().includes(q) ||
+        c.songTitle.toLowerCase().includes(q)
+    );
+  }, [teleEligible, teleSearch]);
 
   const teleRequiredCount = Math.min(config.teleCountryCount, teleEligible.length);
   const teleSlots = useMemo(
@@ -152,14 +228,80 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     [config.teleFixedDistribution, teleRequiredCount]
   );
 
-  const teleUsedIds = useMemo(() => new Set(Object.values(teleMap).filter(Boolean)), [teleMap]);
+  const teleSlotByCountry = useMemo(() => {
+    const m = new Map<string, { idx: number; pts: number }>();
+    teleSlots.forEach((pts, idx) => {
+      const cid = teleMap[idx];
+      if (cid) m.set(cid, { idx, pts });
+    });
+    return m;
+  }, [teleSlots, teleMap]);
+
   const flexEntries = Object.entries(teleFlex).filter(([, v]) => v > 0);
   const flexSum = flexEntries.reduce((acc, [, v]) => acc + v, 0);
+  const flexRemaining = Math.max(0, config.teleTotalPoints - flexSum);
 
   const teleReady =
     config.teleMode === 'fixed'
       ? teleSlots.length > 0 && teleSlots.every((_, idx) => Boolean(teleMap[idx]))
       : flexEntries.length === teleRequiredCount && flexSum === config.teleTotalPoints;
+
+  const handleAssignTeleFixed = (slotIdx: number, targetId: string) => {
+    setTeleMap((prev) => {
+      const next = { ...prev };
+      if (targetId) {
+        Object.keys(next).forEach((k) => {
+          const idxNum = Number(k);
+          if (idxNum !== slotIdx && next[idxNum] === targetId) delete next[idxNum];
+        });
+        next[slotIdx] = targetId;
+      } else {
+        delete next[slotIdx];
+      }
+      const nextEmpty = teleSlots.findIndex((_, i) => !next[i]);
+      setActiveTeleSlotIdx(nextEmpty >= 0 ? nextEmpty : slotIdx);
+      return next;
+    });
+  };
+
+  const handleClickTeleFixedCountry = (targetId: string) => {
+    const existing = teleSlotByCountry.get(targetId);
+    if (existing && activeTeleSlotIdx === existing.idx) {
+      handleAssignTeleFixed(existing.idx, '');
+      setActiveTeleSlotIdx(existing.idx);
+      return;
+    }
+    const targetIdx =
+      activeTeleSlotIdx >= 0 && activeTeleSlotIdx < teleSlots.length
+        ? activeTeleSlotIdx
+        : Math.max(
+            0,
+            teleSlots.findIndex((_, i) => !teleMap[i])
+          );
+    handleAssignTeleFixed(targetIdx, targetId);
+  };
+
+  const handleAdjustFlex = (countryId: string, desiredVal: number) => {
+    const sanitized = Math.max(0, Math.floor(desiredVal));
+    const current = teleFlex[countryId] || 0;
+    const activeCountries = Object.values(teleFlex).filter((v) => v > 0).length;
+    if (current === 0 && sanitized > 0 && activeCountries >= teleRequiredCount) {
+      notify(
+        'validation',
+        'Ліміт країн',
+        `У цьому голосуванні можна обрати рівно ${teleRequiredCount} країн.`
+      );
+      return;
+    }
+    const otherSum = flexSum - current;
+    const capped = Math.min(sanitized, Math.max(0, config.teleTotalPoints - otherSum));
+    setTeleFlex((prev) => {
+      const next = { ...prev };
+      if (capped <= 0) delete next[countryId];
+      else next[countryId] = capped;
+      return next;
+    });
+  };
 
   const handleVerifyCode = async (e: FormEvent) => {
     e.preventDefault();
@@ -172,6 +314,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
       const rec = await verifyVotingCodeDoc(codeInput);
       setVerifiedCode(rec);
       setTeleMap({});
+      setActiveTeleSlotIdx(0);
       setTeleFlex({});
       notify('success', 'Код підтверджено', `Можете розподілити бали за кодом ${rec.code}.`);
     } catch (err) {
@@ -216,55 +359,67 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     }
   };
 
+  const juryMaxPts = juryScale[0] ?? 12;
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-16">
+    <div className="max-w-6xl mx-auto space-y-6 pb-16">
+      {/* Header & Mode Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-4">
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink)]">
             Голосування
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Офіційні бали журі та одноразове телеголосування глядачів.
+            Оберіть бал і натисніть на країну-учасницю — розподіл оновлюється миттєво.
           </p>
         </div>
 
-        <div className="flex items-center border border-[var(--border)] bg-[var(--surface)] rounded-lg p-0.5 text-xs shrink-0">
+        <div className="flex items-center border border-[var(--border)] bg-[var(--surface)] rounded-xl p-1 text-xs shrink-0">
           <button
             type="button"
             onClick={() => setMode('jury')}
-            className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold cursor-pointer transition-colors whitespace-nowrap ${
               mode === 'jury'
                 ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
             }`}
           >
-            Журі / куратори
+            <Award className="w-3.5 h-3.5" />
+            <span>Журі / куратори</span>
           </button>
           <button
             type="button"
             onClick={() => setMode('tele')}
-            className={`px-3 py-1.5 rounded-md font-medium cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold cursor-pointer transition-colors whitespace-nowrap ${
               mode === 'tele'
                 ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                 : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
             }`}
           >
-            Телеголосування
+            <Tv className="w-3.5 h-3.5" />
+            <span>Телеголосування</span>
           </button>
         </div>
       </div>
 
+      {/* JURY VOTING */}
       {mode === 'jury' && (
         <div className="space-y-5">
           {!user ? (
-            <div className="min-card p-8 text-center space-y-4">
-              <p className="text-sm text-[var(--ink-muted)]">
-                Увійдіть через Google, щоб побачити закріплені за вами країни та подати бали журі.
-              </p>
+            <div className="min-card p-8 sm:p-10 text-center space-y-4">
+              <Award className="w-8 h-8 text-[var(--accent)] mx-auto" />
+              <div className="space-y-1">
+                <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+                  Кабінет голосування журі
+                </h2>
+                <p className="text-sm text-[var(--ink-muted)] max-w-md mx-auto">
+                  Увійдіть через Google, щоб побачити закріплені за вами країни та подати офіційні бали.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={onSignIn}
-                className="min-btn-primary rounded-lg px-5 py-2.5 text-sm font-medium cursor-pointer"
+                className="min-btn-primary px-5 py-2.5 text-sm cursor-pointer"
               >
                 Увійти через Google
               </button>
@@ -275,7 +430,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                 За вашим акаунтом ще не закріплено країн
               </div>
               <p className="text-xs text-[var(--ink-muted)]">
-                Попросіть адміністратора призначити вас куратором або журі та вибрати країну у панелі «Користувачі».
+                Попросіть адміністратора призначити вас куратором або журі та вибрати країну у панелі адміністрування.
               </p>
             </div>
           ) : (
@@ -283,122 +438,274 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
               {!config.juryOpen && !isAdmin && (
                 <div className="min-card px-4 py-3 text-sm text-[var(--warn)] flex items-center gap-2">
                   <Lock className="w-4 h-4 shrink-0" />
-                  Голосування журі наразі закрито адміністратором.
+                  <span>Голосування журі наразі закрито адміністратором.</span>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-2">
-                {assignedCountries.map((c) => {
-                  const active = c.id === selectedFromId;
-                  const voted = juryVotes.some((v) => v.fromCountryId === c.id);
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setSelectedFromId(c.id)}
-                      className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium border cursor-pointer ${
-                        active
-                          ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
-                          : 'bg-[var(--surface)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
-                      }`}
-                    >
-                      <CountryFlag code={c.code} size="sm" />
-                      <span>{c.nameUk}</span>
-                      {voted && <CheckCircle2 className="w-3.5 h-3.5 text-[var(--ok)]" />}
-                    </button>
-                  );
-                })}
+              {/* Assigned countries bar */}
+              <div className="min-card p-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {assignedCountries.map((c) => {
+                    const active = c.id === selectedFromId;
+                    const voted = juryVotes.some((v) => v.fromCountryId === c.id);
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => setSelectedFromId(c.id)}
+                        className={`inline-flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold border cursor-pointer transition-colors whitespace-nowrap ${
+                          active
+                            ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                            : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
+                        }`}
+                      >
+                        <CountryFlag code={c.code} size="sm" />
+                        <span>{c.nameUk}</span>
+                        {voted && (
+                          <CheckCircle2
+                            className={`w-3.5 h-3.5 ${
+                              active ? 'text-[var(--accent-ink)]' : 'text-[var(--ok)]'
+                            }`}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {activeFromCountry && (
+                  <div className="flex items-center gap-3 text-xs font-tabular">
+                    <span className="text-[var(--ink-muted)]">Заповнено:</span>
+                    <span className="font-bold text-[var(--ink)]">
+                      {juryFilledCount} / {juryScale.length}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {activeFromCountry && (
-                <div className="min-card p-6 space-y-5">
-                  <div className="flex items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
-                    <div className="flex items-center gap-3">
-                      <CountryFlag code={activeFromCountry.code} size="md" />
-                      <div>
-                        <h2 className="font-display text-lg font-bold text-[var(--ink)]">
-                          Журі: {activeFromCountry.nameUk}
-                        </h2>
-                        <div className="text-xs text-[var(--ink-muted)]">
-                          Свою країну автоматично виключено зі списку.
-                        </div>
-                      </div>
-                    </div>
-                    <div className="font-tabular text-sm font-semibold text-[var(--ink)]">
-                      {juryScale.filter((pts) => Boolean(juryMap[pts])).length} / {juryScale.length}
-                    </div>
-                  </div>
-
+                <div className="space-y-4">
                   {blockedCountriesList.length > 0 && (
-                    <div className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger)] space-y-1">
-                      <div className="font-bold">
-                        Обмеження від адміністратора для вашого журі:
-                      </div>
+                    <div className="rounded-2xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger)] space-y-1">
+                      <div className="font-bold">Обмеження від адміністратора для вашого журі:</div>
                       <div>
-                        Ви не можете голосувати за: {blockedCountriesList.map((c) => `${c.nameUk} (${c.code})`).join(', ')}.
+                        Заборонено голосувати за:{' '}
+                        {blockedCountriesList.map((c) => `${c.nameUk} (${c.code})`).join(', ')}.
                       </div>
                     </div>
                   )}
 
                   {juryLocked && (
-                    <div className="text-xs text-[var(--ok)] flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4" />
-                      Бюлетень подано та заблоковано. Для змін зверніться до адміністратора.
+                    <div className="min-card px-4 py-3 text-xs text-[var(--ok)] flex items-center gap-2 font-medium">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>
+                        Бюлетень країни «{activeFromCountry.nameUk}» подано та заблоковано. Для змін зверніться до адміністратора.
+                      </span>
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {juryScale.map((pts) => {
-                      const chosen = juryMap[pts] || '';
-                      return (
-                        <div
-                          key={pts}
-                          className="flex items-center gap-3 p-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)]"
-                        >
-                          <div className="w-10 h-9 rounded-md bg-[var(--accent)] text-[var(--accent-ink)] font-tabular text-sm font-bold flex items-center justify-center shrink-0">
-                            {pts}
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                    {/* Left: Interactive Points Rack */}
+                    <div className="lg:col-span-5 min-card p-4 sm:p-5 space-y-4 lg:sticky lg:top-24">
+                      <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <CountryFlag code={activeFromCountry.code} size="md" />
+                          <div className="min-w-0">
+                            <h2 className="font-display text-sm font-bold text-[var(--ink)] truncate">
+                              Бюлетень: {activeFromCountry.nameUk}
+                            </h2>
+                            <div className="text-[11px] text-[var(--ink-muted)]">
+                              Натисніть на слот і виберіть країну праворуч
+                            </div>
                           </div>
-                          <select
-                            value={chosen}
-                            disabled={juryLocked || (!config.juryOpen && !isAdmin)}
-                            onChange={(e) => handleAssignJury(pts, e.target.value)}
-                            className="min-input flex-1 min-w-0 px-2.5 py-2 text-xs disabled:opacity-60"
-                          >
-                            <option value="">Оберіть країну...</option>
-                            {eligibleJuryTargets.map((t) => (
-                              <option
-                                key={t.id}
-                                value={t.id}
-                                disabled={juryUsedIds.has(t.id) && chosen !== t.id}
-                              >
-                                {t.code} — {t.nameUk} ({t.artist})
-                              </option>
-                            ))}
-                          </select>
                         </div>
-                      );
-                    })}
-                  </div>
+                      </div>
 
-                  <div className="flex items-center justify-between pt-3 border-t border-[var(--border)]">
-                    <button
-                      type="button"
-                      disabled={juryLocked}
-                      onClick={() => setJuryMap({})}
-                      className="min-btn-secondary inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-medium cursor-pointer disabled:opacity-40"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Очистити
-                    </button>
-                    <button
-                      type="button"
-                      disabled={juryLocked || !juryReady || juryBusy || (!config.juryOpen && !isAdmin)}
-                      onClick={handleSubmitJury}
-                      className="min-btn-primary inline-flex items-center gap-1.5 rounded-lg px-5 py-2 text-xs font-medium cursor-pointer"
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      {juryBusy ? 'Збереження...' : 'Надіслати бали журі'}
-                    </button>
+                      {/* Completion progress */}
+                      <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                        <div
+                          className="h-full bg-[var(--accent)] transition-all duration-300"
+                          style={{
+                            width: `${
+                              juryScale.length
+                                ? Math.round((juryFilledCount / juryScale.length) * 100)
+                                : 0
+                            }%`,
+                          }}
+                        />
+                      </div>
+
+                      <div className="space-y-2 max-h-[480px] overflow-y-auto min-scroll pr-1">
+                        {juryScale.map((pts) => {
+                          const assignedId = juryMap[pts] || '';
+                          const assignedCountry = assignedId ? countryById.get(assignedId) : null;
+                          const isFocused = activeJurySlot === pts;
+                          const isTop = pts === juryMaxPts;
+
+                          return (
+                            <div
+                              key={pts}
+                              onClick={() => !juryInteractiveDisabled && setActiveJurySlot(pts)}
+                              className={`flex items-center gap-2.5 p-2 rounded-xl border transition-all ${
+                                juryInteractiveDisabled ? 'opacity-75' : 'cursor-pointer'
+                              } ${
+                                isFocused
+                                  ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/25 bg-[var(--accent-soft)]'
+                                  : assignedCountry
+                                    ? 'border-[var(--border-strong)] bg-[var(--surface)]'
+                                    : 'border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)] hover:border-[var(--accent)]'
+                              }`}
+                            >
+                              <div
+                                className={`w-10 h-9 rounded-lg font-tabular text-sm font-black flex items-center justify-center shrink-0 ${
+                                  isTop
+                                    ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40'
+                                    : 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                                }`}
+                              >
+                                {pts}
+                              </div>
+
+                              {assignedCountry ? (
+                                <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <CountryFlag code={assignedCountry.code} size="sm" />
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-bold text-[var(--ink)] truncate">
+                                        {assignedCountry.nameUk}
+                                      </div>
+                                      <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                                        {assignedCountry.artist}
+                                      </div>
+                                    </div>
+                                  </div>
+                                  {!juryInteractiveDisabled && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        handleAssignJury(pts, '');
+                                        setActiveJurySlot(pts);
+                                      }}
+                                      className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer shrink-0"
+                                      title="Прибрати вибір"
+                                      aria-label={`Прибрати ${pts} балів`}
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              ) : (
+                                <div className="flex-1 min-w-0 text-xs text-[var(--ink-muted)]">
+                                  {isFocused ? 'Оберіть країну зі списку →' : 'Вільне місце...'}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
+                        <button
+                          type="button"
+                          disabled={juryInteractiveDisabled}
+                          onClick={() => {
+                            setJuryMap({});
+                            setActiveJurySlot(juryScale[0] ?? null);
+                          }}
+                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer disabled:opacity-40"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Очистити</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={juryInteractiveDisabled || !juryReady || juryBusy}
+                          onClick={handleSubmitJury}
+                          className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
+                        >
+                          <Send className="w-3.5 h-3.5" />
+                          <span>{juryBusy ? 'Збереження...' : 'Надіслати бали'}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Right: Searchable Country Picker Grid */}
+                    <div className="lg:col-span-7 min-card p-4 sm:p-5 space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="relative flex-1">
+                          <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="text"
+                            value={jurySearch}
+                            onChange={(e) => setJurySearch(e.target.value)}
+                            placeholder="Пошук країни, артиста або пісні..."
+                            className="min-input w-full pl-8 pr-3 py-2 text-xs"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setJuryOnlyUnpicked((v) => !v)}
+                          className={`px-3 py-2 rounded-xl text-xs font-medium border cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                            juryOnlyUnpicked
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                              : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
+                          }`}
+                        >
+                          Лише необрані
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {filteredJuryTargets.map((c) => {
+                          const assignedPts = pointsByCountryForJury.get(c.id);
+                          const isPicked = assignedPts !== undefined;
+                          return (
+                            <button
+                              key={c.id}
+                              type="button"
+                              disabled={juryInteractiveDisabled}
+                              onClick={() => handleClickJuryCountry(c.id)}
+                              className={`text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2.5 disabled:opacity-60 ${
+                                juryInteractiveDisabled ? '' : 'cursor-pointer'
+                              } ${
+                                isPicked
+                                  ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                                  : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] hover:bg-[var(--surface)]'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <CountryFlag code={c.code} size="md" />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-[var(--ink)] truncate">
+                                    <span className="font-tabular text-[var(--ink-muted)] mr-1">
+                                      #{c.runningOrder}
+                                    </span>
+                                    {c.nameUk}
+                                  </div>
+                                  <div className="text-[11px] text-[var(--ink-secondary)] truncate">
+                                    {c.artist} · «{c.songTitle}»
+                                  </div>
+                                </div>
+                              </div>
+
+                              {isPicked ? (
+                                <span className="font-tabular text-xs font-black px-2 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] shrink-0">
+                                  {assignedPts}
+                                </span>
+                              ) : (
+                                activeJurySlot !== null &&
+                                !juryInteractiveDisabled && (
+                                  <span className="font-tabular text-[11px] font-semibold text-[var(--ink-muted)] shrink-0">
+                                    +{activeJurySlot}
+                                  </span>
+                                )
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                   </div>
                 </div>
               )}
@@ -407,25 +714,35 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
         </div>
       )}
 
+      {/* TELEVOTE VOTING */}
       {mode === 'tele' && (
         <div className="space-y-5">
           {!config.teleOpen && (
             <div className="min-card px-4 py-3 text-sm text-[var(--warn)] flex items-center gap-2">
               <Lock className="w-4 h-4 shrink-0" />
-              Телеголосування наразі закрито.
+              <span>Телеголосування наразі закрито адміністратором.</span>
             </div>
           )}
 
           {!verifiedCode ? (
-            <form onSubmit={handleVerifyCode} className="min-card p-6 space-y-4">
-              <div className="flex items-center gap-2 text-xs text-[var(--ink-secondary)]">
-                <Ticket className="w-4 h-4 text-[var(--accent)]" />
-                <span>
-                  {config.teleMode === 'fixed'
-                    ? `Фіксований розподіл: ${teleSlots.join(' · ')} (разом ${config.teleTotalPoints})`
-                    : `Вільний розподіл: ${config.teleTotalPoints} балів на ${teleRequiredCount} країн`}
-                </span>
+            <form
+              onSubmit={handleVerifyCode}
+              className="min-card p-6 sm:p-8 max-w-2xl mx-auto space-y-5"
+            >
+              <div className="flex items-start gap-3">
+                <Ticket className="w-6 h-6 text-[var(--accent)] shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+                    Введіть код глядача
+                  </h2>
+                  <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                    {config.teleMode === 'fixed'
+                      ? `Фіксований розподіл: ${teleSlots.join(' · ')} (усього ${config.teleTotalPoints} балів).`
+                      : `Вільний розподіл: ${config.teleTotalPoints} балів між ${teleRequiredCount} країнами.`}
+                  </p>
+                </div>
               </div>
+
               <div className="flex flex-col sm:flex-row gap-3">
                 <input
                   type="text"
@@ -438,105 +755,318 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                 <button
                   type="submit"
                   disabled={teleBusy || !config.teleOpen}
-                  className="min-btn-primary rounded-lg px-5 py-2.5 text-sm font-medium cursor-pointer shrink-0"
+                  className="min-btn-primary px-5 py-2.5 text-sm cursor-pointer shrink-0 whitespace-nowrap"
                 >
                   {user ? 'Перевірити код' : 'Увійти та перевірити'}
                 </button>
               </div>
             </form>
           ) : (
-            <div className="min-card p-6 space-y-5">
-              <div className="flex items-center justify-between border-b border-[var(--border)] pb-3 text-xs">
-                <span className="font-semibold text-[var(--ok)] font-tabular">
-                  Підтверджено: {verifiedCode.code}
-                </span>
+            <div className="space-y-4">
+              {/* Verified Code Banner */}
+              <div className="min-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 text-xs">
+                  <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0" />
+                  <span className="font-bold text-[var(--ink)] font-tabular">
+                    Код підтверджено: {verifiedCode.code}
+                  </span>
+                  {verifiedCode.label && (
+                    <span className="text-[var(--ink-muted)]">· {verifiedCode.label}</span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setVerifiedCode(null)}
-                  className="text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                  className="text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
                 >
-                  Інший код
+                  Ввести інший код
                 </button>
               </div>
 
               {config.teleMode === 'fixed' ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {teleSlots.map((pts, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-3 p-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)]"
-                    >
-                      <div className="w-10 h-9 rounded-md bg-[var(--accent)] text-[var(--accent-ink)] font-tabular text-sm font-bold flex items-center justify-center shrink-0">
-                        {pts}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                  {/* Fixed Tele Slots */}
+                  <div className="lg:col-span-5 min-card p-4 sm:p-5 space-y-4 lg:sticky lg:top-24">
+                    <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                      <div className="text-sm font-display font-bold text-[var(--ink)]">
+                        Ваш розподіл балів
                       </div>
-                      <select
-                        value={teleMap[idx] || ''}
-                        onChange={(e) =>
-                          setTeleMap((prev) => ({ ...prev, [idx]: e.target.value }))
-                        }
-                        className="min-input flex-1 min-w-0 px-2.5 py-2 text-xs"
-                      >
-                        <option value="">Оберіть країну...</option>
-                        {teleEligible.map((c) => (
-                          <option
-                            key={c.id}
-                            value={c.id}
-                            disabled={teleUsedIds.has(c.id) && teleMap[idx] !== c.id}
-                          >
-                            {c.code} — {c.nameUk}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="font-tabular text-xs font-bold text-[var(--accent)]">
+                        {teleSlots.filter((_, idx) => Boolean(teleMap[idx])).length} /{' '}
+                        {teleSlots.length}
+                      </div>
                     </div>
-                  ))}
+
+                    <div className="space-y-2">
+                      {teleSlots.map((pts, idx) => {
+                        const cid = teleMap[idx] || '';
+                        const c = cid ? countryById.get(cid) : null;
+                        const isFocused = activeTeleSlotIdx === idx;
+                        return (
+                          <div
+                            key={idx}
+                            onClick={() => setActiveTeleSlotIdx(idx)}
+                            className={`flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer transition-all ${
+                              isFocused
+                                ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/25 bg-[var(--accent-soft)]'
+                                : c
+                                  ? 'border-[var(--border-strong)] bg-[var(--surface)]'
+                                  : 'border-dashed border-[var(--border-strong)] bg-[var(--surface-muted)]'
+                            }`}
+                          >
+                            <div className="w-10 h-9 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] font-tabular text-sm font-black flex items-center justify-center shrink-0">
+                              {pts}
+                            </div>
+                            {c ? (
+                              <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <CountryFlag code={c.code} size="sm" />
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold text-[var(--ink)] truncate">
+                                      {c.nameUk}
+                                    </div>
+                                    <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                                      {c.artist}
+                                    </div>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleAssignTeleFixed(idx, '');
+                                    setActiveTeleSlotIdx(idx);
+                                  }}
+                                  className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--danger)] cursor-pointer shrink-0"
+                                  aria-label="Прибрати"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-[var(--ink-muted)]">
+                                Оберіть країну праворуч...
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTeleMap({});
+                          setActiveTeleSlotIdx(0);
+                        }}
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Очистити</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!teleReady || teleBusy}
+                        onClick={handleSubmitTele}
+                        className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
+                      >
+                        <Send className="w-3.5 h-3.5" />
+                        <span>{teleBusy ? 'Збереження...' : 'Надіслати голос'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Country Grid for Fixed Tele */}
+                  <div className="lg:col-span-7 min-card p-4 sm:p-5 space-y-4">
+                    <div className="relative">
+                      <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={teleSearch}
+                        onChange={(e) => setTeleSearch(e.target.value)}
+                        placeholder="Пошук країни чи артиста..."
+                        className="min-input w-full pl-8 pr-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {filteredTeleEligible.map((c) => {
+                        const slotInfo = teleSlotByCountry.get(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            onClick={() => handleClickTeleFixedCountry(c.id)}
+                            className={`text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
+                              slotInfo
+                                ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                                : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] hover:bg-[var(--surface)]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <CountryFlag code={c.code} size="md" />
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-[var(--ink)] truncate">
+                                  {c.nameUk}
+                                </div>
+                                <div className="text-[11px] text-[var(--ink-secondary)] truncate">
+                                  {c.artist} · «{c.songTitle}»
+                                </div>
+                              </div>
+                            </div>
+                            {slotInfo ? (
+                              <span className="font-tabular text-xs font-black px-2 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] shrink-0">
+                                {slotInfo.pts}
+                              </span>
+                            ) : (
+                              teleSlots[activeTeleSlotIdx] !== undefined && (
+                                <span className="font-tabular text-[11px] font-semibold text-[var(--ink-muted)] shrink-0">
+                                  +{teleSlots[activeTeleSlotIdx]}
+                                </span>
+                              )
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               ) : (
-                <div className="space-y-3">
-                  <div className="text-xs font-tabular text-[var(--ink-secondary)]">
-                    Обрано: {flexEntries.length}/{teleRequiredCount} · Сума: {flexSum}/
-                    {config.teleTotalPoints}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {teleEligible.map((c) => (
-                      <div
-                        key={c.id}
-                        className="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)]"
-                      >
-                        <div className="flex items-center gap-2 min-w-0 text-xs font-medium text-[var(--ink)]">
-                          <CountryFlag code={c.code} size="sm" />
-                          <span className="truncate">{c.nameUk}</span>
-                        </div>
-                        <input
-                          type="number"
-                          min={0}
-                          max={config.teleTotalPoints}
-                          value={teleFlex[c.id] || ''}
-                          onChange={(e) =>
-                            setTeleFlex((prev) => ({
-                              ...prev,
-                              [c.id]: Math.max(0, Math.floor(Number(e.target.value) || 0)),
-                            }))
-                          }
-                          placeholder="0"
-                          className="min-input font-tabular w-16 px-2 py-1 text-xs text-center"
-                        />
+                /* Flexible Televote Mode */
+                <div className="min-card p-5 sm:p-6 space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border)] pb-4">
+                    <div className="space-y-1">
+                      <div className="font-display text-base font-bold text-[var(--ink)]">
+                        Розподіліть {config.teleTotalPoints} балів між {teleRequiredCount} країнами
                       </div>
-                    ))}
+                      <div className="text-xs text-[var(--ink-muted)] font-tabular">
+                        Обрано країн: <strong>{flexEntries.length}</strong>/{teleRequiredCount} ·
+                        Витрачено: <strong>{flexSum}</strong>/{config.teleTotalPoints} · Залишилось:{' '}
+                        <strong className="text-[var(--accent)]">{flexRemaining}</strong>
+                      </div>
+                    </div>
+
+                    <div className="relative w-full sm:w-64">
+                      <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        value={teleSearch}
+                        onChange={(e) => setTeleSearch(e.target.value)}
+                        placeholder="Пошук країни..."
+                        className="min-input w-full pl-8 pr-3 py-1.5 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                    <div
+                      className="h-full bg-[var(--accent)] transition-all duration-300"
+                      style={{
+                        width: `${Math.min(
+                          100,
+                          Math.round((flexSum / Math.max(1, config.teleTotalPoints)) * 100)
+                        )}%`,
+                      }}
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {filteredTeleEligible.map((c) => {
+                      const val = teleFlex[c.id] || 0;
+                      return (
+                        <div
+                          key={c.id}
+                          className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
+                            val > 0
+                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                              : 'border-[var(--border)] bg-[var(--surface-muted)]'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <CountryFlag code={c.code} size="md" />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-[var(--ink)] truncate">
+                                {c.nameUk}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                                {c.artist}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center justify-between gap-1.5">
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleAdjustFlex(c.id, val - 1)}
+                                disabled={val <= 0}
+                                className="w-7 h-7 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center text-[var(--ink)] cursor-pointer disabled:opacity-40"
+                                aria-label="Зменшити на 1"
+                              >
+                                <Minus className="w-3 h-3" />
+                              </button>
+                              <input
+                                type="number"
+                                min={0}
+                                max={config.teleTotalPoints}
+                                value={val || ''}
+                                onChange={(e) =>
+                                  handleAdjustFlex(c.id, Number(e.target.value) || 0)
+                                }
+                                placeholder="0"
+                                className="min-input font-tabular w-14 h-7 px-1 text-xs text-center font-bold"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => handleAdjustFlex(c.id, val + 1)}
+                                disabled={flexRemaining <= 0}
+                                className="w-7 h-7 rounded-lg border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center text-[var(--ink)] cursor-pointer disabled:opacity-40"
+                                aria-label="Збільшити на 1"
+                              >
+                                <Plus className="w-3 h-3" />
+                              </button>
+                            </div>
+
+                            <div className="flex items-center gap-1 text-[11px] font-tabular">
+                              {[5, 10].map((step) => (
+                                <button
+                                  key={step}
+                                  type="button"
+                                  disabled={flexRemaining <= 0}
+                                  onClick={() => handleAdjustFlex(c.id, val + step)}
+                                  className="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--surface)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink)] cursor-pointer disabled:opacity-40"
+                                >
+                                  +{step}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
+                    <button
+                      type="button"
+                      onClick={() => setTeleFlex({})}
+                      className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Скинути</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!teleReady || teleBusy}
+                      onClick={handleSubmitTele}
+                      className="min-btn-primary inline-flex items-center gap-1.5 px-5 py-2 text-xs cursor-pointer"
+                    >
+                      <Send className="w-3.5 h-3.5" />
+                      <span>{teleBusy ? 'Збереження...' : 'Надіслати телеголос'}</span>
+                    </button>
                   </div>
                 </div>
               )}
-
-              <div className="flex justify-end pt-3 border-t border-[var(--border)]">
-                <button
-                  type="button"
-                  disabled={!teleReady || teleBusy}
-                  onClick={handleSubmitTele}
-                  className="min-btn-primary inline-flex items-center gap-1.5 rounded-lg px-5 py-2 text-xs font-medium cursor-pointer"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  {teleBusy ? 'Збереження...' : 'Надіслати голос'}
-                </button>
-              </div>
             </div>
           )}
         </div>

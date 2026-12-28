@@ -35,6 +35,7 @@ import {
   FirestoreArchive,
   FirestoreCountry,
   FirestoreJuryVote,
+  FirestorePrediction,
   FirestoreTelegramPost,
   FirestoreTeleVote,
   HallRecord,
@@ -85,6 +86,7 @@ interface FirebaseContextValue {
   complaints: ComplaintItem[];
   newComplaintsCount: number;
   directoryUsers: UserPublicProfile[];
+  predictions: FirestorePrediction[];
   activeTheme: ThemeSettings;
   appearance: Omit<AppearanceConfig, 'updatedAt'>;
   previewAppearance: Omit<AppearanceConfig, 'updatedAt'> | null;
@@ -140,6 +142,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [teleVotes, setTeleVotes] = useState<FirestoreTeleVote[]>([]);
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
   const [directoryUsers, setDirectoryUsers] = useState<UserPublicProfile[]>([]);
+  const [predictions, setPredictions] = useState<FirestorePrediction[]>([]);
   // Strictly admin-only live design preview (never saved to visitor localStorage)
   const [adminPreviewTheme, setAdminPreviewTheme] = useState<ThemeSettings | null>(null);
 
@@ -1093,6 +1096,30 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, uid, isAdmin]);
 
+  // Predictions Tournament (own prediction while open; full field once closed, results public, or admin)
+  useEffect(() => {
+    if (!authReady) return;
+    const isClosedOrPublic =
+      isAdmin || (configExists && (config.predictionsOpen === false || config.resultsPublic));
+    if (!isClosedOrPublic && !uid) {
+      setPredictions([]);
+      return;
+    }
+    const q = isClosedOrPublic
+      ? query(collection(db, 'predictions'), limit(200))
+      : query(collection(db, 'predictions'), where('uid', '==', uid!), limit(5));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => d.data() as FirestorePrediction)
+          .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
+        setPredictions(list);
+      },
+      (err) => console.error('Predictions listener error:', err)
+    );
+  }, [authReady, uid, isAdmin, configExists, config.predictionsOpen, config.resultsPublic]);
+
   const newComplaintsCount = isAdmin
     ? complaints.filter((c) => c.status === 'new').length
     : 0;
@@ -1122,6 +1149,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         complaints,
         newComplaintsCount,
         directoryUsers,
+        predictions,
         activeTheme,
         appearance,
         previewAppearance: isAdmin ? previewAppearance : null,

@@ -126,7 +126,7 @@ export default function App() {
     { key: 'contests', id: 'contests', label: 'Конкурси', subTab: 'contests' },
     { key: 'news', id: 'contests', label: 'Новини', subTab: 'news' },
     { key: 'extras', id: 'extras', label: 'Інтерактив' },
-    { key: 'telegram', id: 'telegram', label: 'Telegram' },
+    { key: 'telegram', id: 'telegram', label: 'Жива стрічка' },
     { key: 'voting', id: 'voting', label: 'Голосування' },
     { key: 'chats', id: 'chats', label: 'Чати' },
     { key: 'complaints', id: 'complaints', label: 'Скарги' },
@@ -187,7 +187,9 @@ export default function App() {
       )}
 
       {/* Ambient gradient canvas refracted by Liquid Glass surfaces */}
-      <div className="sv-ambient-canvas" aria-hidden="true" />
+      <div className="sv-ambient-canvas" aria-hidden="true">
+        <span className="sv-ambient-stream" />
+      </div>
 
       {/* Strict 3-zone single-row Liquid Glass header */}
       <header className="sticky top-0 z-40 sv-glass-bar">
@@ -251,35 +253,24 @@ export default function App() {
             )}
 
             {user ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => openProfile(user.uid)}
-                  className="hidden sm:flex items-center gap-2 text-xs hover:text-[var(--accent)] cursor-pointer rounded-xl px-1.5 py-1 transition-colors"
-                  title="Відкрити мій профіль"
-                >
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName || ''}
-                      referrerPolicy="no-referrer"
-                      className="w-7 h-7 rounded-full border border-[var(--border-strong)] object-cover"
-                    />
-                  ) : null}
-                  <span className="font-semibold text-[var(--ink)] max-w-[110px] truncate">
-                    {profile?.nickname || user.displayName || 'Акаунт'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="text-xs text-[var(--ink-muted)] hover:text-[var(--ink)] inline-flex items-center gap-1 px-2 py-1.5 cursor-pointer whitespace-nowrap shrink-0"
-                  title="Вийти"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Вийти</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={() => openProfile(user.uid)}
+                className="flex items-center gap-2 text-xs hover:text-[var(--accent)] cursor-pointer rounded-xl px-1.5 py-1 transition-colors"
+                title="Відкрити мій профіль"
+              >
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt={user.displayName || ''}
+                    referrerPolicy="no-referrer"
+                    className="w-7 h-7 rounded-full border border-[var(--border-strong)] object-cover"
+                  />
+                ) : null}
+                <span className="hidden sm:inline font-semibold text-[var(--ink)] max-w-[110px] truncate">
+                  {profile?.nickname || user.displayName || 'Акаунт'}
+                </span>
+              </button>
             ) : (
               <button
                 type="button"
@@ -346,6 +337,21 @@ export default function App() {
                   Дизайн сайту
                 </button>
               </>
+            )}
+            {user && (
+              <div className="pt-2 mt-2 border-t border-[var(--border)]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenu(false);
+                    handleSignOut();
+                  }}
+                  className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2 text-sm font-semibold text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Вийти з акаунта
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -446,7 +452,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)] hover:text-[var(--accent)] cursor-pointer whitespace-nowrap"
                 >
                   <Radio className="w-3.5 h-3.5" />
-                  Telegram
+                  Жива стрічка
                 </button>
                 <button
                   type="button"
@@ -486,6 +492,17 @@ export default function App() {
             >
               Скарги
             </button>
+            {user && (
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex items-center gap-1.5 font-semibold text-[var(--danger)] hover:underline cursor-pointer whitespace-nowrap pl-2 border-l border-[var(--border)]"
+                title="Вийти з акаунта"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Вийти</span>
+              </button>
+            )}
           </div>
         </div>
       </footer>

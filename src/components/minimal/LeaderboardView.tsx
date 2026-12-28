@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Lock, Pencil, Trophy } from 'lucide-react';
+import { Download, Lock, Pencil, Trophy } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { exportStandingsToPng } from '../../lib/exportVotingMatrixPng';
 import { computeFirestoreLeaderboard, FirestoreArchive } from '../../lib/firestoreTypes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
+import { VotingMatrixPanel } from './VotingMatrixPanel';
 
 interface LeaderboardViewProps {
   notify?: (kind: NotificationKind, title: string, message: string) => void;
@@ -13,7 +15,7 @@ interface LeaderboardViewProps {
 
 export function LeaderboardView({ notify }: LeaderboardViewProps) {
   const { config, countries, juryVotes, teleVotes, archives, isAdmin } = useFirebase();
-  const [tab, setTab] = useState<'combined' | 'jury' | 'tele' | 'archive'>('combined');
+  const [tab, setTab] = useState<'combined' | 'jury' | 'tele' | 'matrix' | 'archive'>('combined');
   const [selectedArchiveId, setSelectedArchiveId] = useState<string>('');
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
 
@@ -68,6 +70,57 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
   }, [selectedArchive]);
 
   const visible = config.resultsPublic || isAdmin;
+  const [exportingPng, setExportingPng] = useState(false);
+
+  const handleExportCurrentTablePng = async () => {
+    setExportingPng(true);
+    try {
+      if (tab === 'archive' && selectedArchive) {
+        const filename = await exportStandingsToPng({
+          title: `${selectedArchive.title} · Архівні результати`,
+          subtitle: `${selectedArchive.hostCity}, ${selectedArchive.hostCountry} · ${selectedArchive.contestYear}`,
+          rows: selectedArchive.standings,
+          focusMetric: 'total',
+          filenameSlug: `starvision-archive-${selectedArchive.contestYear}`,
+          footerText: config.footerText || config.contestName,
+        });
+        notify?.('success', 'PNG збережено', `Файл ${filename} завантажено.`);
+      } else {
+        const subtitle =
+          tab === 'jury'
+            ? `Голосування журі · ${config.contestName} ${config.contestYear}`
+            : tab === 'tele'
+              ? `Телеголосування глядачів · ${config.contestName} ${config.contestYear}`
+              : `Підсумкова таблиця · ${config.contestName} ${config.contestYear}`;
+        const filename = await exportStandingsToPng({
+          title: `${config.mainTitle || 'STAR VISION'} · Результати`,
+          subtitle,
+          rows: sortedRows.map((r) => ({
+            rank: r.displayRank,
+            code: r.country.code,
+            nameUk: r.country.nameUk,
+            artist: r.country.artist,
+            songTitle: r.country.songTitle,
+            juryPoints: r.juryPoints,
+            telePoints: r.telePoints,
+            totalPoints: r.totalPoints,
+          })),
+          focusMetric: tab === 'jury' ? 'jury' : tab === 'tele' ? 'tele' : 'total',
+          filenameSlug: `starvision-results-${tab}-${config.contestYear}`,
+          footerText: config.footerText || config.contestName,
+        });
+        notify?.('success', 'PNG збережено', `Файл ${filename} завантажено.`);
+      }
+    } catch (err) {
+      notify?.(
+        'error',
+        'Помилка експорту',
+        err instanceof Error ? err.message : 'Не вдалося сформувати PNG.'
+      );
+    } finally {
+      setExportingPng(false);
+    }
+  };
 
   return (
     <div className="space-y-6 pb-16">
@@ -80,26 +133,44 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
             Синхронізований підрахунок балів журі та телеголосування.
           </p>
         </div>
-        <div className="flex flex-wrap items-center border border-[var(--border)] bg-[var(--surface)] rounded-lg p-0.5 text-xs shrink-0">
-          {[
-            { id: 'combined', label: 'Загальний' },
-            { id: 'jury', label: 'Журі' },
-            { id: 'tele', label: 'Глядачі' },
-            { id: 'archive', label: `Архів (${archives.length})` },
-          ].map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id as typeof tab)}
-              className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors whitespace-nowrap ${
-                tab === item.id
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                  : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center border border-[var(--border)] bg-[var(--surface)] rounded-lg p-0.5 text-xs">
+            {[
+              { id: 'combined', label: 'Загальний' },
+              { id: 'jury', label: 'Журі' },
+              { id: 'tele', label: 'Глядачі' },
+              { id: 'matrix', label: 'Матриця балів' },
+              { id: 'archive', label: `Архів (${archives.length})` },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id as typeof tab)}
+                className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                  tab === item.id
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {tab !== 'matrix' &&
+            ((tab === 'archive' && Boolean(selectedArchive)) ||
+              (visible && sortedRows.length > 0)) && (
+              <button
+                type="button"
+                disabled={exportingPng}
+                onClick={handleExportCurrentTablePng}
+                className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer whitespace-nowrap shrink-0"
+                title="Зберегти цю таблицю як зображення PNG"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>{exportingPng ? 'PNG...' : 'Експорт PNG'}</span>
+              </button>
+            )}
         </div>
       </div>
 
@@ -240,6 +311,15 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
             )}
           </div>
         )
+      ) : tab === 'matrix' ? (
+        <VotingMatrixPanel
+          countries={countries}
+          juryVotes={juryVotes}
+          teleVotes={teleVotes}
+          leaderboard={leaderboard}
+          config={config}
+          notify={notify}
+        />
       ) : (
         <div className="space-y-5">
           {winner && (

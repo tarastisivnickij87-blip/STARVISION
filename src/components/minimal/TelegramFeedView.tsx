@@ -91,12 +91,12 @@ function MediaGrid({
             <button
               key={img.fileId}
               type="button"
-              onClick={() => onOpenImage(img.proxyUrl, img.fileName || 'Фото з Telegram')}
+              onClick={() => onOpenImage(img.proxyUrl, img.fileName || 'Фото з Живої стрічки')}
               className="group relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] cursor-zoom-in block w-full"
             >
               <img
                 src={img.proxyUrl}
-                alt={img.fileName || 'Медіа з каналу Telegram'}
+                alt={img.fileName || 'Медіа з Живої стрічки'}
                 loading="lazy"
                 className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
                   photos.length === 1 ? 'max-h-[480px]' : 'h-48 sm:h-56'
@@ -136,7 +136,7 @@ function MediaGrid({
             const label =
               audio.performer && audio.title
                 ? `${audio.performer} — ${audio.title}`
-                : audio.title || audio.performer || audio.fileName || 'Аудіотрек із Telegram';
+                : audio.title || audio.performer || audio.fileName || 'Аудіотрек зі стрічки';
             return (
               <div
                 key={audio.fileId}
@@ -146,12 +146,7 @@ function MediaGrid({
                   <Music className="w-4 h-4 text-[var(--accent)] shrink-0" />
                   <span className="truncate">{label}</span>
                 </div>
-                <audio
-                  controls
-                  preload="metadata"
-                  src={audio.proxyUrl}
-                  className="w-full h-9"
-                />
+                <audio controls preload="metadata" src={audio.proxyUrl} className="w-full h-9" />
               </div>
             );
           })}
@@ -222,6 +217,19 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
     return map;
   }, [telegramSongs]);
 
+  const counts = useMemo(
+    () => ({
+      all: telegramPosts.length,
+      photo: telegramPosts.filter((p) => p.media.some((m) => m.type === 'photo')).length,
+      video: telegramPosts.filter((p) =>
+        p.media.some((m) => m.type === 'video' || m.type === 'animation')
+      ).length,
+      audio: telegramPosts.filter((p) => p.media.some((m) => m.type === 'audio')).length,
+      links: telegramPosts.filter((p) => p.links.length > 0).length,
+    }),
+    [telegramPosts]
+  );
+
   const filteredPosts = useMemo(() => {
     const q = search.trim().toLowerCase();
     return telegramPosts.filter((post: TelegramPost) => {
@@ -248,15 +256,15 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
     try {
       const res = await refreshTelegramFeed(true);
       if (res.ok) {
-        notify('success', 'Стрічку оновлено', res.message || 'Дані синхронізовано з Telegram.');
+        notify('success', 'Стрічку оновлено', res.message || 'Дані синхронізовано з каналом.');
       } else {
-        notify('info', 'Стан синхронізації', res.message || 'Перевірте налаштування Telegram-бота.');
+        notify('info', 'Стан синхронізації', res.message || 'Перевірте налаштування каналу.');
       }
     } catch (err) {
       notify(
         'error',
         'Помилка синхронізації',
-        err instanceof Error ? err.message : 'Не вдалося оновити стрічку Telegram.'
+        err instanceof Error ? err.message : 'Не вдалося оновити живу стрічку.'
       );
     }
   };
@@ -264,305 +272,330 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
   const statusText = (() => {
     switch (telegramStatus.lastSyncStatus) {
       case 'ok':
-        return 'Підключено';
+        return 'Онлайн';
       case 'rate_limited':
-        return 'Пауза ліміту Telegram';
+        return 'Пауза ліміту';
       case 'error':
-        return 'Помилка синхронізації';
+        return 'Помилка';
       case 'unreachable':
-        return 'Backend не підключено';
+        return 'Офлайн';
       default:
-        return 'Очікує налаштування';
+        return 'Очікування';
     }
   })();
 
+  const syncProgressPct = Math.round(((60 - secondsLeft) / 60) * 100);
+
   return (
-    <div className="space-y-8 pb-16 sv-view-enter">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
-        <div className="space-y-1.5">
-          <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
-            <Radio className="w-3.5 h-3.5" />
-            <span>Пряма трансляція каналу Telegram</span>
-            {telegramStatus.channelUsername && (
-              <>
-                <span className="text-[var(--ink-muted)]">·</span>
-                <a
-                  href={`https://t.me/${telegramStatus.channelUsername}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:underline text-[var(--ink-secondary)]"
-                >
-                  @{telegramStatus.channelUsername}
-                </a>
-              </>
-            )}
-          </div>
-          <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
-            {telegramStatus.channelTitle || 'Жива стрічка'}
-          </h1>
-          <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
-            Усі публікації, фото, відео, альбоми та посилання синхронізуються напряму з Telegram Bot API кожні 60 секунд без перезавантаження сторінки.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 shrink-0">
-          <div className="text-xs text-[var(--ink-muted)] font-tabular">
-            <span>{statusText}</span>
-            <span> · </span>
-            <span>Оновлення через {secondsLeft} с</span>
-          </div>
-          <button
-            type="button"
-            disabled={telegramSyncing}
-            onClick={handleManualSync}
-            className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${telegramSyncing ? 'animate-spin' : ''}`} />
-            <span>{telegramSyncing ? 'Оновлення...' : 'Оновити зараз'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Active /new Design indicator banner */}
-      {telegramDesign?.active && (
-        <div className="min-card p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <img
-              src={telegramDesign.imageUrl}
-              alt="Активний дизайн Telegram"
-              className="w-14 h-14 rounded-2xl object-cover border border-[var(--border)] shrink-0"
-            />
-            <div className="min-w-0">
-              <div className="font-display text-sm font-bold text-[var(--ink)]">
-                Активний дизайн v{telegramDesign.version} з Telegram
+    <div className="space-y-6 pb-16 sv-view-enter">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Left Sticky Live Broadcast Control Column */}
+        <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
+          <div className="min-card p-5 sm:p-6 space-y-5">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--accent)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <Radio className="w-3.5 h-3.5" />
+                  <span>Пряма трансляція</span>
+                </span>
+                <span className="font-tabular text-[11px] text-[var(--ink-muted)]">
+                  {statusText} · {secondsLeft} с
+                </span>
               </div>
-              <p className="text-xs text-[var(--ink-muted)] truncate">
-                {telegramDesign.caption || 'Палітру автоматично витягнуто із зображення адміністратора.'}
-              </p>
-              <div className="mt-1.5 flex items-center gap-1.5">
-                {telegramDesign.palette.swatches.map((hex) => (
-                  <span
-                    key={hex}
-                    className="w-4 h-4 rounded-full border border-black/15"
-                    style={{ backgroundColor: hex }}
-                    title={hex}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-          <span className="text-[11px] font-tabular text-[var(--ink-muted)] shrink-0">
-            {formatPostDate(telegramDesign.updatedAt)}
-          </span>
-        </div>
-      )}
 
-      {/* Search & Filter */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {(
-            [
-              { id: 'all', label: 'Усі', Icon: Radio },
-              { id: 'photo', label: 'Фото', Icon: ImageIcon },
-              { id: 'video', label: 'Відео', Icon: Film },
-              { id: 'audio', label: 'Аудіо', Icon: Music },
-              { id: 'links', label: 'Посилання', Icon: Link2 },
-            ] as const
-          ).map(({ id, label, Icon }) => {
-            const active = filter === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setFilter(id)}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-xl cursor-pointer transition-colors ${
-                  active ? 'min-btn-primary' : 'min-btn-secondary'
-                }`}
-              >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </div>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--ink)] leading-tight">
+                Жива стрічка
+              </h1>
 
-        <div className="relative w-full sm:w-72">
-          <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Пошук у публікаціях..."
-            className="min-input w-full pl-9 pr-3 py-2 text-sm"
-          />
-        </div>
-      </div>
-
-      {/* Content */}
-      {telegramLoading ? (
-        <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
-          Підключення до каналу Telegram...
-        </div>
-      ) : !telegramStatus.configured && telegramPosts.length === 0 ? (
-        <div className="min-card p-6 sm:p-8 space-y-5">
-          <div className="flex items-start gap-3">
-            <Terminal className="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
-            <div className="space-y-1.5">
-              <h2 className="font-display text-lg font-bold text-[var(--ink)]">
-                Канал Telegram ще не підключено
-              </h2>
-              <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
-                {telegramStatus.lastSyncMessage ||
-                  'Стрічка показує лише реальні дописи з вашого Telegram-каналу — без тестових чи фейкових записів.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-1">
-              <div className="font-mono font-semibold text-[var(--ink)]">TELEGRAM_BOT_TOKEN</div>
-              <p className="text-[var(--ink-muted)]">
-                Токен бота від @BotFather (зберігається лише на сервері, ніколи у frontend).
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-1">
-              <div className="font-mono font-semibold text-[var(--ink)]">TELEGRAM_CHANNEL_ID</div>
-              <p className="text-[var(--ink-muted)]">
-                Публічний @username каналу або числовий ID (-100...). Бот має бути адміністратором каналу.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-1">
-              <div className="font-mono font-semibold text-[var(--ink)]">TELEGRAM_ADMIN_USER_ID</div>
-              <p className="text-[var(--ink-muted)]">
-                Ваш Telegram user ID для команди /new Design (інші користувачі відхиляються).
-              </p>
-            </div>
-          </div>
-
-          <p className="text-xs text-[var(--ink-muted)]">
-            Після додавання цих змінних середовища на сервері та перезапуску публікації з каналу почнуть автоматично з’являтися тут кожні 60 секунд.
-          </p>
-        </div>
-      ) : filteredPosts.length === 0 ? (
-        <div className="min-card p-8 sm:p-10 text-center space-y-4">
-          <div className="space-y-1.5">
-            <p className="text-sm font-bold text-[var(--ink)]">
-              {telegramPosts.length === 0
-                ? `Канал «${telegramStatus.channelTitle || 'Telegram'}» підключено — очікуємо пости`
-                : 'За вибраним фільтром дописів не знайдено'}
-            </p>
-            <p className="text-xs text-[var(--ink-muted)] max-w-xl mx-auto leading-relaxed">
-              {telegramPosts.length === 0
-                ? 'Telegram Bot API передає нові дописи після підключення бота. Опублікуйте новий пост у каналі (з’явиться протягом 60 с), перешліть старі пости боту з адмін-акаунта або завантажте result.json в адмінці для всіх сезонів STARVISION 01–09.'
-                : 'Спробуйте змінити пошуковий запит або перемкнути фільтр.'}
-            </p>
-          </div>
-          {telegramPosts.length === 0 && telegramStatus.channelUsername && (
-            <div className="flex flex-wrap items-center justify-center gap-2.5">
-              <a
-                href={`https://t.me/${telegramStatus.channelUsername}`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
-              >
-                <span>Відкрити @{telegramStatus.channelUsername}</span>
-                <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="space-y-5">
-          {filteredPosts.map((post, idx) => (
-            <article
-              key={post.id}
-              className="min-card sv-glass-hover sv-feed-item p-5 sm:p-6 space-y-4"
-              style={{ animationDelay: `${Math.min(idx * 45, 280)}ms` }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] border-b border-[var(--border)] pb-3">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="font-display font-bold text-[var(--ink)]">
-                    {telegramStatus.channelTitle || 'Telegram'}
+              {telegramStatus.channelTitle && (
+                <div className="text-xs text-[var(--ink-secondary)] flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-[var(--ink)]">
+                    {telegramStatus.channelTitle}
                   </span>
-                  {post.channelUsername && (
-                    <span className="font-mono">@{post.channelUsername}</span>
-                  )}
-                  <span>·</span>
-                  <time className="font-tabular" dateTime={post.publishedAt}>
-                    {formatPostDate(post.publishedAt)}
-                  </time>
-                  {post.editedAt && (
+                  {telegramStatus.channelUsername && (
                     <>
-                      <span>·</span>
-                      <span className="italic">оновлено</span>
+                      <span className="text-[var(--ink-muted)]">·</span>
+                      <a
+                        href={`https://t.me/${telegramStatus.channelUsername}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[var(--accent)] hover:underline inline-flex items-center gap-1"
+                      >
+                        <span>@{telegramStatus.channelUsername}</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
                     </>
                   )}
                 </div>
-
-                {post.postUrl && (
-                  <a
-                    href={post.postUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-semibold"
-                  >
-                    <span>Відкрити в Telegram</span>
-                    <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                )}
-              </div>
-
-              {post.text && (
-                <div className="text-sm sm:text-[15px] text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words">
-                  {renderSafeLinkedText(post.text)}
-                </div>
               )}
 
-              <MediaGrid
-                media={post.media}
-                onOpenImage={(url, alt) => setLightbox({ url, alt })}
+              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                Свіжі новини, фотографії, відео та заявки учасників автоматично з’являються тут щохвилини.
+              </p>
+            </div>
+
+            {/* Live sync progress bar */}
+            <div className="space-y-2">
+              <div className="h-1 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                <div
+                  className="h-full bg-[var(--accent)] transition-all duration-500"
+                  style={{ width: `${syncProgressPct}%` }}
+                />
+              </div>
+              <button
+                type="button"
+                disabled={telegramSyncing}
+                onClick={handleManualSync}
+                className="min-btn-primary w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs cursor-pointer"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${telegramSyncing ? 'animate-spin' : ''}`} />
+                <span>{telegramSyncing ? 'Синхронізація...' : 'Оновити стрічку зараз'}</span>
+              </button>
+            </div>
+
+            {/* Search */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Пошук у дописах..."
+                className="min-input w-full pl-9 pr-3 py-2 text-xs"
               />
+            </div>
 
-              {songByMessageId.has(post.messageId) && (() => {
-                const song = songByMessageId.get(post.messageId)!;
-                return (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3.5 py-2 text-xs text-[var(--ink)]">
-                    <Music className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                    <span className="font-semibold">Розпізнано пісню:</span>
-                    {song.countryCode && song.countryCode !== 'XX' && (
-                      <CountryFlag code={song.countryCode} size="sm" />
-                    )}
-                    <span>
-                      {song.countryNameUk && `${song.countryNameUk} — `}
-                      <strong>{song.artist}</strong> · «{song.songTitle}»
-                    </span>
-                  </div>
-                );
-              })()}
-
-              {post.links.length > 0 && (
-                <div className="pt-2 flex flex-wrap gap-2">
-                  {post.links.map((link) => (
-                    <a
-                      key={link.url}
-                      href={link.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs max-w-full"
+            {/* Media Filter Controls */}
+            <div className="space-y-1.5 pt-1 border-t border-[var(--border)]">
+              <div className="text-[11px] font-semibold text-[var(--ink-muted)] pb-1">
+                Формат медіа
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-2 gap-1.5">
+                {(
+                  [
+                    { id: 'all', label: 'Усі', count: counts.all, Icon: Radio },
+                    { id: 'photo', label: 'Фото', count: counts.photo, Icon: ImageIcon },
+                    { id: 'video', label: 'Відео', count: counts.video, Icon: Film },
+                    { id: 'audio', label: 'Аудіо', count: counts.audio, Icon: Music },
+                    { id: 'links', label: 'Лінк', count: counts.links, Icon: Link2 },
+                  ] as const
+                ).map(({ id, label, count, Icon }) => {
+                  const active = filter === id;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setFilter(id)}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 text-xs rounded-xl cursor-pointer transition-colors border ${
+                        active
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)] font-semibold'
+                          : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)] hover:text-[var(--ink)]'
+                      }`}
                     >
-                      <Link2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                      <span className="truncate max-w-[260px]">{link.label}</span>
-                    </a>
+                      <span className="inline-flex items-center gap-1.5 truncate">
+                        <Icon className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{label}</span>
+                      </span>
+                      <span className="font-tabular text-[11px] opacity-80">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* Active /new Design preview card */}
+          {telegramDesign?.active && (
+            <div className="min-card p-4 flex items-center gap-3">
+              <img
+                src={telegramDesign.imageUrl}
+                alt="Активне оформлення стрічки"
+                className="w-12 h-12 rounded-xl object-cover border border-[var(--border)] shrink-0"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-bold text-[var(--ink)] truncate">
+                  Оформлення сезону #{telegramDesign.version}
+                </div>
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  {telegramDesign.palette.swatches.map((hex) => (
+                    <span
+                      key={hex}
+                      className="w-3.5 h-3.5 rounded-full border border-black/15"
+                      style={{ backgroundColor: hex }}
+                      title={hex}
+                    />
                   ))}
                 </div>
-              )}
-            </article>
-          ))}
-        </div>
-      )}
+              </div>
+            </div>
+          )}
+        </aside>
 
-      {/* Lightbox for Telegram photos */}
+        {/* Right Live Stream Content */}
+        <section className="lg:col-span-8 min-w-0 space-y-4">
+          {telegramLoading ? (
+            <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
+              Підключення до Живої стрічки...
+            </div>
+          ) : !telegramStatus.configured && telegramPosts.length === 0 ? (
+            <div className="min-card p-6 sm:p-8 space-y-5">
+              <div className="flex items-start gap-3">
+                <Terminal className="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
+                <div className="space-y-1.5">
+                  <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+                    Жива стрічка ще не підключена
+                  </h2>
+                  <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
+                    {telegramStatus.lastSyncMessage ||
+                      'Стрічка показує лише реальні дописи з підключеного каналу — без тестових записів.'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-1">
+                  <div className="font-mono font-semibold text-[var(--ink)]">TELEGRAM_BOT_TOKEN</div>
+                  <p className="text-[var(--ink-muted)]">
+                    Токен бота від @BotFather (зберігається лише на сервері).
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-1">
+                  <div className="font-mono font-semibold text-[var(--ink)]">TELEGRAM_CHANNEL_ID</div>
+                  <p className="text-[var(--ink-muted)]">
+                    Публічний @username каналу або числовий ID (-100...).
+                  </p>
+                </div>
+                <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-1">
+                  <div className="font-mono font-semibold text-[var(--ink)]">
+                    TELEGRAM_ADMIN_USER_ID
+                  </div>
+                  <p className="text-[var(--ink-muted)]">
+                    Ваш Telegram user ID для керування оформленням.
+                  </p>
+                </div>
+              </div>
+            </div>
+          ) : filteredPosts.length === 0 ? (
+            <div className="min-card p-8 sm:p-10 text-center space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-sm font-bold text-[var(--ink)]">
+                  {telegramPosts.length === 0
+                    ? `Стрічка «${telegramStatus.channelTitle || 'Жива стрічка'}» підключена — очікуємо пости`
+                    : 'За вибраним фільтром дописів не знайдено'}
+                </p>
+                <p className="text-xs text-[var(--ink-muted)] max-w-xl mx-auto leading-relaxed">
+                  {telegramPosts.length === 0
+                    ? 'Нові публікації в каналі з’являться тут автоматично протягом хвилини, або імпортуйте історію через розділ адміністрування.'
+                    : 'Спробуйте змінити пошуковий запит або перемкнути фільтр медіа.'}
+                </p>
+              </div>
+              {telegramPosts.length === 0 && telegramStatus.channelUsername && (
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <a
+                    href={`https://t.me/${telegramStatus.channelUsername}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
+                  >
+                    <span>Відкрити @{telegramStatus.channelUsername}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredPosts.map((post, idx) => (
+                <article
+                  key={post.id}
+                  className="min-card sv-feed-item p-5 sm:p-6 space-y-4"
+                  style={{ animationDelay: `${Math.min(idx * 40, 240)}ms` }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] border-b border-[var(--border)] pb-3">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="font-display font-bold text-[var(--ink)]">
+                        {telegramStatus.channelTitle || 'Жива стрічка'}
+                      </span>
+                      {post.channelUsername && (
+                        <span className="font-mono text-[11px]">@{post.channelUsername}</span>
+                      )}
+                      <span>·</span>
+                      <time className="font-tabular" dateTime={post.publishedAt}>
+                        {formatPostDate(post.publishedAt)}
+                      </time>
+                      {post.editedAt && (
+                        <>
+                          <span>·</span>
+                          <span className="italic">оновлено</span>
+                        </>
+                      )}
+                    </div>
+
+                    {post.postUrl && (
+                      <a
+                        href={post.postUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-semibold whitespace-nowrap shrink-0"
+                      >
+                        <span>Перейти до допису</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+
+                  {post.text && (
+                    <div className="text-sm sm:text-[15px] text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words">
+                      {renderSafeLinkedText(post.text)}
+                    </div>
+                  )}
+
+                  <MediaGrid
+                    media={post.media}
+                    onOpenImage={(url, alt) => setLightbox({ url, alt })}
+                  />
+
+                  {songByMessageId.has(post.messageId) && (() => {
+                    const song = songByMessageId.get(post.messageId)!;
+                    return (
+                      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs text-[var(--ink)]">
+                        <Music className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                        <span className="font-semibold">Учасник сезону:</span>
+                        {song.countryCode && song.countryCode !== 'XX' && (
+                          <CountryFlag code={song.countryCode} size="sm" />
+                        )}
+                        <span>
+                          {song.countryNameUk && `${song.countryNameUk} — `}
+                          <strong>{song.artist}</strong> · «{song.songTitle}»
+                        </span>
+                      </div>
+                    );
+                  })()}
+
+                  {post.links.length > 0 && (
+                    <div className="pt-1 flex flex-wrap gap-2">
+                      {post.links.map((link) => (
+                        <a
+                          key={link.url}
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs max-w-full"
+                        >
+                          <Link2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                          <span className="truncate max-w-[260px]">{link.label}</span>
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Lightbox for photos */}
       {lightbox &&
         typeof document !== 'undefined' &&
         createPortal(

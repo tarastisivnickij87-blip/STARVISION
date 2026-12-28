@@ -40,6 +40,8 @@
         "countdownTitle": { "type": "string", "maxLength": 120 },
         "countdownTarget": { "type": "string", "maxLength": 40 },
         "countdownFinishedText": { "type": "string", "maxLength": 120 },
+        "predictionsOpen": { "type": "boolean" },
+        "predictionsDeadline": { "type": "string", "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["contestName", "mainTitle", "juryOpen", "teleOpen", "resultsPublic", "updatedAt"]
@@ -93,6 +95,7 @@
         "runningOrder": { "type": "number" },
         "performanceInfoUk": { "type": "string", "maxLength": 360 },
         "performanceInfo": { "type": "string", "maxLength": 360 },
+        "songUrl": { "type": "string", "maxLength": 400 },
         "curatorUid": { "type": "string", "maxLength": 128 },
         "active": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -398,6 +401,21 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "messageId", "text", "links", "media", "publishedAt", "public", "updatedAt"]
+    },
+    "Prediction": {
+      "title": "Prediction",
+      "description": "User forecast entry for the predictions tournament locked upon closing.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "photoURL": { "type": "string", "maxLength": 400 },
+        "countryIds": { "type": "array" },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "photoURL", "countryIds", "note", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -488,6 +506,10 @@
     "/telegramPosts/{postId}": {
       "schema": { "$ref": "#/entities/TelegramPost" },
       "description": "Persistent Firestore mirror of Telegram channel posts."
+    },
+    "/predictions/{uid}": {
+      "schema": { "$ref": "#/entities/Prediction" },
+      "description": "Official predictions tournament picks locked upon predictions deadline or manual close."
     }
   }
 }

@@ -85,6 +85,8 @@ export function makeDefaultConfig(): PersistentContestConfig {
     countdownTitle: 'Фінал конкурсу',
     countdownTarget: '',
     countdownFinishedText: 'Подія вже триває або розпочалась!',
+    predictionsOpen: true,
+    predictionsDeadline: '',
     ...DEFAULT_THEME_SETTINGS,
   };
 }
@@ -297,6 +299,8 @@ export async function saveContestConfig(next: Omit<PersistentContestConfig, 'upd
       countdownTitle: clampStr(next.countdownTitle || '', 120),
       countdownTarget: clampStr(next.countdownTarget || '', 40),
       countdownFinishedText: clampStr(next.countdownFinishedText || '', 120),
+      predictionsOpen: next.predictionsOpen !== false,
+      predictionsDeadline: clampStr(next.predictionsDeadline || '', 40),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -463,6 +467,10 @@ export async function saveCountry(
   const ref = doc(db, 'countries', id);
   const finalNameUk = (resolved.code !== 'XX' ? resolved.uk : clampStr(input.nameUk || input.nameEn, 60)) || cleanCode;
   const finalNameEn = (resolved.code !== 'XX' ? resolved.en : clampStr(input.nameEn || input.nameUk, 60)) || cleanCode;
+  const cleanSongUrl = (() => {
+    const raw = clampStr(input.songUrl || '', 400);
+    return /^https:\/\/[^\s"<>()]+$/i.test(raw) ? raw : '';
+  })();
   try {
     await setDoc(ref, {
       id,
@@ -476,12 +484,35 @@ export async function saveCountry(
       runningOrder: Math.max(1, Math.min(200, Math.floor(Number(input.runningOrder) || 1))),
       performanceInfoUk: clampStr(input.performanceInfoUk, 360),
       performanceInfo: clampStr(input.performanceInfo || input.performanceInfoUk, 360),
+      songUrl: cleanSongUrl,
       curatorUid: clampStr(input.curatorUid || '', 128),
       active: input.active !== false,
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `countries/${id}`);
+  }
+}
+
+export async function saveRunningOrdersBatch(
+  updates: Array<{ id: string; runningOrder: number }>
+) {
+  if (updates.length === 0) return;
+  try {
+    for (let i = 0; i < updates.length; i += 400) {
+      const chunk = updates.slice(i, i + 400);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        const ref = doc(db, 'countries', safeId(item.id));
+        batch.update(ref, {
+          runningOrder: Math.max(1, Math.min(200, Math.floor(item.runningOrder))),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'countries');
   }
 }
 
@@ -1247,16 +1278,20 @@ export async function deleteCountryHistory(countryId: string) {
 
 export async function resetVotes(scope: 'jury' | 'tele' | 'both') {
   try {
-    const batch = writeBatch(db);
+    const refs: ReturnType<typeof doc>[] = [];
     if (scope === 'jury' || scope === 'both') {
-      const snaps = await getDocs(query(collection(db, 'juryVotes'), limit(100)));
-      snaps.forEach((d) => batch.delete(d.ref));
+      const snaps = await getDocs(query(collection(db, 'juryVotes'), limit(450)));
+      snaps.forEach((d) => refs.push(d.ref));
     }
     if (scope === 'tele' || scope === 'both') {
-      const snaps = await getDocs(query(collection(db, 'teleVotes'), limit(150)));
-      snaps.forEach((d) => batch.delete(d.ref));
+      const snaps = await getDocs(query(collection(db, 'teleVotes'), limit(450)));
+      snaps.forEach((d) => refs.push(d.ref));
     }
-    await batch.commit();
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+      await batch.commit();
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, 'votes');
   }
@@ -1607,4 +1642,55 @@ export async function saveTelegramPostsToFirestore(posts: TelegramPost[]): Promi
     }
   }
   return written;
+}
+
+// ---------- Persistent Predictions Tournament ----------
+export async function saveUserPrediction(
+  uid: string,
+  payload: {
+    displayName: string;
+    photoURL: string;
+    countryIds: string[];
+    note: string;
+  }
+) {
+  const cleanIds = Array.from(
+    new Set(payload.countryIds.map((id) => clampStr(id, 64)).filter(Boolean))
+  ).slice(0, 5);
+  if (cleanIds.length === 0) {
+    throw new Error('Оберіть хоча б одну країну для прогнозу.');
+  }
+  const ref = doc(db, 'predictions', safeId(uid));
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        displayName: clampStr(payload.displayName, 80) || 'Учасник',
+        photoURL: clampStr(payload.photoURL, 400),
+        countryIds: cleanIds,
+        note: clampStr(payload.note, 160),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        uid: safeId(uid),
+        displayName: clampStr(payload.displayName, 80) || 'Учасник',
+        photoURL: clampStr(payload.photoURL, 400),
+        countryIds: cleanIds,
+        note: clampStr(payload.note, 160),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `predictions/${uid}`);
+  }
+}
+
+export async function deleteUserPrediction(uid: string) {
+  try {
+    await deleteDoc(doc(db, 'predictions', safeId(uid)));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `predictions/${uid}`);
+  }
 }

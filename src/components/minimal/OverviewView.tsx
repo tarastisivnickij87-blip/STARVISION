@@ -49,9 +49,9 @@ export function OverviewView({
 
   return (
     <div className="space-y-10 pb-16">
-      {/* Transparent Liquid Glass Hero with integrated News */}
-      <section className="min-card rounded-3xl p-6 sm:p-10 lg:p-12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
-        <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
+      {/* Transparent Liquid Glass Hero + Separate Countdown Above News Card */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <div className="lg:col-span-7 min-card rounded-3xl p-6 sm:p-10 lg:p-12 flex flex-col justify-between space-y-6">
           <div className="space-y-5">
             <div className="sv-stagger-1 text-xs font-semibold tracking-wide text-[var(--accent)] flex flex-wrap items-center gap-x-2.5 gap-y-1">
               <span>Міжнародний музичний конкурс</span>
@@ -118,10 +118,11 @@ export function OverviewView({
           </div>
         </div>
 
-        {/* Event countdown card + News card inside transparent hero */}
-        <div className="lg:col-span-5 sv-stagger-4 flex flex-col gap-3.5">
+        {/* Upcoming event countdown placed neatly ABOVE the News card (single-elevation) */}
+        <div className="lg:col-span-5 sv-stagger-4 flex flex-col gap-4">
           <EventCountdownCard onOpenSettings={onOpenCountdownSettings} />
-          <div className="flex-1 rounded-2xl border border-[var(--glass-outer-border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4 shadow-sm">
+
+          <div className="min-card flex-1 p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
                 <Newspaper className="w-4 h-4 text-[var(--accent)]" />
@@ -274,12 +275,12 @@ export function OverviewView({
               <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
             </div>
             <div className="font-display text-base font-extrabold text-[var(--ink)]">
-              {isAdmin ? 'Прив’язка Telegram' : 'Telegram-канал'}
+              {isAdmin ? 'Налаштування Живої стрічки' : 'Жива стрічка'}
             </div>
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
               {isAdmin
                 ? 'Синхронізація каналу кожні 60 с, /new Design та імпорт сезонів STARVISION 01–09.'
-                : 'Свіжі дописи та пісні з офіційного Telegram-каналу (автооновлення кожні 60 с).'}
+                : 'Свіжі дописи, медіа та пісні в реальному часі з офіційного каналу (оновлення щохвилини).'}
             </p>
           </button>
         </section>

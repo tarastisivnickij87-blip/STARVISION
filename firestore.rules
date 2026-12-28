@@ -106,6 +106,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/config/main).data.resultsPublic == true;
     }
 
+    function isPredictionsOpenInRules() {
+      return !exists(/databases/$(database)/documents/config/main)
+        || !('predictionsOpen' in get(/databases/$(database)/documents/config/main).data)
+        || get(/databases/$(database)/documents/config/main).data.predictionsOpen == true;
+    }
+
     function canAccessRoom(roomId) {
       return isSignedIn()
         && exists(/databases/$(database)/documents/chatRooms/$(roomId))
@@ -141,6 +147,7 @@ service cloud.firestore {
           'themeAccent', 'themeBg', 'themeSurface', 'themeInk',
           'snowEnabled', 'lightsEnabled', 'ornamentsEnabled',
           'countdownEnabled', 'countdownTitle', 'countdownTarget', 'countdownFinishedText',
+          'predictionsOpen', 'predictionsDeadline',
           'updatedAt'
         ])
         && data.contestName is string && data.contestName.size() > 0 && data.contestName.size() <= 80
@@ -178,6 +185,8 @@ service cloud.firestore {
         && isOptString(data, 'countdownTitle', 120)
         && isOptString(data, 'countdownTarget', 40)
         && isOptString(data, 'countdownFinishedText', 120)
+        && (!('predictionsOpen' in data) || data.predictionsOpen is bool)
+        && isOptString(data, 'predictionsDeadline', 40)
         && data.updatedAt is timestamp;
     }
 
@@ -232,7 +241,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'code', 'nameUk', 'nameEn', 'artist', 'nickname',
           'songTitle', 'duration', 'runningOrder', 'performanceInfoUk',
-          'performanceInfo', 'curatorUid', 'active', 'updatedAt'
+          'performanceInfo', 'songUrl', 'curatorUid', 'active', 'updatedAt'
         ])
         && isValidId(data.id)
         && data.code is string && data.code.size() >= 2 && data.code.size() <= 4 && data.code.matches('^[A-Z]{2,4}$')
@@ -245,6 +254,7 @@ service cloud.firestore {
         && data.runningOrder is number && data.runningOrder >= 1 && data.runningOrder <= 200
         && data.performanceInfoUk is string && data.performanceInfoUk.size() <= 360
         && data.performanceInfo is string && data.performanceInfo.size() <= 360
+        && (!('songUrl' in data) || (data.songUrl is string && data.songUrl.size() <= 400 && (data.songUrl == '' || data.songUrl.matches('^https://[^\\s"<>()]+$'))))
         && data.curatorUid is string && data.curatorUid.size() <= 128
         && data.active is bool
         && data.updatedAt is timestamp;
@@ -463,6 +473,23 @@ service cloud.firestore {
         && data.keyMoments is string && data.keyMoments.size() <= 1200
         && data.participantsSummary is string && data.participantsSummary.size() <= 600
         && data.public is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPrediction(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'photoURL', 'countryIds', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'photoURL', 'countryIds', 'note', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 80
+        && data.photoURL is string && data.photoURL.size() <= 400
+        && data.countryIds is list && data.countryIds.size() >= 1 && data.countryIds.size() <= 5
+        && data.countryIds[0] is string && data.countryIds[0].size() > 0 && data.countryIds[0].size() <= 64
+        && data.note is string && data.note.size() <= 160
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -721,7 +748,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'code', 'nameUk', 'nameEn', 'artist', 'nickname', 'songTitle',
           'duration', 'runningOrder', 'performanceInfoUk', 'performanceInfo',
-          'curatorUid', 'active', 'updatedAt'
+          'songUrl', 'curatorUid', 'active', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(countryId);
     }
@@ -1104,6 +1131,34 @@ service cloud.firestore {
           'text', 'links', 'media', 'publishedAt', 'editedAt', 'public', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(postId);
+    }
+
+    match /predictions/{uid} {
+      allow get: if isValidId(uid) && (isAdmin() || !isPredictionsOpenInRules() || isResultsPublic() || isOwner(uid));
+      allow list: if isAdmin()
+        || (!isPredictionsOpenInRules() && resource.data.uid is string)
+        || (isResultsPublic() && resource.data.uid is string)
+        || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isVerifiedEmail()
+        && isValidId(uid)
+        && isOwner(uid)
+        && (isAdmin() || isPredictionsOpenInRules())
+        && isValidPrediction(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(uid)
+        && isOwner(uid)
+        && (isAdmin() || isPredictionsOpenInRules())
+        && isValidPrediction(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'countryIds', 'note', 'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && (isAdmin() || (isOwner(uid) && isPredictionsOpenInRules()));
     }
   }
 }

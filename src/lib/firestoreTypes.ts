@@ -21,6 +21,16 @@ export interface HallRecord {
   updatedAt?: Timestamp;
 }
 
+export interface FirestorePrediction {
+  uid: string;
+  displayName: string;
+  photoURL: string;
+  countryIds: string[];
+  note: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export interface PersistentContestConfig {
   contestName: string;
   mainTitle: string;
@@ -57,6 +67,8 @@ export interface PersistentContestConfig {
   countdownTitle?: string;
   countdownTarget?: string;
   countdownFinishedText?: string;
+  predictionsOpen?: boolean;
+  predictionsDeadline?: string;
   updatedAt?: Timestamp;
 }
 
@@ -135,6 +147,7 @@ export interface FirestoreCountry {
   runningOrder: number;
   performanceInfoUk: string;
   performanceInfo: string;
+  songUrl?: string;
   curatorUid: string;
   active: boolean;
   updatedAt?: Timestamp;

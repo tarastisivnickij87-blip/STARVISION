@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Award,
+  Download,
   Flame,
   ListOrdered,
   Medal,
@@ -14,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { exportRecordsToPng } from '../../lib/exportVotingMatrixPng';
 import { deleteHallRecord, saveHallRecord } from '../../lib/firestoreService';
 import { FirestoreArchive, HallRecord, HallRecordTone } from '../../lib/firestoreTypes';
 import { normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
@@ -680,6 +682,41 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
                     {label}
                   </button>
                 ))}
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      const file = await exportRecordsToPng({
+                        title: 'STAR VISION · Загальний рейтинг країн',
+                        subtitle: `Усі сезони в архіві · Країн: ${sortedRows.length}`,
+                        rows: sortedRows.map((r, i) => ({
+                          rank: i + 1,
+                          code: r.code,
+                          nameUk: r.nameUk,
+                          appearances: r.appearances,
+                          wins: r.wins,
+                          podiums: r.podiums,
+                          bestRank: r.bestRank,
+                          streak: r.streak,
+                          avgPoints: r.avgPoints,
+                          totalPoints: r.totalPoints,
+                        })),
+                      });
+                      notify('success', 'PNG збережено', `Файл ${file} завантажено.`);
+                    } catch (err) {
+                      notify(
+                        'error',
+                        'Помилка експорту',
+                        err instanceof Error ? err.message : 'Не вдалося зберегти PNG.'
+                      );
+                    }
+                  }}
+                  className="min-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-xs cursor-pointer whitespace-nowrap shrink-0"
+                  title="Завантажити таблицю рекордів як PNG"
+                >
+                  <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>PNG</span>
+                </button>
               </div>
             </div>
 
