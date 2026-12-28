@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   collection,
@@ -22,8 +22,9 @@ import {
   initializeCoreDatabase,
   makeDefaultConfig,
   saveCountry,
+  saveTelegramPostsToFirestore,
 } from './firestoreService';
-import { isPastSeasonSong } from './telegramSongParser';
+import { isPastSeasonSong, parseSongRecord, resolveCountryEntry } from './telegramSongParser';
 import {
   AppearanceConfig,
   ComplaintItem,
@@ -34,6 +35,7 @@ import {
   FirestoreArchive,
   FirestoreCountry,
   FirestoreJuryVote,
+  FirestoreTelegramPost,
   FirestoreTeleVote,
   HallRecord,
   NewsPost,
@@ -146,9 +148,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     clearLegacyLocalThemeOverride();
   }, []);
 
-  // Telegram live sync state (strictly real data — empty until configured)
-  const [telegramPosts, setTelegramPosts] = useState<TelegramPost[]>([]);
-  const [telegramSongs, setTelegramSongs] = useState<TelegramDetectedSong[]>([]);
+  // Telegram live sync state (server + permanent Firestore mirror so posts never vanish)
+  const [serverTelegramPosts, setServerTelegramPosts] = useState<TelegramPost[]>([]);
+  const [firestoreTelegramPosts, setFirestoreTelegramPosts] = useState<TelegramPost[]>([]);
+  const syncedPostFpRef = useRef<Map<number, string>>(new Map());
   const [autoImportSongs, setAutoImportSongsState] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem('sv09_auto_import_songs');
@@ -195,8 +198,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
   const applyTelegramPayload = useCallback((payload: TelegramFeedPayload) => {
     setTelegramStatus(payload.status);
-    setTelegramPosts(Array.isArray(payload.posts) ? payload.posts : []);
-    setTelegramSongs(Array.isArray(payload.detectedSongs) ? payload.detectedSongs : []);
+    setServerTelegramPosts(Array.isArray(payload.posts) ? payload.posts : []);
     setTelegramDesign(payload.activeDesign || null);
     setTelegramDesignHistory(
       Array.isArray(payload.designHistory) ? payload.designHistory : []
@@ -318,6 +320,149 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   );
   const isCurator = isAdmin || profile?.role === 'curator';
   const isStaff = isAdmin || profile?.role === 'curator' || profile?.role === 'jury';
+
+  // Live Firestore mirror of Telegram posts so posts survive Vercel cold starts & redeployments
+  useEffect(() => {
+    if (!authReady) return;
+    const q = isAdmin
+      ? query(collection(db, 'telegramPosts'), limit(150))
+      : query(collection(db, 'telegramPosts'), where('public', '==', true), limit(150));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list: TelegramPost[] = snap.docs
+          .map((d) => {
+            const data = d.data() as FirestoreTelegramPost;
+            return {
+              id: data.id || d.id,
+              messageId: Number(data.messageId) || 0,
+              mediaGroupId: data.mediaGroupId || undefined,
+              channelUsername: data.channelUsername || undefined,
+              postUrl: data.postUrl || undefined,
+              text: data.text || '',
+              links: Array.isArray(data.links) ? data.links : [],
+              media: Array.isArray(data.media)
+                ? data.media.map((m) => ({
+                    type: m.type,
+                    fileId: m.fileId,
+                    mimeType: m.mimeType || undefined,
+                    fileName: m.fileName || undefined,
+                    title: m.title || undefined,
+                    performer: m.performer || undefined,
+                    width: m.width || undefined,
+                    height: m.height || undefined,
+                    duration: m.duration || undefined,
+                    proxyUrl: m.proxyUrl,
+                    thumbProxyUrl: m.thumbProxyUrl || undefined,
+                  }))
+                : [],
+              publishedAt: data.publishedAt || new Date().toISOString(),
+              editedAt: data.editedAt || undefined,
+              updatedAt: data.publishedAt || new Date().toISOString(),
+            };
+          })
+          .filter((p) => p.messageId > 0);
+        setFirestoreTelegramPosts(list);
+      },
+      (err) => console.error('Telegram posts listener error:', err)
+    );
+  }, [authReady, isAdmin]);
+
+  // Persist newly fetched server posts to Firestore for authenticated admin
+  useEffect(() => {
+    if (!authReady || !isAdmin || serverTelegramPosts.length === 0) return;
+    const toPersist: TelegramPost[] = [];
+    for (const post of serverTelegramPosts) {
+      const fp = `${post.text.length}|${post.editedAt || ''}|${post.media.length}|${post.media[0]?.proxyUrl || ''}`;
+      if (syncedPostFpRef.current.get(post.messageId) !== fp) {
+        toPersist.push(post);
+      }
+    }
+    if (toPersist.length === 0) return;
+    for (const post of toPersist) {
+      const fp = `${post.text.length}|${post.editedAt || ''}|${post.media.length}|${post.media[0]?.proxyUrl || ''}`;
+      syncedPostFpRef.current.set(post.messageId, fp);
+    }
+    saveTelegramPostsToFirestore(toPersist).catch((err) => {
+      console.error('Failed to persist Telegram posts to Firestore:', err);
+      for (const post of toPersist) {
+        syncedPostFpRef.current.delete(post.messageId);
+      }
+    });
+  }, [authReady, isAdmin, serverTelegramPosts]);
+
+  // Merged deduplicated feed (Firestore cloud + live server updates)
+  const telegramPosts = useMemo<TelegramPost[]>(() => {
+    const byMsg = new Map<number, TelegramPost>();
+    for (const fp of firestoreTelegramPosts) {
+      byMsg.set(fp.messageId, fp);
+    }
+    for (const sp of serverTelegramPosts) {
+      const prev = byMsg.get(sp.messageId);
+      if (!prev) {
+        byMsg.set(sp.messageId, sp);
+        continue;
+      }
+      const spHasBotMedia = sp.media.some((m) => m.fileId && !m.fileId.startsWith('web_'));
+      const prevHasBotMedia = prev.media.some((m) => m.fileId && !m.fileId.startsWith('web_'));
+      const mergedMedia = spHasBotMedia
+        ? sp.media
+        : prevHasBotMedia
+          ? prev.media
+          : sp.media.length >= prev.media.length
+            ? sp.media
+            : prev.media;
+      byMsg.set(sp.messageId, {
+        ...prev,
+        ...sp,
+        text: sp.text && sp.text.length >= prev.text.length ? sp.text : prev.text,
+        links: sp.links.length > 0 ? sp.links : prev.links,
+        media: mergedMedia,
+        postUrl: sp.postUrl || prev.postUrl,
+        channelUsername: sp.channelUsername || prev.channelUsername,
+        editedAt: sp.editedAt || prev.editedAt,
+      });
+    }
+    return Array.from(byMsg.values()).sort((a, b) => {
+      const ta = Date.parse(a.publishedAt) || 0;
+      const tb = Date.parse(b.publishedAt) || 0;
+      if (tb !== ta) return tb - ta;
+      return b.messageId - a.messageId;
+    });
+  }, [firestoreTelegramPosts, serverTelegramPosts]);
+
+  const telegramSongs = useMemo<TelegramDetectedSong[]>(() => {
+    const songs: TelegramDetectedSong[] = [];
+    for (const post of telegramPosts) {
+      const audio = post.media.find((m) => m.type === 'audio');
+      const parsed = parseSongRecord({
+        messageId: post.messageId,
+        text: post.text || '',
+        publishedAt: post.publishedAt,
+        postUrl: post.postUrl,
+        requireNewCountryTag: true,
+        audio: audio
+          ? {
+              performer: audio.performer,
+              title: audio.title,
+              fileName: audio.fileName,
+              duration: audio.duration,
+              proxyUrl: audio.proxyUrl,
+            }
+          : undefined,
+      });
+      if (parsed) songs.push(parsed);
+    }
+    return songs;
+  }, [telegramPosts]);
+
+  const effectiveTelegramStatus = useMemo<TelegramStatus>(
+    () => ({
+      ...telegramStatus,
+      postCount: Math.max(telegramStatus.postCount, telegramPosts.length),
+    }),
+    [telegramStatus, telegramPosts.length]
+  );
 
   const activeTheme: ThemeSettings =
     isAdmin && adminPreviewTheme ? adminPreviewTheme : designTheme || serverTheme;
@@ -479,8 +624,14 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         let nextOrder = countries.reduce((max, c) => Math.max(max, c.runningOrder || 0), 0) + 1;
 
         for (const song of list) {
-          const cleanCodeRaw = (song.countryCode || '').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
-          const cleanCode = cleanCodeRaw.length >= 2 ? cleanCodeRaw : 'XX';
+          const resolved = resolveCountryEntry({
+            code: song.countryCode,
+            nameUk: song.countryNameUk,
+            nameEn: song.countryNameEn,
+          });
+          const cleanCode = resolved.code !== 'XX'
+            ? resolved.code
+            : (song.countryCode || '').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4) || 'XX';
           const artist = (song.artist || '').trim();
           const songTitle = (song.songTitle || '').trim();
           if (!artist || !songTitle) continue;
@@ -497,8 +648,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
           if (nextOrder > 200) break;
 
-          const nameUk = (song.countryNameUk || song.countryNameEn || (cleanCode !== 'XX' ? cleanCode : 'Учасник')).trim();
-          const nameEn = (song.countryNameEn || song.countryNameUk || (cleanCode !== 'XX' ? cleanCode : 'Entry')).trim();
+          const nameUk = (resolved.code !== 'XX' ? resolved.uk : song.countryNameUk || song.countryNameEn || 'Учасник').trim();
+          const nameEn = (resolved.code !== 'XX' ? resolved.en : song.countryNameEn || song.countryNameUk || 'Entry').trim();
 
           await saveCountry({
             id,
@@ -558,29 +709,62 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         const archiveId = `tg_arch_${safeKey}`;
         if (existingIds.has(archiveId) && !options?.updateExisting) continue;
 
-        const deduped: TelegramDetectedSong[] = [];
-        const seen = new Set<string>();
+        const bestByKey = new Map<string, TelegramDetectedSong>();
         for (const s of seasonSongs) {
-          const trackKey = `${s.countryCode.toUpperCase()}::${s.artist.toLowerCase()}::${s.songTitle.toLowerCase()}`;
-          if (seen.has(trackKey)) continue;
-          seen.add(trackKey);
-          deduped.push(s);
+          const resolved = resolveCountryEntry({
+            code: s.countryCode,
+            nameUk: s.countryNameUk,
+            nameEn: s.countryNameEn,
+          });
+          const code = resolved.code !== 'XX'
+            ? resolved.code
+            : (s.countryCode || '').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4) || 'XX';
+          const normalizedSong: TelegramDetectedSong = {
+            ...s,
+            countryCode: code,
+            countryNameUk: resolved.code !== 'XX' ? resolved.uk : s.countryNameUk,
+            countryNameEn: resolved.code !== 'XX' ? resolved.en : s.countryNameEn,
+          };
+          const dedupeKey = code !== 'XX'
+            ? code
+            : `${s.artist.toLowerCase()}::${s.songTitle.toLowerCase()}`;
+          const prev = bestByKey.get(dedupeKey);
+          if (!prev) {
+            bestByKey.set(dedupeKey, normalizedSong);
+          } else {
+            const ptsNew = normalizedSong.points ?? (normalizedSong.juryPoints ?? 0) + (normalizedSong.telePoints ?? 0);
+            const ptsPrev = prev.points ?? (prev.juryPoints ?? 0) + (prev.telePoints ?? 0);
+            bestByKey.set(dedupeKey, {
+              ...prev,
+              ...normalizedSong,
+              artist: !/^(артист|учасник|виконавець)$/i.test(normalizedSong.artist)
+                ? normalizedSong.artist
+                : prev.artist,
+              songTitle: !/^(пісня|нова заявка|виступ у фіналі)$/i.test(normalizedSong.songTitle)
+                ? normalizedSong.songTitle
+                : prev.songTitle,
+              rank: normalizedSong.rank ?? prev.rank,
+              points: Math.max(ptsNew, ptsPrev) || undefined,
+              juryPoints: normalizedSong.juryPoints ?? prev.juryPoints,
+              telePoints: normalizedSong.telePoints ?? prev.telePoints,
+            });
+          }
         }
+        const deduped = Array.from(bestByKey.values());
         if (deduped.length === 0) continue;
 
         const sorted = [...deduped].sort((a, b) => {
           const ra = a.rank ?? 999;
           const rb = b.rank ?? 999;
           if (ra !== rb) return ra - rb;
-          const pa = a.points ?? 0;
-          const pb = b.points ?? 0;
+          const pa = a.points ?? (a.juryPoints ?? 0) + (a.telePoints ?? 0);
+          const pb = b.points ?? (b.juryPoints ?? 0) + (b.telePoints ?? 0);
           if (pb !== pa) return pb - pa;
           return new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime();
         });
 
         const standings = sorted.slice(0, 60).map((s, idx) => {
-          const cleanCodeRaw = (s.countryCode || '').trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
-          const code = cleanCodeRaw.length >= 2 ? cleanCodeRaw : 'XX';
+          const code = s.countryCode && s.countryCode.length >= 2 ? s.countryCode : 'XX';
           const jury = s.juryPoints ?? 0;
           const tele = s.telePoints ?? 0;
           const total = s.points ?? jury + tele;
@@ -948,7 +1132,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         refreshProfile: setProfile,
         telegramPosts,
         telegramSongs,
-        telegramStatus,
+        telegramStatus: effectiveTelegramStatus,
         telegramDesign,
         telegramDesignHistory,
         telegramLoading,

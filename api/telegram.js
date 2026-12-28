@@ -4298,92 +4298,526 @@ function sanitizeSafeUrl(value) {
   return "";
 }
 
+// src/lib/countryIsoMap.ts
+var ISO_NUM_TO_ALPHA2 = {
+  "004": "AF",
+  "008": "AL",
+  "012": "DZ",
+  "020": "AD",
+  "024": "AO",
+  "032": "AR",
+  "036": "AU",
+  "040": "AT",
+  "031": "AZ",
+  "044": "BS",
+  "048": "BH",
+  "050": "BD",
+  "051": "AM",
+  "056": "BE",
+  "064": "BT",
+  "068": "BO",
+  "070": "BA",
+  "072": "BW",
+  "076": "BR",
+  "084": "BZ",
+  "090": "SB",
+  "096": "BN",
+  "100": "BG",
+  "104": "MM",
+  "108": "BI",
+  "112": "BY",
+  "116": "KH",
+  "120": "CM",
+  "124": "CA",
+  "140": "CF",
+  "144": "LK",
+  "148": "TD",
+  "152": "CL",
+  "156": "CN",
+  "158": "TW",
+  "170": "CO",
+  "178": "CG",
+  "180": "CD",
+  "188": "CR",
+  "191": "HR",
+  "192": "CU",
+  "196": "CY",
+  "203": "CZ",
+  "204": "BJ",
+  "208": "DK",
+  "214": "DO",
+  "218": "EC",
+  "222": "SV",
+  "226": "GQ",
+  "231": "ET",
+  "232": "ER",
+  "233": "EE",
+  "238": "FK",
+  "242": "FJ",
+  "246": "FI",
+  "250": "FR",
+  "266": "GA",
+  "268": "GE",
+  "270": "GM",
+  "275": "PS",
+  "276": "DE",
+  "288": "GH",
+  "300": "GR",
+  "304": "GL",
+  "320": "GT",
+  "324": "GN",
+  "328": "GY",
+  "332": "HT",
+  "340": "HN",
+  "348": "HU",
+  "352": "IS",
+  "356": "IN",
+  "360": "ID",
+  "364": "IR",
+  "368": "IQ",
+  "372": "IE",
+  "376": "IL",
+  "380": "IT",
+  "384": "CI",
+  "388": "JM",
+  "392": "JP",
+  "398": "KZ",
+  "400": "JO",
+  "404": "KE",
+  "408": "KP",
+  "410": "KR",
+  "414": "KW",
+  "417": "KG",
+  "418": "LA",
+  "422": "LB",
+  "426": "LS",
+  "428": "LV",
+  "430": "LR",
+  "434": "LY",
+  "440": "LT",
+  "442": "LU",
+  "450": "MG",
+  "454": "MW",
+  "458": "MY",
+  "466": "ML",
+  "470": "MT",
+  "478": "MR",
+  "484": "MX",
+  "492": "MC",
+  "496": "MN",
+  "498": "MD",
+  "499": "ME",
+  "504": "MA",
+  "508": "MZ",
+  "512": "OM",
+  "516": "NA",
+  "524": "NP",
+  "528": "NL",
+  "540": "NC",
+  "548": "VU",
+  "554": "NZ",
+  "558": "NI",
+  "562": "NE",
+  "566": "NG",
+  "578": "NO",
+  "586": "PK",
+  "591": "PA",
+  "598": "PG",
+  "600": "PY",
+  "604": "PE",
+  "608": "PH",
+  "616": "PL",
+  "620": "PT",
+  "624": "GW",
+  "626": "TL",
+  "630": "PR",
+  "634": "QA",
+  "642": "RO",
+  "643": "RU",
+  "646": "RW",
+  "674": "SM",
+  "682": "SA",
+  "686": "SN",
+  "688": "RS",
+  "694": "SL",
+  "703": "SK",
+  "704": "VN",
+  "705": "SI",
+  "706": "SO",
+  "710": "ZA",
+  "716": "ZW",
+  "724": "ES",
+  "728": "SS",
+  "729": "SD",
+  "740": "SR",
+  "748": "SZ",
+  "752": "SE",
+  "756": "CH",
+  "760": "SY",
+  "762": "TJ",
+  "764": "TH",
+  "768": "TG",
+  "780": "TT",
+  "784": "AE",
+  "788": "TN",
+  "792": "TR",
+  "795": "TM",
+  "800": "UG",
+  "804": "UA",
+  "807": "MK",
+  "818": "EG",
+  "826": "GB",
+  "834": "TZ",
+  "840": "US",
+  "854": "BF",
+  "858": "UY",
+  "860": "UZ",
+  "862": "VE",
+  "887": "YE",
+  "894": "ZM",
+  "438": "LI",
+  "446": "MO",
+  "344": "HK",
+  "662": "LC",
+  "670": "VC",
+  "308": "GD",
+  "212": "DM",
+  "028": "AG",
+  "052": "BB",
+  "659": "KN"
+};
+var ALPHA2_TO_ISO_NUM = Object.fromEntries(
+  Object.entries(ISO_NUM_TO_ALPHA2).map(([num, alpha2]) => [alpha2, num])
+);
+function normalizeIsoAlpha2(code) {
+  const upper = (code || "").trim().toUpperCase().replace(/[^A-Z]/g, "");
+  if (upper === "UK") return "GB";
+  if (upper === "EL") return "GR";
+  if (upper === "EN") return "ENG";
+  if (upper === "SC" || upper === "SCO") return "SCT";
+  if (upper === "WA" || upper === "WAL") return "WLS";
+  if (upper === "KS") return "XK";
+  return upper;
+}
+
 // src/lib/telegramSongParser.ts
 var COUNTRY_LOOKUP = [
-  { code: "UA", uk: "\u0423\u043A\u0440\u0430\u0457\u043D\u0430", en: "Ukraine" },
-  { code: "TR", uk: "\u0422\u0443\u0440\u0435\u0447\u0447\u0438\u043D\u0430", en: "Turkey" },
-  { code: "PL", uk: "\u041F\u043E\u043B\u044C\u0449\u0430", en: "Poland" },
-  { code: "IT", uk: "\u0406\u0442\u0430\u043B\u0456\u044F", en: "Italy" },
-  { code: "ES", uk: "\u0406\u0441\u043F\u0430\u043D\u0456\u044F", en: "Spain" },
-  { code: "FR", uk: "\u0424\u0440\u0430\u043D\u0446\u0456\u044F", en: "France" },
-  { code: "DE", uk: "\u041D\u0456\u043C\u0435\u0447\u0447\u0438\u043D\u0430", en: "Germany" },
-  { code: "GB", uk: "\u0412\u0435\u043B\u0438\u043A\u0430 \u0411\u0440\u0438\u0442\u0430\u043D\u0456\u044F", en: "United Kingdom" },
-  { code: "SE", uk: "\u0428\u0432\u0435\u0446\u0456\u044F", en: "Sweden" },
-  { code: "NO", uk: "\u041D\u043E\u0440\u0432\u0435\u0433\u0456\u044F", en: "Norway" },
-  { code: "FI", uk: "\u0424\u0456\u043D\u043B\u044F\u043D\u0434\u0456\u044F", en: "Finland" },
-  { code: "NL", uk: "\u041D\u0456\u0434\u0435\u0440\u043B\u0430\u043D\u0434\u0438", en: "Netherlands" },
-  { code: "GR", uk: "\u0413\u0440\u0435\u0446\u0456\u044F", en: "Greece" },
-  { code: "PT", uk: "\u041F\u043E\u0440\u0442\u0443\u0433\u0430\u043B\u0456\u044F", en: "Portugal" },
-  { code: "AT", uk: "\u0410\u0432\u0441\u0442\u0440\u0456\u044F", en: "Austria" },
-  { code: "CH", uk: "\u0428\u0432\u0435\u0439\u0446\u0430\u0440\u0456\u044F", en: "Switzerland" },
-  { code: "CZ", uk: "\u0427\u0435\u0445\u0456\u044F", en: "Czechia" },
-  { code: "IE", uk: "\u0406\u0440\u043B\u0430\u043D\u0434\u0456\u044F", en: "Ireland" },
-  { code: "GE", uk: "\u0413\u0440\u0443\u0437\u0456\u044F", en: "Georgia" },
-  { code: "AM", uk: "\u0412\u0456\u0440\u043C\u0435\u043D\u0456\u044F", en: "Armenia" },
-  { code: "AZ", uk: "\u0410\u0437\u0435\u0440\u0431\u0430\u0439\u0434\u0436\u0430\u043D", en: "Azerbaijan" },
-  { code: "IL", uk: "\u0406\u0437\u0440\u0430\u0457\u043B\u044C", en: "Israel" },
-  { code: "HR", uk: "\u0425\u043E\u0440\u0432\u0430\u0442\u0456\u044F", en: "Croatia" },
-  { code: "RS", uk: "\u0421\u0435\u0440\u0431\u0456\u044F", en: "Serbia" },
-  { code: "RO", uk: "\u0420\u0443\u043C\u0443\u043D\u0456\u044F", en: "Romania" },
-  { code: "BG", uk: "\u0411\u043E\u043B\u0433\u0430\u0440\u0456\u044F", en: "Bulgaria" },
-  { code: "LT", uk: "\u041B\u0438\u0442\u0432\u0430", en: "Lithuania" },
-  { code: "LV", uk: "\u041B\u0430\u0442\u0432\u0456\u044F", en: "Latvia" },
-  { code: "EE", uk: "\u0415\u0441\u0442\u043E\u043D\u0456\u044F", en: "Estonia" },
-  { code: "MD", uk: "\u041C\u043E\u043B\u0434\u043E\u0432\u0430", en: "Moldova" },
-  { code: "BE", uk: "\u0411\u0435\u043B\u044C\u0433\u0456\u044F", en: "Belgium" },
-  { code: "DK", uk: "\u0414\u0430\u043D\u0456\u044F", en: "Denmark" },
-  { code: "IS", uk: "\u0406\u0441\u043B\u0430\u043D\u0434\u0456\u044F", en: "Iceland" },
-  { code: "CY", uk: "\u041A\u0456\u043F\u0440", en: "Cyprus" },
-  { code: "MT", uk: "\u041C\u0430\u043B\u044C\u0442\u0430", en: "Malta" },
-  { code: "SI", uk: "\u0421\u043B\u043E\u0432\u0435\u043D\u0456\u044F", en: "Slovenia" },
-  { code: "SK", uk: "\u0421\u043B\u043E\u0432\u0430\u0447\u0447\u0438\u043D\u0430", en: "Slovakia" },
-  { code: "HU", uk: "\u0423\u0433\u043E\u0440\u0449\u0438\u043D\u0430", en: "Hungary" },
-  { code: "AL", uk: "\u0410\u043B\u0431\u0430\u043D\u0456\u044F", en: "Albania" },
-  { code: "ME", uk: "\u0427\u043E\u0440\u043D\u043E\u0433\u043E\u0440\u0456\u044F", en: "Montenegro" },
-  { code: "LU", uk: "\u041B\u044E\u043A\u0441\u0435\u043C\u0431\u0443\u0440\u0433", en: "Luxembourg" },
-  { code: "AU", uk: "\u0410\u0432\u0441\u0442\u0440\u0430\u043B\u0456\u044F", en: "Australia" },
-  { code: "CA", uk: "\u041A\u0430\u043D\u0430\u0434\u0430", en: "Canada" },
-  { code: "US", uk: "\u0421\u0428\u0410", en: "United States" },
-  { code: "JP", uk: "\u042F\u043F\u043E\u043D\u0456\u044F", en: "Japan" },
-  { code: "KR", uk: "\u041F\u0456\u0432\u0434\u0435\u043D\u043D\u0430 \u041A\u043E\u0440\u0435\u044F", en: "South Korea" },
-  { code: "SM", uk: "\u0421\u0430\u043D-\u041C\u0430\u0440\u0438\u043D\u043E", en: "San Marino" },
-  { code: "MK", uk: "\u041F\u0456\u0432\u043D\u0456\u0447\u043D\u0430 \u041C\u0430\u043A\u0435\u0434\u043E\u043D\u0456\u044F", en: "North Macedonia" },
-  { code: "BA", uk: "\u0411\u043E\u0441\u043D\u0456\u044F \u0456 \u0413\u0435\u0440\u0446\u0435\u0433\u043E\u0432\u0438\u043D\u0430", en: "Bosnia and Herzegovina" },
-  { code: "MC", uk: "\u041C\u043E\u043D\u0430\u043A\u043E", en: "Monaco" },
-  { code: "AD", uk: "\u0410\u043D\u0434\u043E\u0440\u0440\u0430", en: "Andorra" },
-  { code: "KZ", uk: "\u041A\u0430\u0437\u0430\u0445\u0441\u0442\u0430\u043D", en: "Kazakhstan" },
-  { code: "UZ", uk: "\u0423\u0437\u0431\u0435\u043A\u0438\u0441\u0442\u0430\u043D", en: "Uzbekistan" },
-  { code: "BR", uk: "\u0411\u0440\u0430\u0437\u0438\u043B\u0456\u044F", en: "Brazil" },
-  { code: "MX", uk: "\u041C\u0435\u043A\u0441\u0438\u043A\u0430", en: "Mexico" },
-  { code: "AR", uk: "\u0410\u0440\u0433\u0435\u043D\u0442\u0438\u043D\u0430", en: "Argentina" },
-  { code: "VN", uk: "\u0412'\u0454\u0442\u043D\u0430\u043C", en: "Vietnam" },
-  { code: "TH", uk: "\u0422\u0430\u0457\u043B\u0430\u043D\u0434", en: "Thailand" },
-  { code: "ID", uk: "\u0406\u043D\u0434\u043E\u043D\u0435\u0437\u0456\u044F", en: "Indonesia" },
-  { code: "PH", uk: "\u0424\u0456\u043B\u0456\u043F\u043F\u0456\u043D\u0438", en: "Philippines" },
-  { code: "MY", uk: "\u041C\u0430\u043B\u0430\u0439\u0437\u0456\u044F", en: "Malaysia" },
-  { code: "SG", uk: "\u0421\u0456\u043D\u0433\u0430\u043F\u0443\u0440", en: "Singapore" },
-  { code: "IN", uk: "\u0406\u043D\u0434\u0456\u044F", en: "India" },
-  { code: "CN", uk: "\u041A\u0438\u0442\u0430\u0439", en: "China" },
-  { code: "TW", uk: "\u0422\u0430\u0439\u0432\u0430\u043D\u044C", en: "Taiwan" },
-  { code: "MN", uk: "\u041C\u043E\u043D\u0433\u043E\u043B\u0456\u044F", en: "Mongolia" },
-  { code: "EG", uk: "\u0404\u0433\u0438\u043F\u0435\u0442", en: "Egypt" },
-  { code: "MA", uk: "\u041C\u0430\u0440\u043E\u043A\u043A\u043E", en: "Morocco" },
-  { code: "TN", uk: "\u0422\u0443\u043D\u0456\u0441", en: "Tunisia" },
-  { code: "NG", uk: "\u041D\u0456\u0433\u0435\u0440\u0456\u044F", en: "Nigeria" },
-  { code: "ZA", uk: "\u041F\u0410\u0420", en: "South Africa" },
-  { code: "CO", uk: "\u041A\u043E\u043B\u0443\u043C\u0431\u0456\u044F", en: "Colombia" },
-  { code: "CL", uk: "\u0427\u0438\u043B\u0456", en: "Chile" },
+  // Core Eurovision / StarVision + Europe
+  { code: "UA", uk: "\u0423\u043A\u0440\u0430\u0457\u043D\u0430", en: "Ukraine", aliases: ["\u0423\u043A\u0440\u0430\u0438\u043D\u044B", "\u0423\u043A\u0440\u0430\u0438\u043D\u0430", "\u0423\u043A\u0440\u0430\u0457\u043D\u0438", "\u0423\u043A\u0440\u0430\u0457\u043D\u043E\u044E", "\u0423\u043A\u0440\u0430\u0457\u043D\u0456", "\u042E\u043A\u0440\u0435\u0439\u043D"] },
+  { code: "TR", uk: "\u0422\u0443\u0440\u0435\u0447\u0447\u0438\u043D\u0430", en: "Turkey", aliases: ["\u0422\u0443\u0440\u0435\u0447\u0447\u0438\u043D\u0438", "\u0422\u0443\u0440\u0435\u0447\u0447\u0438\u043D\u0456", "\u0422\u0443\u0440\u0446\u0438\u044F", "Turkiye", "T\xFCrkiye"] },
+  { code: "PL", uk: "\u041F\u043E\u043B\u044C\u0449\u0430", en: "Poland", aliases: ["\u041F\u043E\u043B\u044C\u0449\u0456", "\u041F\u043E\u043B\u044C\u0448\u0430", "\u041F\u043E\u043B\u044C\u0448\u0438"] },
+  { code: "IT", uk: "\u0406\u0442\u0430\u043B\u0456\u044F", en: "Italy", aliases: ["\u0406\u0442\u0430\u043B\u0456\u0457", "\u0418\u0442\u0430\u043B\u0438\u044F", "\u0418\u0442\u0430\u043B\u0438\u0438"] },
+  { code: "ES", uk: "\u0406\u0441\u043F\u0430\u043D\u0456\u044F", en: "Spain", aliases: ["\u0406\u0441\u043F\u0430\u043D\u0456\u0457", "\u0418\u0441\u043F\u0430\u043D\u0438\u044F", "\u0418\u0441\u043F\u0430\u043D\u0438\u0438"] },
+  { code: "FR", uk: "\u0424\u0440\u0430\u043D\u0446\u0456\u044F", en: "France", aliases: ["\u0424\u0440\u0430\u043D\u0446\u0456\u0457", "\u0424\u0440\u0430\u043D\u0446\u0438\u044F", "\u0424\u0440\u0430\u043D\u0446\u0438\u0438"] },
+  { code: "DE", uk: "\u041D\u0456\u043C\u0435\u0447\u0447\u0438\u043D\u0430", en: "Germany", aliases: ["\u041D\u0456\u043C\u0435\u0447\u0447\u0438\u043D\u0438", "\u041D\u0456\u043C\u0435\u0447\u0447\u0438\u043D\u0456", "\u0413\u0435\u0440\u043C\u0430\u043D\u0438\u044F", "\u0413\u0435\u0440\u043C\u0430\u043D\u0438\u0438", "Deutschland"] },
+  { code: "GB", uk: "\u0412\u0435\u043B\u0438\u043A\u0430 \u0411\u0440\u0438\u0442\u0430\u043D\u0456\u044F", en: "United Kingdom", aliases: ["\u0412\u0435\u043B\u0438\u043A\u043E\u0431\u0440\u0438\u0442\u0430\u043D\u0456\u044F", "\u0412\u0435\u043B\u0438\u043A\u043E\u0457 \u0411\u0440\u0438\u0442\u0430\u043D\u0456\u0457", "\u0411\u0440\u0438\u0442\u0430\u043D\u0456\u044F", "\u0412\u0435\u043B\u0438\u043A\u043E\u0431\u0440\u0438\u0442\u0430\u043D\u0438\u044F", "Great Britain", "Britain", "U.K."] },
+  { code: "ENG", uk: "\u0410\u043D\u0433\u043B\u0456\u044F", en: "England", aliases: ["\u0410\u043D\u0433\u043B\u0456\u0457", "\u0410\u043D\u0433\u043B\u0438\u044F", "\u0410\u043D\u0433\u043B\u0438\u0438"] },
+  { code: "SCT", uk: "\u0428\u043E\u0442\u043B\u0430\u043D\u0434\u0456\u044F", en: "Scotland", aliases: ["\u0428\u043E\u0442\u043B\u0430\u043D\u0434\u0456\u0457", "\u0428\u043E\u0442\u043B\u0430\u043D\u0434\u0438\u044F"] },
+  { code: "WLS", uk: "\u0423\u0435\u043B\u044C\u0441", en: "Wales", aliases: ["\u0412\u0435\u0439\u043B\u0441", "\u0423\u0435\u043B\u044C\u0441\u0443", "\u0423\u044D\u043B\u044C\u0441"] },
+  { code: "SE", uk: "\u0428\u0432\u0435\u0446\u0456\u044F", en: "Sweden", aliases: ["\u0428\u0432\u0435\u0446\u0456\u0457", "\u0428\u0432\u0435\u0446\u0438\u044F", "\u0428\u0432\u0435\u0446\u0438\u0438"] },
+  { code: "NO", uk: "\u041D\u043E\u0440\u0432\u0435\u0433\u0456\u044F", en: "Norway", aliases: ["\u041D\u043E\u0440\u0432\u0435\u0433\u0456\u0457", "\u041D\u043E\u0440\u0432\u0435\u0433\u0438\u044F", "\u041D\u043E\u0440\u0432\u0435\u0433\u0438\u0438"] },
+  { code: "FI", uk: "\u0424\u0456\u043D\u043B\u044F\u043D\u0434\u0456\u044F", en: "Finland", aliases: ["\u0424\u0456\u043D\u043B\u044F\u043D\u0434\u0456\u0457", "\u0424\u0438\u043D\u043B\u044F\u043D\u0434\u0438\u044F", "\u0424\u0438\u043D\u043B\u044F\u043D\u0434\u0438\u0438"] },
+  { code: "NL", uk: "\u041D\u0456\u0434\u0435\u0440\u043B\u0430\u043D\u0434\u0438", en: "Netherlands", aliases: ["\u041D\u0456\u0434\u0435\u0440\u043B\u0430\u043D\u0434\u0456\u0432", "\u0413\u043E\u043B\u043B\u0430\u043D\u0434\u0456\u044F", "\u0413\u043E\u043B\u0430\u043D\u0434\u0456\u044F", "\u041D\u0438\u0434\u0435\u0440\u043B\u0430\u043D\u0434\u044B", "\u041D\u0438\u0434\u0435\u0440\u043B\u0430\u043D\u0434\u043E\u0432", "Holland", "The Netherlands"] },
+  { code: "GR", uk: "\u0413\u0440\u0435\u0446\u0456\u044F", en: "Greece", aliases: ["\u0413\u0440\u0435\u0446\u0456\u0457", "\u0413\u0440\u0435\u0446\u0438\u044F", "\u0413\u0440\u0435\u0446\u0438\u0438", "Hellas"] },
+  { code: "PT", uk: "\u041F\u043E\u0440\u0442\u0443\u0433\u0430\u043B\u0456\u044F", en: "Portugal", aliases: ["\u041F\u043E\u0440\u0442\u0443\u0433\u0430\u043B\u0456\u0457", "\u041F\u043E\u0440\u0442\u0443\u0433\u0430\u043B\u0438\u044F"] },
+  { code: "AT", uk: "\u0410\u0432\u0441\u0442\u0440\u0456\u044F", en: "Austria", aliases: ["\u0410\u0432\u0441\u0442\u0440\u0456\u0457", "\u0410\u0432\u0441\u0442\u0440\u0438\u044F"] },
+  { code: "CH", uk: "\u0428\u0432\u0435\u0439\u0446\u0430\u0440\u0456\u044F", en: "Switzerland", aliases: ["\u0428\u0432\u0435\u0439\u0446\u0430\u0440\u0456\u0457", "\u0428\u0432\u0435\u0439\u0446\u0430\u0440\u0438\u044F"] },
+  { code: "CZ", uk: "\u0427\u0435\u0445\u0456\u044F", en: "Czechia", aliases: ["\u0427\u0435\u0445\u0456\u0457", "\u0427\u0435\u0441\u044C\u043A\u0430 \u0420\u0435\u0441\u043F\u0443\u0431\u043B\u0456\u043A\u0430", "\u0427\u0435\u0445\u0438\u044F", "Czech Republic", "Checkia", "Chechia"] },
+  { code: "IE", uk: "\u0406\u0440\u043B\u0430\u043D\u0434\u0456\u044F", en: "Ireland", aliases: ["\u0406\u0440\u043B\u0430\u043D\u0434\u0456\u0457", "\u0418\u0440\u043B\u0430\u043D\u0434\u0438\u044F"] },
+  { code: "GE", uk: "\u0413\u0440\u0443\u0437\u0456\u044F", en: "Georgia", aliases: ["\u0413\u0440\u0443\u0437\u0456\u0457", "\u0413\u0440\u0443\u0437\u0438\u044F", "\u0421\u0430\u043A\u0430\u0440\u0442\u0432\u0435\u043B\u043E"] },
+  { code: "AM", uk: "\u0412\u0456\u0440\u043C\u0435\u043D\u0456\u044F", en: "Armenia", aliases: ["\u0412\u0456\u0440\u043C\u0435\u043D\u0456\u0457", "\u0410\u0440\u043C\u0435\u043D\u0438\u044F"] },
+  { code: "AZ", uk: "\u0410\u0437\u0435\u0440\u0431\u0430\u0439\u0434\u0436\u0430\u043D", en: "Azerbaijan", aliases: ["\u0410\u0437\u0435\u0440\u0431\u0430\u0439\u0434\u0436\u0430\u043D\u0443", "\u0410\u0437\u0435\u0440\u0431\u0430\u0439\u0434\u0436\u0430\u043D\u0456"] },
+  { code: "IL", uk: "\u0406\u0437\u0440\u0430\u0457\u043B\u044C", en: "Israel", aliases: ["\u0406\u0437\u0440\u0430\u0457\u043B\u044E", "\u0418\u0437\u0440\u0430\u0438\u043B\u044C"] },
+  { code: "HR", uk: "\u0425\u043E\u0440\u0432\u0430\u0442\u0456\u044F", en: "Croatia", aliases: ["\u0425\u043E\u0440\u0432\u0430\u0442\u0456\u0457", "\u0425\u043E\u0440\u0432\u0430\u0442\u0438\u044F"] },
+  { code: "RS", uk: "\u0421\u0435\u0440\u0431\u0456\u044F", en: "Serbia", aliases: ["\u0421\u0435\u0440\u0431\u0456\u0457", "\u0421\u0435\u0440\u0431\u0438\u044F"] },
+  { code: "RO", uk: "\u0420\u0443\u043C\u0443\u043D\u0456\u044F", en: "Romania", aliases: ["\u0420\u0443\u043C\u0443\u043D\u0456\u0457", "\u0420\u0443\u043C\u044B\u043D\u0438\u044F"] },
+  { code: "BG", uk: "\u0411\u043E\u043B\u0433\u0430\u0440\u0456\u044F", en: "Bulgaria", aliases: ["\u0411\u043E\u043B\u0433\u0430\u0440\u0456\u0457", "\u0411\u043E\u043B\u0433\u0430\u0440\u0438\u044F"] },
+  { code: "LT", uk: "\u041B\u0438\u0442\u0432\u0430", en: "Lithuania", aliases: ["\u041B\u0438\u0442\u0432\u0438", "\u041B\u0438\u0442\u0432\u0456"] },
+  { code: "LV", uk: "\u041B\u0430\u0442\u0432\u0456\u044F", en: "Latvia", aliases: ["\u041B\u0430\u0442\u0432\u0456\u0457", "\u041B\u0430\u0442\u0432\u0438\u044F"] },
+  { code: "EE", uk: "\u0415\u0441\u0442\u043E\u043D\u0456\u044F", en: "Estonia", aliases: ["\u0415\u0441\u0442\u043E\u043D\u0456\u0457", "\u042D\u0441\u0442\u043E\u043D\u0438\u044F"] },
+  { code: "MD", uk: "\u041C\u043E\u043B\u0434\u043E\u0432\u0430", en: "Moldova", aliases: ["\u041C\u043E\u043B\u0434\u043E\u0432\u0438", "\u041C\u043E\u043B\u0434\u0430\u0432\u0456\u044F", "\u041C\u043E\u043B\u0434\u0430\u0432\u0438\u044F"] },
+  { code: "BE", uk: "\u0411\u0435\u043B\u044C\u0433\u0456\u044F", en: "Belgium", aliases: ["\u0411\u0435\u043B\u044C\u0433\u0456\u0457", "\u0411\u0435\u043B\u044C\u0433\u0438\u044F"] },
+  { code: "DK", uk: "\u0414\u0430\u043D\u0456\u044F", en: "Denmark", aliases: ["\u0414\u0430\u043D\u0456\u0457", "\u0414\u0430\u043D\u0438\u044F"] },
+  { code: "IS", uk: "\u0406\u0441\u043B\u0430\u043D\u0434\u0456\u044F", en: "Iceland", aliases: ["\u0406\u0441\u043B\u0430\u043D\u0434\u0456\u0457", "\u0418\u0441\u043B\u0430\u043D\u0434\u0438\u044F"] },
+  { code: "CY", uk: "\u041A\u0456\u043F\u0440", en: "Cyprus", aliases: ["\u041A\u0456\u043F\u0440\u0443", "\u041A\u0438\u043F\u0440"] },
+  { code: "MT", uk: "\u041C\u0430\u043B\u044C\u0442\u0430", en: "Malta", aliases: ["\u041C\u0430\u043B\u044C\u0442\u0438", "\u041C\u0430\u043B\u044C\u0442\u044B"] },
+  { code: "SI", uk: "\u0421\u043B\u043E\u0432\u0435\u043D\u0456\u044F", en: "Slovenia", aliases: ["\u0421\u043B\u043E\u0432\u0435\u043D\u0456\u0457", "\u0421\u043B\u043E\u0432\u0435\u043D\u0438\u044F"] },
+  { code: "SK", uk: "\u0421\u043B\u043E\u0432\u0430\u0447\u0447\u0438\u043D\u0430", en: "Slovakia", aliases: ["\u0421\u043B\u043E\u0432\u0430\u0447\u0447\u0438\u043D\u0438", "\u0421\u043B\u043E\u0432\u0430\u043A\u0438\u044F"] },
+  { code: "HU", uk: "\u0423\u0433\u043E\u0440\u0449\u0438\u043D\u0430", en: "Hungary", aliases: ["\u0423\u0433\u043E\u0440\u0449\u0438\u043D\u0438", "\u0412\u0435\u043D\u0433\u0440\u0438\u044F"] },
+  { code: "AL", uk: "\u0410\u043B\u0431\u0430\u043D\u0456\u044F", en: "Albania", aliases: ["\u0410\u043B\u0431\u0430\u043D\u0456\u0457", "\u0410\u043B\u0431\u0430\u043D\u0438\u044F"] },
+  { code: "ME", uk: "\u0427\u043E\u0440\u043D\u043E\u0433\u043E\u0440\u0456\u044F", en: "Montenegro", aliases: ["\u0427\u043E\u0440\u043D\u043E\u0433\u043E\u0440\u0456\u0457", "\u0427\u0435\u0440\u043D\u043E\u0433\u043E\u0440\u0438\u044F"] },
+  { code: "LU", uk: "\u041B\u044E\u043A\u0441\u0435\u043C\u0431\u0443\u0440\u0433", en: "Luxembourg", aliases: ["\u041B\u044E\u043A\u0441\u0435\u043C\u0431\u0443\u0440\u0433\u0443", "\u041B\u044E\u043A\u0441\u0435\u043C\u0431\u0443\u0440\u0433\u0430"] },
+  { code: "LI", uk: "\u041B\u0456\u0445\u0442\u0435\u043D\u0448\u0442\u0435\u0439\u043D", en: "Liechtenstein", aliases: ["\u041B\u0456\u0445\u0442\u0435\u043D\u0448\u0442\u0435\u0439\u043D\u0443", "\u041B\u0438\u0445\u0442\u0435\u043D\u0448\u0442\u0435\u0439\u043D", "Lieghtenstein", "Lichtenstein"] },
+  { code: "SM", uk: "\u0421\u0430\u043D-\u041C\u0430\u0440\u0438\u043D\u043E", en: "San Marino", aliases: ["\u0421\u0430\u043D \u041C\u0430\u0440\u0438\u043D\u043E"] },
+  { code: "MK", uk: "\u041F\u0456\u0432\u043D\u0456\u0447\u043D\u0430 \u041C\u0430\u043A\u0435\u0434\u043E\u043D\u0456\u044F", en: "North Macedonia", aliases: ["\u041C\u0430\u043A\u0435\u0434\u043E\u043D\u0456\u044F", "\u041F\u0456\u0432\u043D\u0456\u0447\u043D\u043E\u0457 \u041C\u0430\u043A\u0435\u0434\u043E\u043D\u0456\u0457", "\u041C\u0430\u043A\u0435\u0434\u043E\u043D\u0456\u0457", "Macedonia", "\u0421\u0435\u0432\u0435\u0440\u043D\u0430\u044F \u041C\u0430\u043A\u0435\u0434\u043E\u043D\u0438\u044F"] },
+  { code: "BA", uk: "\u0411\u043E\u0441\u043D\u0456\u044F \u0456 \u0413\u0435\u0440\u0446\u0435\u0433\u043E\u0432\u0438\u043D\u0430", en: "Bosnia and Herzegovina", aliases: ["\u0411\u043E\u0441\u043D\u0456\u044F", "\u0411\u043E\u0441\u043D\u0456\u044F \u0442\u0430 \u0413\u0435\u0440\u0446\u0435\u0433\u043E\u0432\u0438\u043D\u0430", "Bosnia", "\u0411\u043E\u0441\u043D\u0438\u044F"] },
+  { code: "MC", uk: "\u041C\u043E\u043D\u0430\u043A\u043E", en: "Monaco", aliases: ["\u041C\u043E\u043D\u0430\u043A\u043E"] },
+  { code: "AD", uk: "\u0410\u043D\u0434\u043E\u0440\u0440\u0430", en: "Andorra", aliases: ["\u0410\u043D\u0434\u043E\u0440\u0440\u0438", "\u0410\u043D\u0434\u043E\u0440\u0440\u044B", "\u0410\u043D\u0434\u043E\u0440\u0430"] },
+  { code: "VA", uk: "\u0412\u0430\u0442\u0438\u043A\u0430\u043D", en: "Vatican City", aliases: ["Vatican", "Holy See"] },
+  { code: "XK", uk: "\u041A\u043E\u0441\u043E\u0432\u043E", en: "Kosovo", aliases: ["\u041A\u043E\u0441\u043E\u0432\u0430"] },
+  { code: "GG", uk: "\u0413\u0435\u0440\u043D\u0441\u0456", en: "Guernsey", aliases: ["\u0413\u0435\u0440\u043D\u0441\u0438", "\u041E\u0441\u0442\u0440\u0456\u0432 \u0413\u0435\u0440\u043D\u0441\u0456"] },
+  { code: "JE", uk: "\u0414\u0436\u0435\u0440\u0441\u0456", en: "Jersey", aliases: ["\u0414\u0436\u0435\u0440\u0441\u0438", "\u041E\u0441\u0442\u0440\u0456\u0432 \u0414\u0436\u0435\u0440\u0441\u0456"] },
+  { code: "IM", uk: "\u041E\u0441\u0442\u0440\u0456\u0432 \u041C\u0435\u043D", en: "Isle of Man", aliases: ["\u041E. \u041C\u0435\u043D"] },
+  { code: "FO", uk: "\u0424\u0430\u0440\u0435\u0440\u0441\u044C\u043A\u0456 \u043E\u0441\u0442\u0440\u043E\u0432\u0438", en: "Faroe Islands", aliases: ["\u0424\u0430\u0440\u0435\u0440\u0438"] },
+  { code: "GI", uk: "\u0413\u0456\u0431\u0440\u0430\u043B\u0442\u0430\u0440", en: "Gibraltar", aliases: ["\u0413\u0438\u0431\u0440\u0430\u043B\u0442\u0430\u0440"] },
+  { code: "GL", uk: "\u0413\u0440\u0435\u043D\u043B\u0430\u043D\u0434\u0456\u044F", en: "Greenland", aliases: ["\u0413\u0440\u0435\u043D\u043B\u0430\u043D\u0434\u0438\u044F"] },
+  { code: "BY", uk: "\u0411\u0456\u043B\u043E\u0440\u0443\u0441\u044C", en: "Belarus", aliases: ["\u0411\u0456\u043B\u043E\u0440\u0443\u0441\u0456", "\u0411\u0456\u043B\u043E\u0440\u0443\u0441\u0456\u044F", "\u0411\u0435\u043B\u0430\u0440\u0443\u0441\u044C"] },
+  { code: "RU", uk: "\u0420\u043E\u0441\u0456\u044F", en: "Russia", aliases: ["\u0420\u043E\u0441\u0456\u0457", "\u0420\u043E\u0441\u0441\u0438\u044F"] },
+  // Americas & Caribbean
+  { code: "US", uk: "\u0421\u0428\u0410", en: "United States", aliases: ["\u0421\u043F\u043E\u043B\u0443\u0447\u0435\u043D\u0456 \u0428\u0442\u0430\u0442\u0438", "\u0421.\u0428.\u0410.", "USA", "America", "\u0410\u043C\u0435\u0440\u0438\u043A\u0430", "United States of America"] },
+  { code: "CA", uk: "\u041A\u0430\u043D\u0430\u0434\u0430", en: "Canada", aliases: ["\u041A\u0430\u043D\u0430\u0434\u0438", "\u041A\u0430\u043D\u0430\u0434\u044B"] },
+  { code: "MX", uk: "\u041C\u0435\u043A\u0441\u0438\u043A\u0430", en: "Mexico", aliases: ["\u041C\u0435\u043A\u0441\u0438\u043A\u0438", "\u041C\u0435\u043A\u0441\u0438\u043A\u0438"] },
+  { code: "CR", uk: "\u041A\u043E\u0441\u0442\u0430-\u0420\u0438\u043A\u0430", en: "Costa Rica", aliases: ["\u041A\u043E\u0441\u0442\u0430-\u0420\u0456\u043A\u0430", "\u041A\u043E\u0441\u0442\u0430-\u0420\u0456\u043A\u043E", "\u041A\u043E\u0441\u0442\u0430 \u0420\u0456\u043A\u043E", "\u041A\u043E\u0441\u0442\u0430 \u0420\u0438\u043A\u0430", "\u041A\u043E\u0441\u0442\u0430 \u0420\u0438\u043A\u043E", "\u041A\u043E\u0441\u0442\u0430-\u0420\u0438\u043A\u0438", "Costarico", "Costarica"] },
+  { code: "LC", uk: "\u0421\u0435\u043D\u0442-\u041B\u044E\u0441\u0456\u044F", en: "Saint Lucia", aliases: ["\u0421\u0435\u043D\u0442 \u041B\u044E\u0441\u0456\u044F", "\u0421\u0435\u043D\u0442-\u041B\u044E\u0441\u0456\u0457", "\u0421\u0435\u043D\u0442-\u041B\u044E\u0441\u0438\u044F", "St Lucia", "St. Lucia", "Sanit Lucia", "Sanita Lucia"] },
+  { code: "PR", uk: "\u041F\u0443\u0435\u0440\u0442\u043E-\u0420\u0438\u043A\u043E", en: "Puerto Rico", aliases: ["\u041F\u0443\u0435\u0440\u0442\u043E-\u0420\u0456\u043A\u043E", "\u041F\u0443\u0435\u0440\u0442\u043E \u0420\u0438\u043A\u043E", "\u041F\u0443\u044D\u0440\u0442\u043E-\u0420\u0438\u043A\u043E"] },
+  { code: "CU", uk: "\u041A\u0443\u0431\u0430", en: "Cuba", aliases: ["\u041A\u0443\u0431\u0438", "\u041A\u0443\u0431\u044B"] },
+  { code: "DO", uk: "\u0414\u043E\u043C\u0456\u043D\u0456\u043A\u0430\u043D\u0441\u044C\u043A\u0430 \u0420\u0435\u0441\u043F\u0443\u0431\u043B\u0456\u043A\u0430", en: "Dominican Republic", aliases: ["\u0414\u043E\u043C\u0456\u043D\u0456\u043A\u0430\u043D\u0430", "\u0414\u043E\u043C\u0438\u043D\u0438\u043A\u0430\u043D\u0430"] },
+  { code: "JM", uk: "\u042F\u043C\u0430\u0439\u043A\u0430", en: "Jamaica", aliases: ["\u042F\u043C\u0430\u0439\u043A\u0438"] },
+  { code: "HT", uk: "\u0413\u0430\u0457\u0442\u0456", en: "Haiti", aliases: ["\u0413\u0430\u0438\u0442\u0438"] },
+  { code: "BS", uk: "\u0411\u0430\u0433\u0430\u043C\u0441\u044C\u043A\u0456 \u041E\u0441\u0442\u0440\u043E\u0432\u0438", en: "Bahamas", aliases: ["\u0411\u0430\u0433\u0430\u043C\u0438", "The Bahamas"] },
+  { code: "BB", uk: "\u0411\u0430\u0440\u0431\u0430\u0434\u043E\u0441", en: "Barbados" },
+  { code: "TT", uk: "\u0422\u0440\u0438\u043D\u0456\u0434\u0430\u0434 \u0456 \u0422\u043E\u0431\u0430\u0433\u043E", en: "Trinidad and Tobago", aliases: ["\u0422\u0440\u0438\u043D\u0456\u0434\u0430\u0434"] },
+  { code: "AG", uk: "\u0410\u043D\u0442\u0438\u0433\u0443\u0430 \u0456 \u0411\u0430\u0440\u0431\u0443\u0434\u0430", en: "Antigua and Barbuda" },
+  { code: "DM", uk: "\u0414\u043E\u043C\u0456\u043D\u0456\u043A\u0430", en: "Dominica" },
+  { code: "GD", uk: "\u0413\u0440\u0435\u043D\u0430\u0434\u0430", en: "Grenada" },
+  { code: "KN", uk: "\u0421\u0435\u043D\u0442-\u041A\u0456\u0442\u0442\u0441 \u0456 \u041D\u0435\u0432\u0456\u0441", en: "Saint Kitts and Nevis" },
+  { code: "VC", uk: "\u0421\u0435\u043D\u0442-\u0412\u0456\u043D\u0441\u0435\u043D\u0442 \u0456 \u0413\u0440\u0435\u043D\u0430\u0434\u0438\u043D\u0438", en: "Saint Vincent and the Grenadines" },
+  { code: "BZ", uk: "\u0411\u0435\u043B\u0456\u0437", en: "Belize", aliases: ["\u0411\u0435\u043B\u0438\u0437"] },
+  { code: "GT", uk: "\u0413\u0432\u0430\u0442\u0435\u043C\u0430\u043B\u0430", en: "Guatemala", aliases: ["\u0413\u0432\u0430\u0442\u0435\u043C\u0430\u043B\u0438"] },
+  { code: "HN", uk: "\u0413\u043E\u043D\u0434\u0443\u0440\u0430\u0441", en: "Honduras" },
+  { code: "SV", uk: "\u0421\u0430\u043B\u044C\u0432\u0430\u0434\u043E\u0440", en: "El Salvador" },
+  { code: "NI", uk: "\u041D\u0456\u043A\u0430\u0440\u0430\u0433\u0443\u0430", en: "Nicaragua", aliases: ["\u041D\u0438\u043A\u0430\u0440\u0430\u0433\u0443\u0430"] },
+  { code: "PA", uk: "\u041F\u0430\u043D\u0430\u043C\u0430", en: "Panama", aliases: ["\u041F\u0430\u043D\u0430\u043C\u0438"] },
+  { code: "BR", uk: "\u0411\u0440\u0430\u0437\u0438\u043B\u0456\u044F", en: "Brazil", aliases: ["\u0411\u0440\u0430\u0437\u0438\u043B\u0456\u0457", "\u0411\u0440\u0430\u0437\u0438\u043B\u0438\u044F"] },
+  { code: "AR", uk: "\u0410\u0440\u0433\u0435\u043D\u0442\u0438\u043D\u0430", en: "Argentina", aliases: ["\u0410\u0440\u0433\u0435\u043D\u0442\u0438\u043D\u0438", "\u0410\u0440\u0433\u0435\u043D\u0442\u0438\u043D\u044B"] },
+  { code: "CO", uk: "\u041A\u043E\u043B\u0443\u043C\u0431\u0456\u044F", en: "Colombia", aliases: ["\u041A\u043E\u043B\u0443\u043C\u0431\u0456\u0457", "\u041A\u043E\u043B\u0443\u043C\u0431\u0438\u044F"] },
+  { code: "CL", uk: "\u0427\u0438\u043B\u0456", en: "Chile", aliases: ["\u0427\u0438\u043B\u0438"] },
   { code: "PE", uk: "\u041F\u0435\u0440\u0443", en: "Peru" },
-  { code: "CU", uk: "\u041A\u0443\u0431\u0430", en: "Cuba" },
-  { code: "NZ", uk: "\u041D\u043E\u0432\u0430 \u0417\u0435\u043B\u0430\u043D\u0434\u0456\u044F", en: "New Zealand" },
-  { code: "LB", uk: "\u041B\u0456\u0432\u0430\u043D", en: "Lebanon" },
-  { code: "AE", uk: "\u041E\u0410\u0415", en: "United Arab Emirates" },
-  { code: "BY", uk: "\u0411\u0456\u043B\u043E\u0440\u0443\u0441\u044C", en: "Belarus" },
-  { code: "KG", uk: "\u041A\u0438\u0440\u0433\u0438\u0437\u0441\u0442\u0430\u043D", en: "Kyrgyzstan" },
-  { code: "TJ", uk: "\u0422\u0430\u0434\u0436\u0438\u043A\u0438\u0441\u0442\u0430\u043D", en: "Tajikistan" },
-  { code: "TM", uk: "\u0422\u0443\u0440\u043A\u043C\u0435\u043D\u0456\u0441\u0442\u0430\u043D", en: "Turkmenistan" },
-  { code: "XK", uk: "\u041A\u043E\u0441\u043E\u0432\u043E", en: "Kosovo" }
+  { code: "VE", uk: "\u0412\u0435\u043D\u0435\u0441\u0443\u0435\u043B\u0430", en: "Venezuela", aliases: ["\u0412\u0435\u043D\u0435\u0441\u0443\u0435\u043B\u0438"] },
+  { code: "EC", uk: "\u0415\u043A\u0432\u0430\u0434\u043E\u0440", en: "Ecuador", aliases: ["\u042D\u043A\u0432\u0430\u0434\u043E\u0440"] },
+  { code: "BO", uk: "\u0411\u043E\u043B\u0456\u0432\u0456\u044F", en: "Bolivia", aliases: ["\u0411\u043E\u043B\u0438\u0432\u0438\u044F"] },
+  { code: "PY", uk: "\u041F\u0430\u0440\u0430\u0433\u0432\u0430\u0439", en: "Paraguay" },
+  { code: "UY", uk: "\u0423\u0440\u0443\u0433\u0432\u0430\u0439", en: "Uruguay" },
+  { code: "GY", uk: "\u0413\u0430\u044F\u043D\u0430", en: "Guyana", aliases: ["\u0413\u0430\u0439\u0430\u043D\u0430"] },
+  { code: "SR", uk: "\u0421\u0443\u0440\u0438\u043D\u0430\u043C", en: "Suriname" },
+  { code: "GF", uk: "\u0424\u0440\u0430\u043D\u0446\u0443\u0437\u044C\u043A\u0430 \u0413\u0432\u0456\u0430\u043D\u0430", en: "French Guiana", aliases: ["\u0413\u0432\u0456\u0430\u043D\u0430"] },
+  { code: "AW", uk: "\u0410\u0440\u0443\u0431\u0430", en: "Aruba" },
+  // Asia & Middle East
+  { code: "VN", uk: "\u0412'\u0454\u0442\u043D\u0430\u043C", en: "Vietnam", aliases: ["\u0412'\u0454\u0442\u043D\u0430\u043C\u0443", "\u0412\u0454\u0442\u043D\u0430\u043C", "\u0412\u044C\u0435\u0442\u043D\u0430\u043C", "Viet Nam"] },
+  { code: "JP", uk: "\u042F\u043F\u043E\u043D\u0456\u044F", en: "Japan", aliases: ["\u042F\u043F\u043E\u043D\u0456\u0457", "\u042F\u043F\u043E\u043D\u0438\u044F"] },
+  { code: "KR", uk: "\u041F\u0456\u0432\u0434\u0435\u043D\u043D\u0430 \u041A\u043E\u0440\u0435\u044F", en: "South Korea", aliases: ["\u041F\u0456\u0432\u0434\u0435\u043D\u043D\u043E\u0457 \u041A\u043E\u0440\u0435\u0457", "\u041A\u043E\u0440\u0435\u044F", "\u041F\u0434. \u041A\u043E\u0440\u0435\u044F", "\u042E\u0436\u043D\u0430\u044F \u041A\u043E\u0440\u0435\u044F", "Republic of Korea", "Korea"] },
+  { code: "KP", uk: "\u041F\u0456\u0432\u043D\u0456\u0447\u043D\u0430 \u041A\u043E\u0440\u0435\u044F", en: "North Korea", aliases: ["\u041A\u041D\u0414\u0420", "\u0421\u0435\u0432\u0435\u0440\u043D\u0430\u044F \u041A\u043E\u0440\u0435\u044F"] },
+  { code: "CN", uk: "\u041A\u0438\u0442\u0430\u0439", en: "China", aliases: ["\u041A\u0438\u0442\u0430\u044E", "\u041A\u0438\u0442\u0430\u044F", "\u041A\u041D\u0420"] },
+  { code: "TW", uk: "\u0422\u0430\u0439\u0432\u0430\u043D\u044C", en: "Taiwan", aliases: ["\u0422\u0430\u0439\u0432\u0430\u043D\u044E"] },
+  { code: "HK", uk: "\u0413\u043E\u043D\u043A\u043E\u043D\u0433", en: "Hong Kong", aliases: ["\u0413\u043E\u043D\u043A\u043E\u043D\u0433\u0443"] },
+  { code: "MO", uk: "\u041C\u0430\u043A\u0430\u043E", en: "Macao", aliases: ["\u041C\u0430\u043A\u0430\u0443", "Macau"] },
+  { code: "TH", uk: "\u0422\u0430\u0457\u043B\u0430\u043D\u0434", en: "Thailand", aliases: ["\u0422\u0430\u0457\u043B\u0430\u043D\u0434\u0443", "\u0422\u0430\u0439\u043B\u0430\u043D\u0434", "\u0422\u0430\u0438\u043B\u0430\u043D\u0434"] },
+  { code: "ID", uk: "\u0406\u043D\u0434\u043E\u043D\u0435\u0437\u0456\u044F", en: "Indonesia", aliases: ["\u0406\u043D\u0434\u043E\u043D\u0435\u0437\u0456\u0457", "\u0418\u043D\u0434\u043E\u043D\u0435\u0437\u0438\u044F"] },
+  { code: "PH", uk: "\u0424\u0456\u043B\u0456\u043F\u043F\u0456\u043D\u0438", en: "Philippines", aliases: ["\u0424\u0456\u043B\u0456\u043F\u043F\u0456\u043D", "\u0424\u0438\u043B\u0438\u043F\u043F\u0438\u043D\u044B"] },
+  { code: "MY", uk: "\u041C\u0430\u043B\u0430\u0439\u0437\u0456\u044F", en: "Malaysia", aliases: ["\u041C\u0430\u043B\u0430\u0439\u0437\u0456\u0457", "\u041C\u0430\u043B\u0430\u0439\u0437\u0438\u044F"] },
+  { code: "SG", uk: "\u0421\u0456\u043D\u0433\u0430\u043F\u0443\u0440", en: "Singapore", aliases: ["\u0421\u0456\u043D\u0433\u0430\u043F\u0443\u0440\u0443", "\u0421\u0438\u043D\u0433\u0430\u043F\u0443\u0440"] },
+  { code: "BN", uk: "\u0411\u0440\u0443\u043D\u0435\u0439", en: "Brunei", aliases: ["\u0411\u0440\u0443\u043D\u0435\u044E", "Brunei Darussalam"] },
+  { code: "LA", uk: "\u041B\u0430\u043E\u0441", en: "Laos", aliases: ["\u041B\u0430\u043E\u0441\u0443"] },
+  { code: "KH", uk: "\u041A\u0430\u043C\u0431\u043E\u0434\u0436\u0430", en: "Cambodia", aliases: ["\u041A\u0430\u043C\u0431\u043E\u0434\u0436\u0456"] },
+  { code: "MM", uk: "\u041C'\u044F\u043D\u043C\u0430", en: "Myanmar", aliases: ["\u0411\u0456\u0440\u043C\u0430", "\u041C\u044F\u043D\u043C\u0430", "Burma"] },
+  { code: "TL", uk: "\u0421\u0445\u0456\u0434\u043D\u0438\u0439 \u0422\u0438\u043C\u043E\u0440", en: "Timor-Leste", aliases: ["\u0422\u0438\u043C\u043E\u0440", "East Timor"] },
+  { code: "IN", uk: "\u0406\u043D\u0434\u0456\u044F", en: "India", aliases: ["\u0406\u043D\u0434\u0456\u0457", "\u0418\u043D\u0434\u0438\u044F"] },
+  { code: "PK", uk: "\u041F\u0430\u043A\u0438\u0441\u0442\u0430\u043D", en: "Pakistan", aliases: ["\u041F\u0430\u043A\u0438\u0441\u0442\u0430\u043D\u0443"] },
+  { code: "BD", uk: "\u0411\u0430\u043D\u0433\u043B\u0430\u0434\u0435\u0448", en: "Bangladesh" },
+  { code: "LK", uk: "\u0428\u0440\u0456-\u041B\u0430\u043D\u043A\u0430", en: "Sri Lanka", aliases: ["\u0428\u0440\u0456 \u041B\u0430\u043D\u043A\u0430"] },
+  { code: "NP", uk: "\u041D\u0435\u043F\u0430\u043B", en: "Nepal", aliases: ["\u041D\u0435\u043F\u0430\u043B\u0443"] },
+  { code: "BT", uk: "\u0411\u0443\u0442\u0430\u043D", en: "Bhutan" },
+  { code: "MV", uk: "\u041C\u0430\u043B\u044C\u0434\u0456\u0432\u0438", en: "Maldives", aliases: ["\u041C\u0430\u043B\u044C\u0434\u0438\u0432\u044B"] },
+  { code: "MN", uk: "\u041C\u043E\u043D\u0433\u043E\u043B\u0456\u044F", en: "Mongolia", aliases: ["\u041C\u043E\u043D\u0433\u043E\u043B\u0456\u0457", "\u041C\u043E\u043D\u0433\u043E\u043B\u0438\u044F"] },
+  { code: "KZ", uk: "\u041A\u0430\u0437\u0430\u0445\u0441\u0442\u0430\u043D", en: "Kazakhstan", aliases: ["\u041A\u0430\u0437\u0430\u0445\u0441\u0442\u0430\u043D\u0443"] },
+  { code: "UZ", uk: "\u0423\u0437\u0431\u0435\u043A\u0438\u0441\u0442\u0430\u043D", en: "Uzbekistan", aliases: ["\u0423\u0437\u0431\u0435\u043A\u0438\u0441\u0442\u0430\u043D\u0443"] },
+  { code: "KG", uk: "\u041A\u0438\u0440\u0433\u0438\u0437\u0441\u0442\u0430\u043D", en: "Kyrgyzstan", aliases: ["\u041A\u0438\u0440\u0433\u0438\u0437\u0441\u0442\u0430\u043D\u0443", "\u041A\u0438\u0440\u0433\u0438\u0437\u0456\u044F", "\u041A\u044B\u0440\u0433\u044B\u0437\u0441\u0442\u0430\u043D"] },
+  { code: "TJ", uk: "\u0422\u0430\u0434\u0436\u0438\u043A\u0438\u0441\u0442\u0430\u043D", en: "Tajikistan", aliases: ["\u0422\u0430\u0434\u0436\u0438\u043A\u0438\u0441\u0442\u0430\u043D\u0443"] },
+  { code: "TM", uk: "\u0422\u0443\u0440\u043A\u043C\u0435\u043D\u0456\u0441\u0442\u0430\u043D", en: "Turkmenistan", aliases: ["\u0422\u0443\u0440\u043A\u043C\u0435\u043D\u0456\u0441\u0442\u0430\u043D\u0443", "\u0422\u0443\u0440\u043A\u043C\u0435\u043D\u0438\u0441\u0442\u0430\u043D"] },
+  { code: "AF", uk: "\u0410\u0444\u0433\u0430\u043D\u0456\u0441\u0442\u0430\u043D", en: "Afghanistan", aliases: ["\u0410\u0444\u0433\u0430\u043D\u0438\u0441\u0442\u0430\u043D"] },
+  { code: "IR", uk: "\u0406\u0440\u0430\u043D", en: "Iran", aliases: ["\u0406\u0440\u0430\u043D\u0443", "\u0418\u0440\u0430\u043D"] },
+  { code: "IQ", uk: "\u0406\u0440\u0430\u043A", en: "Iraq", aliases: ["\u0406\u0440\u0430\u043A\u0443", "\u0418\u0440\u0430\u043A"] },
+  { code: "LB", uk: "\u041B\u0456\u0432\u0430\u043D", en: "Lebanon", aliases: ["\u041B\u0456\u0432\u0430\u043D\u0443", "\u041B\u0438\u0432\u0430\u043D"] },
+  { code: "JO", uk: "\u0419\u043E\u0440\u0434\u0430\u043D\u0456\u044F", en: "Jordan", aliases: ["\u0418\u043E\u0440\u0434\u0430\u043D\u0438\u044F"] },
+  { code: "SY", uk: "\u0421\u0438\u0440\u0456\u044F", en: "Syria", aliases: ["\u0421\u0438\u0440\u0438\u044F"] },
+  { code: "PS", uk: "\u041F\u0430\u043B\u0435\u0441\u0442\u0438\u043D\u0430", en: "Palestine", aliases: ["\u041F\u0430\u043B\u0435\u0441\u0442\u0438\u043D\u0438"] },
+  { code: "SA", uk: "\u0421\u0430\u0443\u0434\u0456\u0432\u0441\u044C\u043A\u0430 \u0410\u0440\u0430\u0432\u0456\u044F", en: "Saudi Arabia", aliases: ["\u0421\u0430\u0443\u0434\u043E\u0432\u0441\u043A\u0430\u044F \u0410\u0440\u0430\u0432\u0438\u044F"] },
+  { code: "AE", uk: "\u041E\u0410\u0415", en: "United Arab Emirates", aliases: ["\u0410\u0440\u0430\u0431\u0441\u044C\u043A\u0456 \u0415\u043C\u0456\u0440\u0430\u0442\u0438", "\u0415\u043C\u0456\u0440\u0430\u0442\u0438", "UAE", "Emirates"] },
+  { code: "QA", uk: "\u041A\u0430\u0442\u0430\u0440", en: "Qatar", aliases: ["\u041A\u0430\u0442\u0430\u0440\u0443"] },
+  { code: "KW", uk: "\u041A\u0443\u0432\u0435\u0439\u0442", en: "Kuwait" },
+  { code: "BH", uk: "\u0411\u0430\u0445\u0440\u0435\u0439\u043D", en: "Bahrain" },
+  { code: "OM", uk: "\u041E\u043C\u0430\u043D", en: "Oman", aliases: ["\u041E\u043C\u0430\u043D\u0443"] },
+  { code: "YE", uk: "\u0404\u043C\u0435\u043D", en: "Yemen", aliases: ["\u0419\u0435\u043C\u0435\u043D"] },
+  // Oceania
+  { code: "AU", uk: "\u0410\u0432\u0441\u0442\u0440\u0430\u043B\u0456\u044F", en: "Australia", aliases: ["\u0410\u0432\u0441\u0442\u0440\u0430\u043B\u0456\u0457", "\u0410\u0432\u0441\u0442\u0440\u0430\u043B\u0438\u044F"] },
+  { code: "NZ", uk: "\u041D\u043E\u0432\u0430 \u0417\u0435\u043B\u0430\u043D\u0434\u0456\u044F", en: "New Zealand", aliases: ["\u041D\u043E\u0432\u043E\u0457 \u0417\u0435\u043B\u0430\u043D\u0434\u0456\u0457", "\u041D\u043E\u0432\u0430\u044F \u0417\u0435\u043B\u0430\u043D\u0434\u0438\u044F"] },
+  { code: "FJ", uk: "\u0424\u0456\u0434\u0436\u0456", en: "Fiji", aliases: ["\u0424\u0438\u0434\u0436\u0438"] },
+  { code: "PG", uk: "\u041F\u0430\u043F\u0443\u0430 \u041D\u043E\u0432\u0430 \u0413\u0432\u0456\u043D\u0435\u044F", en: "Papua New Guinea" },
+  { code: "WS", uk: "\u0421\u0430\u043C\u043E\u0430", en: "Samoa" },
+  { code: "TO", uk: "\u0422\u043E\u043D\u0433\u0430", en: "Tonga" },
+  { code: "VU", uk: "\u0412\u0430\u043D\u0443\u0430\u0442\u0443", en: "Vanuatu" },
+  { code: "SB", uk: "\u0421\u043E\u043B\u043E\u043C\u043E\u043D\u043E\u0432\u0456 \u041E\u0441\u0442\u0440\u043E\u0432\u0438", en: "Solomon Islands" },
+  // Africa
+  { code: "EG", uk: "\u0404\u0433\u0438\u043F\u0435\u0442", en: "Egypt", aliases: ["\u0404\u0433\u0438\u043F\u0442\u0443", "\u0415\u0433\u0438\u043F\u0435\u0442"] },
+  { code: "MA", uk: "\u041C\u0430\u0440\u043E\u043A\u043A\u043E", en: "Morocco", aliases: ["\u041C\u0430\u0440\u043E\u043A\u043E"] },
+  { code: "TN", uk: "\u0422\u0443\u043D\u0456\u0441", en: "Tunisia", aliases: ["\u0422\u0443\u043D\u0456\u0441\u0443", "\u0422\u0443\u043D\u0438\u0441"] },
+  { code: "DZ", uk: "\u0410\u043B\u0436\u0438\u0440", en: "Algeria", aliases: ["\u0410\u043B\u0436\u0438\u0440\u0443"] },
+  { code: "LY", uk: "\u041B\u0456\u0432\u0456\u044F", en: "Libya", aliases: ["\u041B\u0438\u0432\u0438\u044F"] },
+  { code: "NG", uk: "\u041D\u0456\u0433\u0435\u0440\u0456\u044F", en: "Nigeria", aliases: ["\u041D\u0456\u0433\u0435\u0440\u0456\u0457", "\u041D\u0438\u0433\u0435\u0440\u0438\u044F"] },
+  { code: "ZA", uk: "\u041F\u0410\u0420", en: "South Africa", aliases: ["\u041F\u0456\u0432\u0434\u0435\u043D\u043D\u0430 \u0410\u0444\u0440\u0438\u043A\u0430", "\u041F\u0456\u0432\u0434\u0435\u043D\u043D\u043E-\u0410\u0444\u0440\u0438\u043A\u0430\u043D\u0441\u044C\u043A\u0430 \u0420\u0435\u0441\u043F\u0443\u0431\u043B\u0456\u043A\u0430", "\u042E\u0410\u0420"] },
+  { code: "KE", uk: "\u041A\u0435\u043D\u0456\u044F", en: "Kenya", aliases: ["\u041A\u0435\u043D\u0438\u044F"] },
+  { code: "ET", uk: "\u0415\u0444\u0456\u043E\u043F\u0456\u044F", en: "Ethiopia", aliases: ["\u042D\u0444\u0438\u043E\u043F\u0438\u044F"] },
+  { code: "GH", uk: "\u0413\u0430\u043D\u0430", en: "Ghana", aliases: ["\u0413\u0430\u043D\u0430"] },
+  { code: "CI", uk: "\u041A\u043E\u0442-\u0434'\u0406\u0432\u0443\u0430\u0440", en: "Cote d'Ivoire", aliases: ["\u041A\u043E\u0442 \u0434\u0406\u0432\u0443\u0430\u0440", "C\xF4te d'Ivoire", "Ivory Coast"] },
+  { code: "SN", uk: "\u0421\u0435\u043D\u0435\u0433\u0430\u043B", en: "Senegal", aliases: ["\u0421\u0435\u043D\u0435\u0433\u0430\u043B\u0443"] },
+  { code: "CM", uk: "\u041A\u0430\u043C\u0435\u0440\u0443\u043D", en: "Cameroon" },
+  { code: "TZ", uk: "\u0422\u0430\u043D\u0437\u0430\u043D\u0456\u044F", en: "Tanzania" },
+  { code: "UG", uk: "\u0423\u0433\u0430\u043D\u0434\u0430", en: "Uganda" },
+  { code: "AO", uk: "\u0410\u043D\u0433\u043E\u043B\u0430", en: "Angola" },
+  { code: "MZ", uk: "\u041C\u043E\u0437\u0430\u043C\u0431\u0456\u043A", en: "Mozambique" },
+  { code: "MG", uk: "\u041C\u0430\u0434\u0430\u0433\u0430\u0441\u043A\u0430\u0440", en: "Madagascar" },
+  { code: "MU", uk: "\u041C\u0430\u0432\u0440\u0438\u043A\u0456\u0439", en: "Mauritius" },
+  { code: "SC", uk: "\u0421\u0435\u0439\u0448\u0435\u043B\u044C\u0441\u044C\u043A\u0456 \u041E\u0441\u0442\u0440\u043E\u0432\u0438", en: "Seychelles", aliases: ["\u0421\u0435\u0439\u0448\u0435\u043B\u0438"] },
+  { code: "CV", uk: "\u041A\u0430\u0431\u043E-\u0412\u0435\u0440\u0434\u0435", en: "Cape Verde", aliases: ["Cabo Verde"] },
+  { code: "ZW", uk: "\u0417\u0456\u043C\u0431\u0430\u0431\u0432\u0435", en: "Zimbabwe" },
+  { code: "ZM", uk: "\u0417\u0430\u043C\u0431\u0456\u044F", en: "Zambia" },
+  { code: "BW", uk: "\u0411\u043E\u0442\u0441\u0432\u0430\u043D\u0430", en: "Botswana" },
+  { code: "NA", uk: "\u041D\u0430\u043C\u0456\u0431\u0456\u044F", en: "Namibia" },
+  { code: "SD", uk: "\u0421\u0443\u0434\u0430\u043D", en: "Sudan" },
+  { code: "SS", uk: "\u041F\u0456\u0432\u0434\u0435\u043D\u043D\u0438\u0439 \u0421\u0443\u0434\u0430\u043D", en: "South Sudan" },
+  { code: "SO", uk: "\u0421\u043E\u043C\u0430\u043B\u0456", en: "Somalia" },
+  { code: "RW", uk: "\u0420\u0443\u0430\u043D\u0434\u0430", en: "Rwanda" },
+  { code: "ML", uk: "\u041C\u0430\u043B\u0456", en: "Mali", aliases: ["\u041C\u0430\u043B\u0438"] },
+  { code: "TD", uk: "\u0427\u0430\u0434", en: "Chad" },
+  { code: "CD", uk: "\u0414\u0420 \u041A\u043E\u043D\u0433\u043E", en: "DR Congo", aliases: ["\u041A\u043E\u043D\u0433\u043E", "Democratic Republic of the Congo"] },
+  { code: "CG", uk: "\u0420\u0435\u0441\u043F\u0443\u0431\u043B\u0456\u043A\u0430 \u041A\u043E\u043D\u0433\u043E", en: "Republic of the Congo" }
 ];
+var BY_CODE = new Map(
+  COUNTRY_LOOKUP.map((c) => [c.code.toUpperCase(), c])
+);
+var SUBDIVISION_FLAG_REGEX = /\u{1F3F4}([\u{E0061}-\u{E007A}]{2,6})\u{E007F}/u;
+var REGIONAL_PAIR_REGEX = /[\u{1F1E6}-\u{1F1FF}]{2}/u;
+function escapeRegExp(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function normalizeForCountrySearch(raw) {
+  return raw.toLowerCase().replace(/[’`ʼ]/g, "'").replace(/[\u00A0\u200B-\u200D]/g, " ");
+}
+var CASE_SENSITIVE_TERMS = /* @__PURE__ */ new Set(["\u041F\u0410\u0420", "\u042E\u0410\u0420", "\u041C\u0430\u043B\u0456", "\u041C\u0430\u043B\u0438", "\u041E\u043C\u0430\u043D", "\u0427\u0430\u0434", "\u041F\u0435\u0440\u0443"]);
+var COMPILED_ALIAS_RULES = (() => {
+  const rows = [];
+  for (const entry of COUNTRY_LOOKUP) {
+    const terms = [entry.uk, entry.en, ...entry.aliases || []];
+    for (const raw of terms) {
+      const cleanRaw = raw.replace(/[’`ʼ]/g, "'").replace(/[\u00A0\u200B-\u200D]/g, " ").trim();
+      const term = normalizeForCountrySearch(raw).trim();
+      if (term.length < 3) continue;
+      rows.push({
+        entry,
+        rawTerm: cleanRaw,
+        term,
+        caseSensitive: CASE_SENSITIVE_TERMS.has(cleanRaw)
+      });
+    }
+  }
+  rows.sort((a, b) => b.term.length - a.term.length);
+  return rows.map((r) => ({
+    entry: r.entry,
+    term: r.term,
+    regex: new RegExp(
+      `(?<![\\p{L}\\p{N}])${escapeRegExp(r.caseSensitive ? r.rawTerm : r.term)}(?![\\p{L}\\p{N}])`,
+      r.caseSensitive ? "u" : "iu"
+    )
+  }));
+})();
+function getCountryByCode(code) {
+  const clean = normalizeIsoAlpha2(code);
+  if (!clean) return null;
+  return BY_CODE.get(clean) || null;
+}
+function flagEmojiToCode(text) {
+  const sub = text.match(SUBDIVISION_FLAG_REGEX);
+  if (sub) {
+    const decoded = Array.from(sub[1]).map((ch) => String.fromCharCode(ch.codePointAt(0) - 917504)).join("").toLowerCase();
+    if (decoded === "gbeng") return "ENG";
+    if (decoded === "gbsct") return "SCT";
+    if (decoded === "gbwls") return "WLS";
+  }
+  const match = text.match(REGIONAL_PAIR_REGEX);
+  if (!match) return null;
+  const chars = Array.from(match[0]);
+  if (chars.length !== 2) return null;
+  const a = chars[0].codePointAt(0) - 127462 + 65;
+  const b = chars[1].codePointAt(0) - 127462 + 65;
+  const rawCode = String.fromCharCode(a, b);
+  return /^[A-Z]{2}$/.test(rawCode) ? normalizeIsoAlpha2(rawCode) : null;
+}
+function stripFlags(text) {
+  return text.replace(/\u{1F3F4}[\u{E0061}-\u{E007A}]{2,6}\u{E007F}/gu, "").replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, "");
+}
+function findCountryMatch(text) {
+  if (!text || !text.trim()) return null;
+  const flagCode = flagEmojiToCode(text);
+  if (flagCode) {
+    const byFlag = getCountryByCode(flagCode);
+    if (byFlag) return byFlag;
+    return { code: flagCode, uk: flagCode, en: flagCode };
+  }
+  const cleanedText = text.replace(/[’`ʼ]/g, "'").replace(/[\u00A0\u200B-\u200D]/g, " ");
+  let bestEntry = null;
+  let bestIndex = Infinity;
+  let bestLen = -1;
+  for (const rule of COMPILED_ALIAS_RULES) {
+    const m = rule.regex.exec(cleanedText);
+    if (!m) continue;
+    const idx = m.index;
+    const len = rule.term.length;
+    if (idx < bestIndex || idx === bestIndex && len > bestLen) {
+      bestEntry = rule.entry;
+      bestIndex = idx;
+      bestLen = len;
+      if (idx === 0 && len >= 10) break;
+    }
+  }
+  if (bestEntry) return bestEntry;
+  const compact = text.trim();
+  if (/^[A-Za-zА-Яа-яІіЇїЄєҐґ]{2,4}$/.test(compact)) {
+    const upper = normalizeIsoAlpha2(compact);
+    const byCode = getCountryByCode(upper);
+    if (byCode) return byCode;
+    const upperRaw = compact.toUpperCase();
+    for (const c of COUNTRY_LOOKUP) {
+      if (c.uk.toUpperCase() === upperRaw || c.en.toUpperCase() === upperRaw) {
+        return c;
+      }
+    }
+  }
+  return null;
+}
+function resolveCountryEntry(input) {
+  const cleanCode = normalizeIsoAlpha2(input.code || "");
+  const rawUk = (input.nameUk || "").trim();
+  const rawEn = (input.nameEn || "").trim();
+  const isGenericName = (s) => {
+    const low = s.toLowerCase();
+    return !s || low === "xx" || low === "\u0443\u0447\u0430\u0441\u043D\u0438\u043A" || low === "entry" || /^[a-z]{2,4}$/i.test(s);
+  };
+  const byCode = cleanCode && cleanCode !== "XX" ? getCountryByCode(cleanCode) : null;
+  const byUk = !isGenericName(rawUk) ? findCountryMatch(rawUk) : null;
+  const byEn = !byUk && !isGenericName(rawEn) ? findCountryMatch(rawEn) : null;
+  const byName = byUk || byEn;
+  if (byName && (!byCode || cleanCode === "XX" || byCode.code === byName.code || byName.code === "ENG" || byName.code === "SCT" || byName.code === "WLS")) {
+    return { code: byName.code, uk: byName.uk, en: byName.en };
+  }
+  if (byCode) {
+    return { code: byCode.code, uk: byCode.uk, en: byCode.en };
+  }
+  return {
+    code: cleanCode || "XX",
+    uk: rawUk || cleanCode || "\u0423\u0447\u0430\u0441\u043D\u0438\u043A",
+    en: rawEn || rawUk || cleanCode || "Entry"
+  };
+}
 var ROMAN_SEASON_MAP = {
   I: "01",
   II: "02",
@@ -4396,31 +4830,6 @@ var ROMAN_SEASON_MAP = {
   IX: "09",
   X: "10"
 };
-function flagEmojiToCode(text) {
-  const match = text.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
-  if (!match) return null;
-  const chars = Array.from(match[0]);
-  if (chars.length !== 2) return null;
-  const a = chars[0].codePointAt(0) - 127462 + 65;
-  const b = chars[1].codePointAt(0) - 127462 + 65;
-  const code = String.fromCharCode(a, b);
-  return /^[A-Z]{2}$/.test(code) ? code : null;
-}
-function findCountryMatch(text) {
-  const flagCode = flagEmojiToCode(text);
-  if (flagCode) {
-    const byFlag = COUNTRY_LOOKUP.find((c) => c.code === flagCode);
-    if (byFlag) return byFlag;
-    return { code: flagCode, uk: flagCode, en: flagCode };
-  }
-  const lower = text.toLowerCase().replace(/’/g, "'");
-  for (const c of COUNTRY_LOOKUP) {
-    if (lower.includes(c.uk.toLowerCase().replace(/’/g, "'")) || lower.includes(c.en.toLowerCase())) {
-      return c;
-    }
-  }
-  return null;
-}
 function formatDurationSec(seconds) {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return "03:00";
   const s = Math.floor(seconds);
@@ -4431,24 +4840,24 @@ function formatDurationSec(seconds) {
 function extractSeasonMeta(text, publishedAt) {
   let season;
   let year;
-  const svMatch = text.match(/(?:star\s*vision|#?sv)\s*[:#№|/-]?\s*0?(\d{1,2})\b/i);
+  const svMatch = text.match(/(?:super\s*star\s*vision|star\s*vision|#?sv|#?star)\s*[:#№|/-]?\s*0?(\d{1,2})(?![\p{L}\p{N}])/iu);
   if (svMatch) {
     season = `SV${svMatch[1].padStart(2, "0")}`;
   } else {
-    const romanMatch = text.match(/(?:star\s*vision|сезон|season)\s*[:#№|/-]?\s*(VIII|VII|III|IV|VI|IX|II|I|V|X)\b/i);
+    const romanMatch = text.match(/(?:super\s*star\s*vision|star\s*vision|сезон|season)\s*[:#№|/-]?\s*(VIII|VII|III|IV|VI|IX|II|I|V|X)(?![\p{L}\p{N}])/iu);
     if (romanMatch) {
       const mapped = ROMAN_SEASON_MAP[romanMatch[1].toUpperCase()];
       if (mapped) season = `SV${mapped}`;
     } else {
-      const seasonMatch = text.match(/(?:сезон|season|#сезон|#season)\s*[:#№-]?\s*0?(\d{1,2})\b/i);
+      const seasonMatch = text.match(/(?:сезон|season|#сезон|#season)\s*[:#№-]?\s*0?(\d{1,2})(?![\p{L}\p{N}])/iu);
       if (seasonMatch) {
         season = `SV${seasonMatch[1].padStart(2, "0")}`;
       } else {
-        const ordMatch = text.match(/\b([1-9])\s*(?:-?й|-?го|st|nd|rd|th)?\s*(?:сезон|season|star\s*vision)\b/i);
+        const ordMatch = text.match(/(?<![\p{L}\p{N}])([1-9])\s*(?:-?й|-?го|st|nd|rd|th)?\s*(?:сезон|season|star\s*vision)(?![\p{L}\p{N}])/iu);
         if (ordMatch) {
           season = `SV${ordMatch[1].padStart(2, "0")}`;
         } else {
-          const editionMatch = text.match(/(?:випуск|edition|едішн)\s*[:#№-]?\s*0?(\d{1,2})\b/i);
+          const editionMatch = text.match(/(?:випуск|edition|едішн)\s*[:#№-]?\s*0?(\d{1,2})(?![\p{L}\p{N}])/iu);
           if (editionMatch) {
             season = `SV${editionMatch[1].padStart(2, "0")}`;
           }
@@ -4466,13 +4875,13 @@ function extractSeasonMeta(text, publishedAt) {
       year = String(parsedYear);
     }
   }
-  const rankMatch = text.match(/(?:місце|place|rank)\s*[:#№-]?\s*(\d{1,2})\b/i) || text.match(/^#?(\d{1,2})\s*місце\b/im);
+  const rankMatch = text.match(/(?:місце|place|rank)\s*[:#№-]?\s*(\d{1,2})(?![\p{L}\p{N}])/iu) || text.match(/^#?(\d{1,2})\s*(?:місце|місці|place)(?![\p{L}\p{N}])/imu);
   const rank = rankMatch ? Math.max(1, Math.min(60, Number(rankMatch[1]))) : void 0;
-  const pointsMatch = text.match(/(\d{1,4})\s*(?:балів|бали|бал|очок|points|pts)\b/i);
+  const pointsMatch = text.match(/(\d{1,4})\s*(?:балів|бали|бал|очок|points|pts)(?![\p{L}\p{N}])/iu);
   const points = pointsMatch ? Math.max(0, Number(pointsMatch[1])) : void 0;
-  const juryMatch = text.match(/(?:журі|jury)\s*[:—–-]?\s*(\d{1,4})\b/i);
+  const juryMatch = text.match(/(?:журі|jury)\s*[:—–-]?\s*(\d{1,4})(?![\p{L}\p{N}])/iu);
   const juryPoints = juryMatch ? Math.max(0, Number(juryMatch[1])) : void 0;
-  const teleMatch = text.match(/(?:глядач(?:і|ів)|телеголос(?:ування)?|televote|tele)\s*[:—–-]?\s*(\d{1,4})\b/i);
+  const teleMatch = text.match(/(?:глядач(?:і|ів)|телеголос(?:ування)?|televote|tele)\s*[:—–-]?\s*(\d{1,4})(?![\p{L}\p{N}])/iu);
   const telePoints = teleMatch ? Math.max(0, Number(teleMatch[1])) : void 0;
   return { season, year, rank, points, juryPoints, telePoints };
 }
@@ -4488,7 +4897,11 @@ var IGNORED_META_TAGS = /* @__PURE__ */ new Set([
   "participant",
   "starvision",
   "\u0441\u0435\u0437\u043E\u043D",
-  "season"
+  "season",
+  "beyondsound",
+  "unitedbylight",
+  "winter",
+  "christmas"
 ]);
 function hasNewCountryTag(text) {
   return /#new[_\-]?country\b/i.test(text || "");
@@ -4500,8 +4913,8 @@ function isMetaTag(rawTag) {
   const bare = rawTag.replace(/^#/, "").toLowerCase();
   if (!bare) return true;
   if (IGNORED_META_TAGS.has(bare)) return true;
-  if (/^sv\d{1,2}$/i.test(bare)) return true;
-  if (/^star\s*vision\d{0,2}$/i.test(bare)) return true;
+  if (/^(?:sv|star)\d{1,2}$/i.test(bare)) return true;
+  if (/^(?:super)?star\s*vision\d{0,2}$/i.test(bare)) return true;
   if (/^(?:сезон|season)\d{1,2}$/i.test(bare)) return true;
   if (/^20[12]\d$/.test(bare)) return true;
   return false;
@@ -4509,15 +4922,17 @@ function isMetaTag(rawTag) {
 function findCountryFromTag(tagValue) {
   const cleaned = tagValue.trim();
   if (!cleaned) return null;
-  if (/^[A-Za-z]{2}$/.test(cleaned)) {
-    const upper = cleaned.toUpperCase();
-    const byCode = COUNTRY_LOOKUP.find((c) => c.code === upper);
+  if (/^[A-Za-z]{2,4}$/.test(cleaned)) {
+    const byCode = getCountryByCode(cleaned);
     if (byCode) return byCode;
   }
-  const lower = cleaned.toLowerCase().replace(/’/g, "'");
-  const exact = COUNTRY_LOOKUP.find(
-    (c) => c.uk.toLowerCase().replace(/’/g, "'") === lower || c.en.toLowerCase() === lower || c.uk.toLowerCase().replace(/['’\s-]+/g, "") === lower.replace(/['’\s-]+/g, "") || c.en.toLowerCase().replace(/[\s-]+/g, "") === lower.replace(/[\s-]+/g, "")
-  );
+  const lower = normalizeForCountrySearch(cleaned);
+  const exact = COUNTRY_LOOKUP.find((c) => {
+    const candidates = [c.uk, c.en, ...c.aliases || []].map((v) => normalizeForCountrySearch(v));
+    return candidates.some(
+      (cand) => cand === lower || cand.replace(/['\s-]+/g, "") === lower.replace(/['\s-]+/g, "")
+    );
+  });
   if (exact) return exact;
   return findCountryMatch(cleaned);
 }
@@ -4540,11 +4955,52 @@ function extractHashtagEntry(text) {
   }
   return { country, details };
 }
+function cleanTrackSegment(s) {
+  return s.replace(/(?:\s+|(?<=[\p{L}]))\d{1,2}\/\s*(?:\d{1,2}|\?)\s*$/u, "").replace(/^[«"'„]+|[»"'“]+$/g, "").trim();
+}
+function isAnnouncementOrNonSongPost(text) {
+  if (!text) return false;
+  if (/загальні\s+результати|підсумки|результати\s+(?:журі|глядачів|фіналу|півфіналу)/i.test(text)) {
+    return true;
+  }
+  if (/жеребкуван|порядков[іи]\s+номер|running\s+order|порядок\s+виступ/i.test(text)) {
+    return true;
+  }
+  if (/(?:отримує|набирає|здобуває)\s+\d{1,4}\s*(?:балів|бали|бал)/i.test(text)) {
+    return true;
+  }
+  if (/\d{1,4}\s*(?:балів|бали|бал)\s*(?:отримує|набирає|здобуває)/i.test(text)) {
+    return true;
+  }
+  if (/(?:фіналіст|другошансник|стає\s+переможцем|вибуває|кваліфіку|дискваліфік)/i.test(text)) {
+    return true;
+  }
+  if (/^#?\d{1,2}\s+місце(?![\p{L}\p{N}])/imu.test(text) && !/(?:артист|artist|пісня|song)\s*[:—–-]/i.test(text)) {
+    return true;
+  }
+  return false;
+}
+function isHeaderSloganLine(cleanedLine, country) {
+  const lower = cleanedLine.toLowerCase();
+  if (/by\s+(?:super\s*)?star\s*vision/i.test(lower)) return true;
+  if (/(?:merry\s+christmas|shining\s+light|dragon\s+feel|welcome\s+to|greetings\s+from)/i.test(lower)) {
+    return true;
+  }
+  if (/^(?:\d{1,2}\|)?[^\n-]{0,40}\b(?:to|of|from)\b\s+[\p{L}\s'-]+[!🔥✨❄️🎁]*$/iu.test(cleanedLine)) {
+    if (findCountryMatch(cleanedLine)?.code === country.code && !/\s[-—–]\s/.test(cleanedLine)) {
+      return true;
+    }
+  }
+  return false;
+}
 function parseSongRecord(input) {
   const text = (input.text || "").trim();
   const audio = input.audio;
   const hasTagGate = hasNewCountryTag(text);
   if (input.requireNewCountryTag && !hasTagGate) {
+    return null;
+  }
+  if (!hasTagGate && isAnnouncementOrNonSongPost(text)) {
     return null;
   }
   const tagEntry = extractHashtagEntry(text);
@@ -4556,15 +5012,19 @@ function parseSongRecord(input) {
   const songLabel = text.match(/(?:пісня|трек|композиція|song|track|title)\s*[:—–-]\s*([^\n]+)/i)?.[1]?.trim();
   if (artistLabel && songLabel) {
     const resolvedCountry = countryLabel ? findCountryFromTag(countryLabel) : country;
-    const code = resolvedCountry?.code || (countryLabel?.match(/^[A-Za-z]{2,4}$/)?.[0].toUpperCase() || "XX");
+    const finalCountry = resolveCountryEntry({
+      code: resolvedCountry?.code || countryLabel?.match(/^[A-Za-z]{2,4}$/)?.[0],
+      nameUk: resolvedCountry?.uk || countryLabel,
+      nameEn: resolvedCountry?.en || countryLabel
+    });
     return {
       id: `song_${input.messageId}`,
       messageId: input.messageId,
-      countryCode: code,
-      countryNameUk: (resolvedCountry?.uk || countryLabel || code).slice(0, 60),
-      countryNameEn: (resolvedCountry?.en || countryLabel || code).slice(0, 60),
+      countryCode: finalCountry.code,
+      countryNameUk: finalCountry.uk.slice(0, 60),
+      countryNameEn: finalCountry.en.slice(0, 60),
       artist: artistLabel.slice(0, 80),
-      songTitle: songLabel.replace(/^[«"'„]+|[»"'“]+$/g, "").trim().slice(0, 100),
+      songTitle: cleanTrackSegment(songLabel).slice(0, 100),
       duration: formatDurationSec(audio?.duration),
       season,
       year: meta.year,
@@ -4591,14 +5051,15 @@ function parseSongRecord(input) {
       }
     }
     if (artist || songTitle) {
+      const finalCountry = country ? resolveCountryEntry({ code: country.code, nameUk: country.uk, nameEn: country.en }) : { code: "XX", uk: "\u0423\u0447\u0430\u0441\u043D\u0438\u043A", en: "Entry" };
       return {
         id: `song_${input.messageId}`,
         messageId: input.messageId,
-        countryCode: country?.code || "XX",
-        countryNameUk: country?.uk || "\u0423\u0447\u0430\u0441\u043D\u0438\u043A",
-        countryNameEn: country?.en || "Entry",
+        countryCode: finalCountry.code,
+        countryNameUk: finalCountry.uk,
+        countryNameEn: finalCountry.en,
         artist: (artist || tagEntry.details[0] || "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0430\u0440\u0442\u0438\u0441\u0442").slice(0, 80),
-        songTitle: (songTitle || tagEntry.details.slice(1).join(" ") || "\u041F\u0456\u0441\u043D\u044F").slice(0, 100),
+        songTitle: cleanTrackSegment(songTitle || tagEntry.details.slice(1).join(" ") || "\u041F\u0456\u0441\u043D\u044F").slice(0, 100),
         duration: formatDurationSec(audio.duration),
         season,
         year: meta.year,
@@ -4613,7 +5074,7 @@ function parseSongRecord(input) {
     }
   }
   if (hasTagGate && (country || tagEntry.details.length > 0) && tagEntry.details.length >= 1) {
-    const resolvedCountry = country || { code: "XX", uk: tagEntry.details[0] || "\u0423\u0447\u0430\u0441\u043D\u0438\u043A", en: tagEntry.details[0] || "Entry" };
+    const resolvedCountry = country ? resolveCountryEntry({ code: country.code, nameUk: country.uk, nameEn: country.en }) : { code: "XX", uk: tagEntry.details[0] || "\u0423\u0447\u0430\u0441\u043D\u0438\u043A", en: tagEntry.details[0] || "Entry" };
     const remaining = country ? tagEntry.details : tagEntry.details.slice(1);
     const artistFromTags = remaining[0] || artistLabel || resolvedCountry.uk;
     const songFromTags = remaining.slice(1).join(" ") || songLabel || "\u041D\u043E\u0432\u0430 \u0437\u0430\u044F\u0432\u043A\u0430";
@@ -4624,7 +5085,7 @@ function parseSongRecord(input) {
       countryNameUk: resolvedCountry.uk.slice(0, 60),
       countryNameEn: resolvedCountry.en.slice(0, 60),
       artist: artistFromTags.slice(0, 80),
-      songTitle: songFromTags.replace(/^[«"'„]+|[»"'“]+$/g, "").trim().slice(0, 100),
+      songTitle: cleanTrackSegment(songFromTags).slice(0, 100),
       duration: formatDurationSec(audio?.duration),
       season,
       year: meta.year,
@@ -4637,12 +5098,16 @@ function parseSongRecord(input) {
       publishedAt: input.publishedAt
     };
   }
-  const hasSongSignal = hasTagGate || Boolean(flagEmojiToCode(text)) || /#(?:пісня|song|заявка|entry)\b/i.test(text);
+  const hasSongSignal = hasTagGate || Boolean(flagEmojiToCode(text)) || /#(?:пісня|song|заявка|entry)(?![\p{L}\p{N}_-])/iu.test(text);
   if (hasSongSignal && country) {
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-    for (const line of lines.slice(0, 6)) {
-      const cleaned = line.replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, "").replace(/#[\p{L}\p{N}_-]+/gu, "").replace(/^\d{1,2}[.)]\s*/, "").trim();
+    for (const line of lines.slice(0, 8)) {
+      const cleaned = stripFlags(line).replace(/#[\p{L}\p{N}_-]+/gu, "").replace(/^\d{1,2}\s*[.):/|]\s*/, "").trim();
       if (!cleaned) continue;
+      if (/^(?:активно\s+підтримуємо|результати|голосування|дедлайн|початок|фінал)/i.test(cleaned)) {
+        continue;
+      }
+      if (isHeaderSloganLine(cleaned, country)) continue;
       const parts = cleaned.split(/\s*[—–-]\s*/).map((p) => p.trim()).filter(Boolean);
       if (parts.length >= 3) {
         return {
@@ -4652,7 +5117,7 @@ function parseSongRecord(input) {
           countryNameUk: country.uk,
           countryNameEn: country.en,
           artist: parts[1].slice(0, 80),
-          songTitle: parts.slice(2).join(" - ").replace(/^[«"'„]+|[»"'“]+$/g, "").trim().slice(0, 100),
+          songTitle: cleanTrackSegment(parts.slice(2).join(" - ")).slice(0, 100),
           duration: formatDurationSec(audio?.duration),
           season,
           year: meta.year,
@@ -4665,7 +5130,9 @@ function parseSongRecord(input) {
           publishedAt: input.publishedAt
         };
       }
-      if (parts.length === 2 && !findCountryMatch(parts[0])) {
+      if (parts.length === 2 && !findCountryMatch(parts[0]) && !/^(?:star\s*vision|super\s*star)/i.test(parts[0])) {
+        const songPart = cleanTrackSegment(parts[1]);
+        if (!songPart) continue;
         return {
           id: `song_${input.messageId}`,
           messageId: input.messageId,
@@ -4673,7 +5140,7 @@ function parseSongRecord(input) {
           countryNameUk: country.uk,
           countryNameEn: country.en,
           artist: parts[0].slice(0, 80),
-          songTitle: parts[1].replace(/^[«"'„]+|[»"'“]+$/g, "").trim().slice(0, 100),
+          songTitle: songPart.slice(0, 100),
           duration: formatDurationSec(audio?.duration),
           season,
           year: meta.year,
@@ -4696,7 +5163,7 @@ function parseSongRecord(input) {
       countryNameUk: country.uk.slice(0, 60),
       countryNameEn: country.en.slice(0, 60),
       artist: (artistLabel || country.uk).slice(0, 80),
-      songTitle: (songLabel || "\u041D\u043E\u0432\u0430 \u0437\u0430\u044F\u0432\u043A\u0430").replace(/^[«"'„]+|[»"'“]+$/g, "").trim().slice(0, 100),
+      songTitle: cleanTrackSegment(songLabel || "\u041D\u043E\u0432\u0430 \u0437\u0430\u044F\u0432\u043A\u0430").slice(0, 100),
       duration: formatDurationSec(audio?.duration),
       season,
       year: meta.year,
@@ -4913,6 +5380,146 @@ function normalizeChannelTarget(raw) {
   if (s.startsWith("@")) return s;
   if (/^[A-Za-z0-9_]{4,}$/.test(s)) return `@${s}`;
   return s;
+}
+function decodeHtmlEntities(html) {
+  return html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|li|blockquote)>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/gi, "&").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#0*39;|&apos;/gi, "'").replace(/&nbsp;/gi, " ").replace(/&#(\d+);/g, (_, dec) => {
+    const cp = Number(dec);
+    return Number.isFinite(cp) && cp > 0 && cp <= 1114111 ? String.fromCodePoint(cp) : "";
+  }).replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+    const cp = parseInt(hex, 16);
+    return Number.isFinite(cp) && cp > 0 && cp <= 1114111 ? String.fromCodePoint(cp) : "";
+  }).replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+function extractTagInnerBalanced(block, classPrefix) {
+  const openRe = new RegExp(`<div[^>]+class="[^"]*${classPrefix}[^"]*"[^>]*>`, "i");
+  const m = openRe.exec(block);
+  if (!m || m.index === void 0) return "";
+  let i = m.index + m[0].length;
+  let depth = 1;
+  while (i < block.length && depth > 0) {
+    const nextOpen = block.indexOf("<div", i);
+    const nextClose = block.indexOf("</div>", i);
+    if (nextClose === -1) break;
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      depth += 1;
+      i = nextOpen + 4;
+    } else {
+      depth -= 1;
+      if (depth === 0) {
+        return block.slice(m.index + m[0].length, nextClose);
+      }
+      i = nextClose + 6;
+    }
+  }
+  return "";
+}
+async function fetchPublicChannelWebPosts(username) {
+  const cleanUser = username.replace(/^@/, "").trim();
+  if (!cleanUser || !/^[A-Za-z0-9_]{3,64}$/.test(cleanUser)) {
+    return { channelTitle: "", channelUsername: "", posts: [] };
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 1e4);
+  try {
+    const res = await fetch(`https://t.me/s/${encodeURIComponent(cleanUser)}`, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; StarVisionSync/1.0)",
+        Accept: "text/html,application/xhtml+xml"
+      },
+      signal: controller.signal
+    });
+    if (!res.ok) {
+      return { channelTitle: "", channelUsername: cleanUser, posts: [] };
+    }
+    const html = await res.text();
+    const titleHtml = extractTagInnerBalanced(html, "tgme_channel_info_header_title");
+    const channelTitle = titleHtml ? decodeHtmlEntities(titleHtml).slice(0, 120) : "";
+    const blocks = html.split(/<div[^>]+class="[^"]*tgme_widget_message_wrap[^"]*"/i).slice(1);
+    const posts = [];
+    for (const block of blocks) {
+      if (/tgme_widget_message_service/i.test(block)) continue;
+      const postAttr = block.match(/data-post="([^"/]+)\/(\d+)"/i);
+      if (!postAttr) continue;
+      const postUser = postAttr[1];
+      const messageId = Number(postAttr[2]);
+      if (!Number.isFinite(messageId) || messageId <= 0) continue;
+      const rawTextHtml = extractTagInnerBalanced(block, "tgme_widget_message_text");
+      const text = rawTextHtml ? decodeHtmlEntities(rawTextHtml).slice(0, 4e3) : "";
+      const links = [];
+      const seenLinks = /* @__PURE__ */ new Set();
+      const pushWebLink = (label, rawUrl) => {
+        const safe = sanitizeSafeUrl(rawUrl);
+        if (!safe || seenLinks.has(safe)) return;
+        if (safe.toLowerCase().includes(`t.me/${postUser.toLowerCase()}/${messageId}`)) return;
+        seenLinks.add(safe);
+        links.push({ label: (label || safe).trim().slice(0, 120), url: safe });
+      };
+      if (rawTextHtml) {
+        const linkRe = /<a[^>]+href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+        let lm;
+        while ((lm = linkRe.exec(rawTextHtml)) !== null) {
+          pushWebLink(decodeHtmlEntities(lm[2]), lm[1]);
+        }
+      }
+      if (text) {
+        const plainUrls = text.match(/https?:\/\/[^\s<>"')]+/gi) || [];
+        for (const u of plainUrls.slice(0, 6)) {
+          pushWebLink(u, u);
+        }
+      }
+      const media = [];
+      const seenMediaUrls = /* @__PURE__ */ new Set();
+      const photoRe = /tgme_widget_message_photo_wrap[^>]*style="[^"]*background-image:url\(['"]?([^'")]+)['"]?\)/gi;
+      let pm;
+      let pIdx = 0;
+      while ((pm = photoRe.exec(block)) !== null) {
+        const safePhoto = sanitizeSafeUrl(pm[1]);
+        if (!safePhoto || seenMediaUrls.has(safePhoto)) continue;
+        seenMediaUrls.add(safePhoto);
+        media.push({
+          type: "photo",
+          fileId: `web_photo_${messageId}_${pIdx++}`,
+          proxyUrl: safePhoto
+        });
+      }
+      const videoRe = /<video[^>]+src="([^"]+)"/gi;
+      let vm;
+      let vIdx = 0;
+      while ((vm = videoRe.exec(block)) !== null) {
+        const safeVideo = sanitizeSafeUrl(vm[1]);
+        if (!safeVideo || seenMediaUrls.has(safeVideo)) continue;
+        seenMediaUrls.add(safeVideo);
+        media.push({
+          type: "video",
+          fileId: `web_video_${messageId}_${vIdx++}`,
+          mimeType: "video/mp4",
+          proxyUrl: safeVideo
+        });
+      }
+      if (!text && media.length === 0) continue;
+      const timeMatch = block.match(/<time[^>]+datetime="([^"]+)"/i);
+      const parsedTime = timeMatch ? Date.parse(timeMatch[1]) : NaN;
+      const publishedAt = Number.isFinite(parsedTime) ? new Date(parsedTime).toISOString() : (/* @__PURE__ */ new Date()).toISOString();
+      const editedAt = /tgme_widget_message_edited/i.test(block) ? (/* @__PURE__ */ new Date()).toISOString() : void 0;
+      posts.push({
+        id: `tg_web_${postUser}_${messageId}`,
+        messageId,
+        channelUsername: postUser,
+        postUrl: `https://t.me/${postUser}/${messageId}`,
+        text,
+        links: links.slice(0, 10),
+        media: media.slice(0, 12),
+        publishedAt,
+        editedAt,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      });
+    }
+    return { channelTitle, channelUsername: cleanUser, posts };
+  } catch {
+    return { channelTitle: "", channelUsername: cleanUser, posts: [] };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 function matchesConfiguredChannel(chat, configured, resolvedNumericId) {
   if (!configured && !resolvedNumericId) return false;
@@ -5156,16 +5763,96 @@ var TelegramService = class {
     return this.writeChain;
   }
   async ensureFreshForServerless() {
-    if (!this.isConfigured() || !this.isPollingEnabled()) return;
     if (this.isSyncing) return;
+    if (this.isConfigured() && !this.isPollingEnabled() && this.state.posts.length > 2) return;
     const lastMs = this.state.lastSyncedAt ? Date.parse(this.state.lastSyncedAt) : 0;
     const isStale = !Number.isFinite(lastMs) || Date.now() - lastMs >= SYNC_INTERVAL_MS;
-    if (isStale) {
+    const needsBackfill = this.state.posts.length <= 2;
+    if (isStale || needsBackfill) {
       try {
         await this.syncNow(false);
       } catch {
       }
     }
+  }
+  resolvePublicChannelUsername() {
+    if (this.state.channelUsername && /^[A-Za-z0-9_]{3,64}$/.test(this.state.channelUsername)) {
+      return this.state.channelUsername;
+    }
+    const target = normalizeChannelTarget(this.getChannelId());
+    if (target.startsWith("@")) {
+      const clean = target.slice(1).trim();
+      if (/^[A-Za-z0-9_]{3,64}$/.test(clean)) return clean;
+    }
+    return "star_visionsc";
+  }
+  recomputeDetectedSongs() {
+    const songs = [];
+    for (const post of this.state.posts) {
+      const song = parseSongFromPost(post);
+      if (song) {
+        songs.push(song);
+        if (songs.length >= MAX_DETECTED_SONGS) break;
+      }
+    }
+    this.state.detectedSongs = songs;
+  }
+  mergePublicChannelPosts(scraped) {
+    if (scraped.length === 0) return 0;
+    let changedCount = 0;
+    const byMsgId = /* @__PURE__ */ new Map();
+    for (const p of this.state.posts) {
+      byMsgId.set(p.messageId, p);
+    }
+    for (const sp of scraped) {
+      const existing = byMsgId.get(sp.messageId);
+      if (!existing) {
+        this.state.posts.push(sp);
+        byMsgId.set(sp.messageId, sp);
+        changedCount += 1;
+      } else {
+        let updated = false;
+        if (sp.text && (!existing.text || existing.id.startsWith("tg_web_") && sp.text !== existing.text)) {
+          existing.text = sp.text;
+          existing.links = sp.links.length > 0 ? sp.links : existing.links;
+          updated = true;
+        }
+        if (sp.links.length > existing.links.length) {
+          existing.links = sp.links;
+          updated = true;
+        }
+        const existingHasBotMedia = existing.media.some((m) => m.fileId && !m.fileId.startsWith("web_"));
+        if (!existingHasBotMedia && sp.media.length > 0 && existing.media.length === 0) {
+          existing.media = sp.media;
+          updated = true;
+        }
+        if (!existing.postUrl && sp.postUrl) {
+          existing.postUrl = sp.postUrl;
+          updated = true;
+        }
+        if (!existing.channelUsername && sp.channelUsername) {
+          existing.channelUsername = sp.channelUsername;
+          updated = true;
+        }
+        if (updated) {
+          existing.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+          changedCount += 1;
+        }
+      }
+    }
+    if (changedCount > 0) {
+      this.state.posts.sort((a, b) => {
+        const tb = Date.parse(b.publishedAt) || 0;
+        const ta = Date.parse(a.publishedAt) || 0;
+        if (tb !== ta) return tb - ta;
+        return b.messageId - a.messageId;
+      });
+      if (this.state.posts.length > MAX_POSTS) {
+        this.state.posts = this.state.posts.slice(0, MAX_POSTS);
+      }
+      this.recomputeDetectedSongs();
+    }
+    return changedCount;
   }
   async callTelegramApi(method, body) {
     const token = this.getBotToken();
@@ -5546,21 +6233,10 @@ var TelegramService = class {
     return { changed, designChanged, rejectedReason, replyChatId };
   }
   async syncNow(manual = false) {
-    if (!this.isConfigured()) {
-      this.state.lastSyncStatus = "unconfigured";
-      this.state.lastSyncMessage = "Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID on the server to enable live channel sync.";
-      return { ok: false, status: "unconfigured", message: this.state.lastSyncMessage, newPosts: 0 };
-    }
-    if (Date.now() < this.retryAfterUntil) {
-      const waitSec = Math.ceil((this.retryAfterUntil - Date.now()) / 1e3);
-      this.state.lastSyncStatus = "rate_limited";
-      this.state.lastSyncMessage = `Telegram rate limit active. Next retry in ${waitSec}s.`;
-      return { ok: false, status: "rate_limited", message: this.state.lastSyncMessage, newPosts: 0 };
-    }
     if (manual && Date.now() - this.lastManualSyncAt < MANUAL_SYNC_COOLDOWN_MS) {
       return {
         ok: true,
-        status: this.state.lastSyncStatus,
+        status: this.state.lastSyncStatus === "idle" ? "ok" : this.state.lastSyncStatus,
         message: "Sync ran moments ago \u2014 showing latest cached channel posts.",
         newPosts: 0
       };
@@ -5571,6 +6247,43 @@ var TelegramService = class {
     this.isSyncing = true;
     if (manual) this.lastManualSyncAt = Date.now();
     let newChanges = 0;
+    try {
+      const publicUser = this.resolvePublicChannelUsername();
+      const webFeed = await fetchPublicChannelWebPosts(publicUser);
+      if (webFeed.channelTitle && !this.state.channelTitle) {
+        this.state.channelTitle = webFeed.channelTitle;
+      }
+      if (webFeed.channelUsername && !this.state.channelUsername) {
+        this.state.channelUsername = webFeed.channelUsername;
+      }
+      const mergedWebCount = this.mergePublicChannelPosts(webFeed.posts);
+      newChanges += mergedWebCount;
+    } catch {
+    }
+    if (!this.isConfigured()) {
+      try {
+        this.state.lastSyncedAt = (/* @__PURE__ */ new Date()).toISOString();
+        if (this.state.posts.length > 0) {
+          this.state.lastSyncStatus = "ok";
+          this.state.lastSyncMessage = `\u0421\u0438\u043D\u0445\u0440\u043E\u043D\u0456\u0437\u043E\u0432\u0430\u043D\u043E \u043F\u0443\u0431\u043B\u0456\u0447\u043D\u0438\u0439 \u043A\u0430\u043D\u0430\u043B @${this.resolvePublicChannelUsername()} (\u043F\u043E\u0441\u0442\u0456\u0432: ${this.state.posts.length}). \u0414\u043B\u044F \u043C\u0438\u0442\u0442\u0454\u0432\u043E\u0433\u043E webhook \u0456 /new Design \u0434\u043E\u0434\u0430\u0439\u0442\u0435 TELEGRAM_BOT_TOKEN \u0442\u0430 TELEGRAM_CHANNEL_ID.`;
+          await this.saveState();
+          if (newChanges > 0) this.onChangeCallback?.("telegram:feed");
+          return { ok: true, status: "ok", message: this.state.lastSyncMessage, newPosts: newChanges };
+        }
+        this.state.lastSyncStatus = "unconfigured";
+        this.state.lastSyncMessage = "Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID on the server to enable live channel sync.";
+        return { ok: false, status: "unconfigured", message: this.state.lastSyncMessage, newPosts: 0 };
+      } finally {
+        this.isSyncing = false;
+      }
+    }
+    if (Date.now() < this.retryAfterUntil) {
+      const waitSec = Math.ceil((this.retryAfterUntil - Date.now()) / 1e3);
+      this.state.lastSyncStatus = "rate_limited";
+      this.state.lastSyncMessage = `Telegram rate limit active. Next retry in ${waitSec}s.`;
+      this.isSyncing = false;
+      return { ok: false, status: "rate_limited", message: this.state.lastSyncMessage, newPosts: newChanges };
+    }
     try {
       const targetChannel = normalizeChannelTarget(this.getChannelId());
       if (targetChannel && Date.now() - this.lastChatLookupAt > 5 * 6e4) {
@@ -5732,17 +6445,19 @@ var TelegramService = class {
     this.onChangeCallback?.("telegram:design");
   }
   getPublicStatus() {
+    const configured = this.isConfigured();
+    const hasPosts = this.state.posts.length > 0;
     return {
-      configured: this.isConfigured(),
+      configured,
       hasAdminTelegramId: Boolean(this.getAdminTelegramId()),
       hasWebhookSecret: Boolean(this.getWebhookSecret()),
       pollingEnabled: this.isPollingEnabled(),
       syncIntervalSeconds: SYNC_INTERVAL_MS / 1e3,
       lastSyncedAt: this.state.lastSyncedAt,
-      lastSyncStatus: this.isConfigured() ? this.state.lastSyncStatus : "unconfigured",
-      lastSyncMessage: this.isConfigured() ? this.state.lastSyncMessage : "Telegram Bot API is not configured yet.",
+      lastSyncStatus: configured || hasPosts ? this.state.lastSyncStatus : "unconfigured",
+      lastSyncMessage: configured || hasPosts ? this.state.lastSyncMessage : "Telegram Bot API is not configured yet.",
       channelTitle: this.state.channelTitle,
-      channelUsername: this.state.channelUsername,
+      channelUsername: this.state.channelUsername || this.resolvePublicChannelUsername(),
       postCount: this.state.posts.length,
       hasCustomDesign: Boolean(this.state.activeDesign?.active)
     };

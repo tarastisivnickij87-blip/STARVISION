@@ -442,6 +442,182 @@ function normalizeChannelTarget(raw: string): string {
   return s;
 }
 
+function decodeHtmlEntities(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|blockquote)>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const cp = Number(dec);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : '';
+    })
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function extractTagInnerBalanced(block: string, classPrefix: string): string {
+  const openRe = new RegExp(`<div[^>]+class="[^"]*${classPrefix}[^"]*"[^>]*>`, 'i');
+  const m = openRe.exec(block);
+  if (!m || m.index === undefined) return '';
+  let i = m.index + m[0].length;
+  let depth = 1;
+  while (i < block.length && depth > 0) {
+    const nextOpen = block.indexOf('<div', i);
+    const nextClose = block.indexOf('</div>', i);
+    if (nextClose === -1) break;
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      depth += 1;
+      i = nextOpen + 4;
+    } else {
+      depth -= 1;
+      if (depth === 0) {
+        return block.slice(m.index + m[0].length, nextClose);
+      }
+      i = nextClose + 6;
+    }
+  }
+  return '';
+}
+
+async function fetchPublicChannelWebPosts(username: string): Promise<{
+  channelTitle: string;
+  channelUsername: string;
+  posts: TelegramPost[];
+}> {
+  const cleanUser = username.replace(/^@/, '').trim();
+  if (!cleanUser || !/^[A-Za-z0-9_]{3,64}$/.test(cleanUser)) {
+    return { channelTitle: '', channelUsername: '', posts: [] };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const res = await fetch(`https://t.me/s/${encodeURIComponent(cleanUser)}`, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; StarVisionSync/1.0)',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return { channelTitle: '', channelUsername: cleanUser, posts: [] };
+    }
+    const html = await res.text();
+    const titleHtml = extractTagInnerBalanced(html, 'tgme_channel_info_header_title');
+    const channelTitle = titleHtml ? decodeHtmlEntities(titleHtml).slice(0, 120) : '';
+
+    const blocks = html.split(/<div[^>]+class="[^"]*tgme_widget_message_wrap[^"]*"/i).slice(1);
+    const posts: TelegramPost[] = [];
+
+    for (const block of blocks) {
+      if (/tgme_widget_message_service/i.test(block)) continue;
+      const postAttr = block.match(/data-post="([^"/]+)\/(\d+)"/i);
+      if (!postAttr) continue;
+      const postUser = postAttr[1];
+      const messageId = Number(postAttr[2]);
+      if (!Number.isFinite(messageId) || messageId <= 0) continue;
+
+      const rawTextHtml = extractTagInnerBalanced(block, 'tgme_widget_message_text');
+      const text = rawTextHtml ? decodeHtmlEntities(rawTextHtml).slice(0, 4000) : '';
+
+      const links: TelegramEntityLink[] = [];
+      const seenLinks = new Set<string>();
+      const pushWebLink = (label: string, rawUrl: string) => {
+        const safe = sanitizeSafeUrl(rawUrl);
+        if (!safe || seenLinks.has(safe)) return;
+        if (safe.toLowerCase().includes(`t.me/${postUser.toLowerCase()}/${messageId}`)) return;
+        seenLinks.add(safe);
+        links.push({ label: (label || safe).trim().slice(0, 120), url: safe });
+      };
+      if (rawTextHtml) {
+        const linkRe = /<a[^>]+href="(https?:\/\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
+        let lm: RegExpExecArray | null;
+        while ((lm = linkRe.exec(rawTextHtml)) !== null) {
+          pushWebLink(decodeHtmlEntities(lm[2]), lm[1]);
+        }
+      }
+      if (text) {
+        const plainUrls = text.match(/https?:\/\/[^\s<>"')]+/gi) || [];
+        for (const u of plainUrls.slice(0, 6)) {
+          pushWebLink(u, u);
+        }
+      }
+
+      const media: TelegramMediaItem[] = [];
+      const seenMediaUrls = new Set<string>();
+      const photoRe = /tgme_widget_message_photo_wrap[^>]*style="[^"]*background-image:url\(['"]?([^'")]+)['"]?\)/gi;
+      let pm: RegExpExecArray | null;
+      let pIdx = 0;
+      while ((pm = photoRe.exec(block)) !== null) {
+        const safePhoto = sanitizeSafeUrl(pm[1]);
+        if (!safePhoto || seenMediaUrls.has(safePhoto)) continue;
+        seenMediaUrls.add(safePhoto);
+        media.push({
+          type: 'photo',
+          fileId: `web_photo_${messageId}_${pIdx++}`,
+          proxyUrl: safePhoto,
+        });
+      }
+
+      const videoRe = /<video[^>]+src="([^"]+)"/gi;
+      let vm: RegExpExecArray | null;
+      let vIdx = 0;
+      while ((vm = videoRe.exec(block)) !== null) {
+        const safeVideo = sanitizeSafeUrl(vm[1]);
+        if (!safeVideo || seenMediaUrls.has(safeVideo)) continue;
+        seenMediaUrls.add(safeVideo);
+        media.push({
+          type: 'video',
+          fileId: `web_video_${messageId}_${vIdx++}`,
+          mimeType: 'video/mp4',
+          proxyUrl: safeVideo,
+        });
+      }
+
+      if (!text && media.length === 0) continue;
+
+      const timeMatch = block.match(/<time[^>]+datetime="([^"]+)"/i);
+      const parsedTime = timeMatch ? Date.parse(timeMatch[1]) : NaN;
+      const publishedAt = Number.isFinite(parsedTime)
+        ? new Date(parsedTime).toISOString()
+        : new Date().toISOString();
+      const editedAt = /tgme_widget_message_edited/i.test(block)
+        ? new Date().toISOString()
+        : undefined;
+
+      posts.push({
+        id: `tg_web_${postUser}_${messageId}`,
+        messageId,
+        channelUsername: postUser,
+        postUrl: `https://t.me/${postUser}/${messageId}`,
+        text,
+        links: links.slice(0, 10),
+        media: media.slice(0, 12),
+        publishedAt,
+        editedAt,
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    return { channelTitle, channelUsername: cleanUser, posts };
+  } catch {
+    return { channelTitle: '', channelUsername: cleanUser, posts: [] };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function matchesConfiguredChannel(
   chat: TgMessage['chat'],
   configured: string,
@@ -739,17 +915,102 @@ class TelegramService {
   }
 
   async ensureFreshForServerless(): Promise<void> {
-    if (!this.isConfigured() || !this.isPollingEnabled()) return;
     if (this.isSyncing) return;
+    if (this.isConfigured() && !this.isPollingEnabled() && this.state.posts.length > 2) return;
     const lastMs = this.state.lastSyncedAt ? Date.parse(this.state.lastSyncedAt) : 0;
     const isStale = !Number.isFinite(lastMs) || Date.now() - lastMs >= SYNC_INTERVAL_MS;
-    if (isStale) {
+    const needsBackfill = this.state.posts.length <= 2;
+    if (isStale || needsBackfill) {
       try {
         await this.syncNow(false);
       } catch {
         // Keep serving last known state
       }
     }
+  }
+
+  private resolvePublicChannelUsername(): string {
+    if (this.state.channelUsername && /^[A-Za-z0-9_]{3,64}$/.test(this.state.channelUsername)) {
+      return this.state.channelUsername;
+    }
+    const target = normalizeChannelTarget(this.getChannelId());
+    if (target.startsWith('@')) {
+      const clean = target.slice(1).trim();
+      if (/^[A-Za-z0-9_]{3,64}$/.test(clean)) return clean;
+    }
+    return 'star_visionsc';
+  }
+
+  private recomputeDetectedSongs(): void {
+    const songs: TelegramDetectedSong[] = [];
+    for (const post of this.state.posts) {
+      const song = parseSongFromPost(post);
+      if (song) {
+        songs.push(song);
+        if (songs.length >= MAX_DETECTED_SONGS) break;
+      }
+    }
+    this.state.detectedSongs = songs;
+  }
+
+  private mergePublicChannelPosts(scraped: TelegramPost[]): number {
+    if (scraped.length === 0) return 0;
+    let changedCount = 0;
+    const byMsgId = new Map<number, TelegramPost>();
+    for (const p of this.state.posts) {
+      byMsgId.set(p.messageId, p);
+    }
+
+    for (const sp of scraped) {
+      const existing = byMsgId.get(sp.messageId);
+      if (!existing) {
+        this.state.posts.push(sp);
+        byMsgId.set(sp.messageId, sp);
+        changedCount += 1;
+      } else {
+        let updated = false;
+        if (sp.text && (!existing.text || (existing.id.startsWith('tg_web_') && sp.text !== existing.text))) {
+          existing.text = sp.text;
+          existing.links = sp.links.length > 0 ? sp.links : existing.links;
+          updated = true;
+        }
+        if (sp.links.length > existing.links.length) {
+          existing.links = sp.links;
+          updated = true;
+        }
+        const existingHasBotMedia = existing.media.some((m) => m.fileId && !m.fileId.startsWith('web_'));
+        if (!existingHasBotMedia && sp.media.length > 0 && existing.media.length === 0) {
+          existing.media = sp.media;
+          updated = true;
+        }
+        if (!existing.postUrl && sp.postUrl) {
+          existing.postUrl = sp.postUrl;
+          updated = true;
+        }
+        if (!existing.channelUsername && sp.channelUsername) {
+          existing.channelUsername = sp.channelUsername;
+          updated = true;
+        }
+        if (updated) {
+          existing.updatedAt = new Date().toISOString();
+          changedCount += 1;
+        }
+      }
+    }
+
+    if (changedCount > 0) {
+      this.state.posts.sort((a, b) => {
+        const tb = Date.parse(b.publishedAt) || 0;
+        const ta = Date.parse(a.publishedAt) || 0;
+        if (tb !== ta) return tb - ta;
+        return b.messageId - a.messageId;
+      });
+      if (this.state.posts.length > MAX_POSTS) {
+        this.state.posts = this.state.posts.slice(0, MAX_POSTS);
+      }
+      this.recomputeDetectedSongs();
+    }
+    return changedCount;
   }
 
   private async callTelegramApi<T>(method: string, body?: Record<string, unknown>): Promise<T> {
@@ -1240,24 +1501,10 @@ class TelegramService {
   }
 
   async syncNow(manual = false): Promise<{ ok: boolean; status: string; message: string; newPosts: number }> {
-    if (!this.isConfigured()) {
-      this.state.lastSyncStatus = 'unconfigured';
-      this.state.lastSyncMessage =
-        'Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID on the server to enable live channel sync.';
-      return { ok: false, status: 'unconfigured', message: this.state.lastSyncMessage, newPosts: 0 };
-    }
-
-    if (Date.now() < this.retryAfterUntil) {
-      const waitSec = Math.ceil((this.retryAfterUntil - Date.now()) / 1000);
-      this.state.lastSyncStatus = 'rate_limited';
-      this.state.lastSyncMessage = `Telegram rate limit active. Next retry in ${waitSec}s.`;
-      return { ok: false, status: 'rate_limited', message: this.state.lastSyncMessage, newPosts: 0 };
-    }
-
     if (manual && Date.now() - this.lastManualSyncAt < MANUAL_SYNC_COOLDOWN_MS) {
       return {
         ok: true,
-        status: this.state.lastSyncStatus,
+        status: this.state.lastSyncStatus === 'idle' ? 'ok' : this.state.lastSyncStatus,
         message: 'Sync ran moments ago — showing latest cached channel posts.',
         newPosts: 0,
       };
@@ -1270,6 +1517,49 @@ class TelegramService {
     this.isSyncing = true;
     if (manual) this.lastManualSyncAt = Date.now();
     let newChanges = 0;
+
+    // 1. Always scrape latest public channel web preview so cold starts & historical posts never disappear
+    try {
+      const publicUser = this.resolvePublicChannelUsername();
+      const webFeed = await fetchPublicChannelWebPosts(publicUser);
+      if (webFeed.channelTitle && !this.state.channelTitle) {
+        this.state.channelTitle = webFeed.channelTitle;
+      }
+      if (webFeed.channelUsername && !this.state.channelUsername) {
+        this.state.channelUsername = webFeed.channelUsername;
+      }
+      const mergedWebCount = this.mergePublicChannelPosts(webFeed.posts);
+      newChanges += mergedWebCount;
+    } catch {
+      // Ignore transient public scrape errors
+    }
+
+    if (!this.isConfigured()) {
+      try {
+        this.state.lastSyncedAt = new Date().toISOString();
+        if (this.state.posts.length > 0) {
+          this.state.lastSyncStatus = 'ok';
+          this.state.lastSyncMessage = `Синхронізовано публічний канал @${this.resolvePublicChannelUsername()} (постів: ${this.state.posts.length}). Для миттєвого webhook і /new Design додайте TELEGRAM_BOT_TOKEN та TELEGRAM_CHANNEL_ID.`;
+          await this.saveState();
+          if (newChanges > 0) this.onChangeCallback?.('telegram:feed');
+          return { ok: true, status: 'ok', message: this.state.lastSyncMessage, newPosts: newChanges };
+        }
+        this.state.lastSyncStatus = 'unconfigured';
+        this.state.lastSyncMessage =
+          'Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHANNEL_ID on the server to enable live channel sync.';
+        return { ok: false, status: 'unconfigured', message: this.state.lastSyncMessage, newPosts: 0 };
+      } finally {
+        this.isSyncing = false;
+      }
+    }
+
+    if (Date.now() < this.retryAfterUntil) {
+      const waitSec = Math.ceil((this.retryAfterUntil - Date.now()) / 1000);
+      this.state.lastSyncStatus = 'rate_limited';
+      this.state.lastSyncMessage = `Telegram rate limit active. Next retry in ${waitSec}s.`;
+      this.isSyncing = false;
+      return { ok: false, status: 'rate_limited', message: this.state.lastSyncMessage, newPosts: newChanges };
+    }
 
     try {
       // Refresh channel metadata & verify bot admin rights every 5 min
@@ -1451,19 +1741,22 @@ class TelegramService {
   }
 
   getPublicStatus() {
+    const configured = this.isConfigured();
+    const hasPosts = this.state.posts.length > 0;
     return {
-      configured: this.isConfigured(),
+      configured,
       hasAdminTelegramId: Boolean(this.getAdminTelegramId()),
       hasWebhookSecret: Boolean(this.getWebhookSecret()),
       pollingEnabled: this.isPollingEnabled(),
       syncIntervalSeconds: SYNC_INTERVAL_MS / 1000,
       lastSyncedAt: this.state.lastSyncedAt,
-      lastSyncStatus: this.isConfigured() ? this.state.lastSyncStatus : 'unconfigured',
-      lastSyncMessage: this.isConfigured()
-        ? this.state.lastSyncMessage
-        : 'Telegram Bot API is not configured yet.',
+      lastSyncStatus: configured || hasPosts ? this.state.lastSyncStatus : 'unconfigured',
+      lastSyncMessage:
+        configured || hasPosts
+          ? this.state.lastSyncMessage
+          : 'Telegram Bot API is not configured yet.',
       channelTitle: this.state.channelTitle,
-      channelUsername: this.state.channelUsername,
+      channelUsername: this.state.channelUsername || this.resolvePublicChannelUsername(),
       postCount: this.state.posts.length,
       hasCustomDesign: Boolean(this.state.activeDesign?.active),
     };

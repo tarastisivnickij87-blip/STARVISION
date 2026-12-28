@@ -29,17 +29,25 @@ export const ISO_NUM_TO_ALPHA2: Record<string, string> = {
   '768': 'TG', '780': 'TT', '784': 'AE', '788': 'TN', '792': 'TR', '795': 'TM',
   '800': 'UG', '804': 'UA', '807': 'MK', '818': 'EG', '826': 'GB', '834': 'TZ',
   '840': 'US', '854': 'BF', '858': 'UY', '860': 'UZ', '862': 'VE', '887': 'YE',
-  '894': 'ZM',
+  '894': 'ZM', '438': 'LI', '446': 'MO', '344': 'HK', '662': 'LC', '670': 'VC',
+  '308': 'GD', '212': 'DM', '028': 'AG', '052': 'BB', '659': 'KN',
 };
 
 export const ALPHA2_TO_ISO_NUM: Record<string, string> = Object.fromEntries(
   Object.entries(ISO_NUM_TO_ALPHA2).map(([num, alpha2]) => [alpha2, num])
 );
 
-// Helper to normalize custom/legacy codes (e.g. UK -> GB)
+// Helper to normalize custom/legacy/alias codes (e.g. UK -> GB, EL -> GR, EN -> ENG)
 export function normalizeIsoAlpha2(code: string): string {
-  const upper = (code || '').trim().toUpperCase();
+  const upper = (code || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '');
   if (upper === 'UK') return 'GB';
   if (upper === 'EL') return 'GR';
+  if (upper === 'EN') return 'ENG';
+  if (upper === 'SC' || upper === 'SCO') return 'SCT';
+  if (upper === 'WA' || upper === 'WAL') return 'WLS';
+  if (upper === 'KS') return 'XK';
   return upper;
 }

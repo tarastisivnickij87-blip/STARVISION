@@ -9,6 +9,7 @@ import { useFirebase } from '../../lib/FirebaseContext';
 import { ISO_NUM_TO_ALPHA2, normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
 import { updateArchiveStandingRow } from '../../lib/firestoreService';
 import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
+import { resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
@@ -119,14 +120,15 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
     const map = new Map<string, MapCountryStats>();
 
     const ensure = (rawCode: string, countryId: string, nameUk: string, nameEn: string) => {
-      const code = normalizeIsoAlpha2(rawCode);
+      const resolved = resolveCountryEntry({ code: rawCode, nameUk, nameEn });
+      const code = resolved.code !== 'XX' ? resolved.code : normalizeIsoAlpha2(rawCode);
       let item = map.get(code);
       if (!item) {
         item = {
           code,
           countryId: countryId || code.toLowerCase(),
-          nameUk: nameUk || code,
-          nameEn: nameEn || nameUk || code,
+          nameUk: resolved.code !== 'XX' ? resolved.uk : (nameUk || code),
+          nameEn: resolved.code !== 'XX' ? resolved.en : (nameEn || nameUk || code),
           isCurrent: false,
           appearances: 0,
           wins: 0,
@@ -136,6 +138,9 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
           entries: [],
         };
         map.set(code, item);
+      } else if (resolved.code !== 'XX') {
+        item.nameUk = resolved.uk;
+        item.nameEn = resolved.en;
       }
       return item;
     };

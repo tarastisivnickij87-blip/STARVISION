@@ -14,12 +14,14 @@ import {
   Sparkles,
   Trash2,
   Trophy,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import {
   deleteArchive,
   deleteContestHistory,
+  repairAllArchivesAndCountries,
   saveContestHistory,
 } from '../../lib/firestoreService';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
@@ -83,6 +85,7 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
     teleVotes,
     archives,
     contestHistories,
+    countryHistories,
   } = useFirebase();
 
   const [search, setSearch] = useState('');
@@ -90,6 +93,7 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [repairing, setRepairing] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
   const [creatingArchiveMeta, setCreatingArchiveMeta] = useState<{
@@ -279,6 +283,42 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
 
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {archives.length > 0 && (
+              <button
+                type="button"
+                disabled={repairing}
+                onClick={async () => {
+                  setRepairing(true);
+                  try {
+                    const res = await repairAllArchivesAndCountries({
+                      archives,
+                      countries,
+                      countryHistories,
+                    });
+                    const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
+                    notify(
+                      total > 0 ? 'success' : 'info',
+                      total > 0 ? 'Країни виправлено' : 'Усе вже в порядку',
+                      total > 0
+                        ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
+                        : 'Усі коди та назви країн в архіві вже коректні.'
+                    );
+                  } catch (err) {
+                    notify(
+                      'error',
+                      'Помилка виправлення',
+                      err instanceof Error ? err.message : 'Спробуйте ще раз.'
+                    );
+                  } finally {
+                    setRepairing(false);
+                  }
+                }}
+                className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+              >
+                <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>{repairing ? 'Виправлення...' : 'Виправити країни в архіві'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>

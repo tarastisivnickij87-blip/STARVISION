@@ -12,19 +12,22 @@ import {
   Trash2,
   Trophy,
   Users,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
 import {
   createManualArchive,
   removeCountry,
+  repairAllArchivesAndCountries,
   saveCountry,
   saveCountryHistory,
   updateArchiveDetails,
   updateArchiveStandingRow,
 } from '../../lib/firestoreService';
 import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
-import { COUNTRY_LOOKUP } from '../../lib/telegramSongParser';
+import { COUNTRY_LOOKUP, resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
@@ -140,6 +143,7 @@ export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: Countr
   const [confirmDeleteCountryId, setConfirmDeleteCountryId] = useState<string | null>(null);
   const [participationModal, setParticipationModal] = useState<ParticipationDraft | null>(null);
   const [saving, setSaving] = useState(false);
+  const [repairing, setRepairing] = useState(false);
 
   const liveStanding = useMemo(
     () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
@@ -179,15 +183,17 @@ export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: Countr
     const map = new Map<string, AggregatedCountry>();
 
     const ensure = (codeRaw: string, countryId: string, nameUk: string, nameEn: string) => {
-      const code = codeRaw.toUpperCase();
-      let item = map.get(code);
+      const resolved = resolveCountryEntry({ code: codeRaw, nameUk, nameEn });
+      const code = resolved.code !== 'XX' ? resolved.code : normalizeIsoAlpha2(codeRaw);
+      const key = code !== 'XX' ? code : (countryId || nameUk || 'XX').toUpperCase();
+      let item = map.get(key);
       if (!item) {
         item = {
-          key: code,
+          key,
           countryId: countryId || code.toLowerCase(),
           code,
-          nameUk: nameUk || code,
-          nameEn: nameEn || nameUk || code,
+          nameUk: resolved.code !== 'XX' ? resolved.uk : (nameUk || code),
+          nameEn: resolved.code !== 'XX' ? resolved.en : (nameEn || nameUk || code),
           debutYear: '',
           broadcaster: '',
           profileNotes: '',
@@ -201,7 +207,11 @@ export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: Countr
           totalPoints: 0,
           entries: [],
         };
-        map.set(code, item);
+        map.set(key, item);
+      } else if (resolved.code !== 'XX') {
+        item.code = resolved.code;
+        item.nameUk = resolved.uk;
+        item.nameEn = resolved.en;
       }
       return item;
     };
@@ -305,7 +315,8 @@ export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: Countr
   }, [aggregated, search, filterMode, sortBy]);
 
   const openEditCurrentByCode = (code: string) => {
-    const found = countries.find((c) => c.code.toUpperCase() === code.toUpperCase());
+    const target = normalizeIsoAlpha2(code);
+    const found = countries.find((c) => normalizeIsoAlpha2(c.code) === target);
     if (!found) return;
     setEditingCurrentCountry({
       existingId: found.id,
@@ -522,27 +533,63 @@ export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: Countr
         )}
 
         {isAdmin && viewTab === 'history' && (
-          <button
-            type="button"
-            onClick={() =>
-              setEditing({
-                countryId: '',
-                code: '',
-                nameUk: '',
-                nameEn: '',
-                debutYear: '',
-                broadcaster: '',
-                profileNotes: '',
-                milestones: '',
-                bestResultNote: '',
-                public: true,
-              })
-            }
-            className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Додати профіль країни</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={repairing}
+              onClick={async () => {
+                setRepairing(true);
+                try {
+                  const res = await repairAllArchivesAndCountries({
+                    archives,
+                    countries,
+                    countryHistories,
+                  });
+                  const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
+                  notify(
+                    total > 0 ? 'success' : 'info',
+                    total > 0 ? 'Країни виправлено' : 'Усе вже в порядку',
+                    total > 0
+                      ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
+                      : 'Усі коди та назви країн вже коректні.'
+                  );
+                } catch (err) {
+                  notify(
+                    'error',
+                    'Помилка виправлення',
+                    err instanceof Error ? err.message : 'Спробуйте ще раз.'
+                  );
+                } finally {
+                  setRepairing(false);
+                }
+              }}
+              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+            >
+              <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>{repairing ? 'Виправлення...' : 'Виправити країни в архіві'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                setEditing({
+                  countryId: '',
+                  code: '',
+                  nameUk: '',
+                  nameEn: '',
+                  debutYear: '',
+                  broadcaster: '',
+                  profileNotes: '',
+                  milestones: '',
+                  bestResultNote: '',
+                  public: true,
+                })
+              }
+              className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Додати профіль країни</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -700,7 +747,7 @@ export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: Countr
                             <button
                               type="button"
                               onClick={() => {
-                                setExpandedKey(c.code.toUpperCase());
+                                setExpandedKey(normalizeIsoAlpha2(c.code));
                                 setViewTab('history');
                               }}
                               className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"

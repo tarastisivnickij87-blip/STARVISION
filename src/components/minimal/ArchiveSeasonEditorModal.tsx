@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowUpDown, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { createManualArchive, updateArchiveDetails } from '../../lib/firestoreService';
 import { FirestoreArchive } from '../../lib/firestoreTypes';
-import { COUNTRY_LOOKUP } from '../../lib/telegramSongParser';
+import { COUNTRY_LOOKUP, resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 
@@ -121,7 +121,22 @@ export function ArchiveSeasonEditorModal({
     }
     setSaving(true);
     try {
-      const ordered = [...rows].sort((a, b) => {
+      const normalizedRows = rows.map((row) => {
+        const resolved = resolveCountryEntry({
+          code: row.code,
+          nameUk: row.nameUk,
+          nameEn: row.nameEn,
+        });
+        const code = resolved.code !== 'XX' ? resolved.code : (row.code.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4) || 'XX');
+        return {
+          ...row,
+          code,
+          countryId: code !== 'XX' ? code.toLowerCase() : row.countryId,
+          nameUk: resolved.code !== 'XX' ? resolved.uk : row.nameUk,
+          nameEn: resolved.code !== 'XX' ? resolved.en : row.nameEn,
+        };
+      });
+      const ordered = [...normalizedRows].sort((a, b) => {
         if (a.rank !== b.rank) return a.rank - b.rank;
         return b.totalPoints - a.totalPoints;
       });

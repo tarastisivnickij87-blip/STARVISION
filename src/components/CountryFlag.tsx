@@ -1,3 +1,5 @@
+import { normalizeIsoAlpha2 } from '../lib/countryIsoMap';
+
 interface CountryFlagProps {
   code: string;
   size?: 'sm' | 'md' | 'lg';
@@ -14,7 +16,7 @@ const SIZES = {
  * Crisp inline SVG national flags so countries render identically across all OS/browser environments.
  */
 export function CountryFlag({ code, size = 'md', className = '' }: CountryFlagProps) {
-  const iso = (code || '').toUpperCase().trim();
+  const iso = normalizeIsoAlpha2(code || '');
   const dim = SIZES[size];
 
   const renderSvg = () => {
@@ -542,10 +544,189 @@ export function CountryFlag({ code, size = 'md', className = '' }: CountryFlagPr
             <rect width="5" height="24" fill="#FFFFFF" />
           </svg>
         );
+      case 'ENG':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#FFFFFF" />
+            <rect x="15.5" width="5" height="24" fill="#CE1124" />
+            <rect y="9.5" width="36" height="5" fill="#CE1124" />
+          </svg>
+        );
+      case 'SCT':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#005EB8" />
+            <path d="M0,0 L36,24 M36,0 L0,24" stroke="#FFFFFF" strokeWidth="4.6" />
+          </svg>
+        );
+      case 'WLS':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="12" fill="#FFFFFF" />
+            <rect y="12" width="36" height="12" fill="#00AB39" />
+            <path d="M11,16 C12,10 17,7 22,9 C24,10 25,13 24,16 L21,15 L18,17 L14,15 Z" fill="#D30731" />
+          </svg>
+        );
+      case 'LC':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#66CCFF" />
+            <polygon points="18,3.5 26,20.5 10,20.5" fill="#FFFFFF" />
+            <polygon points="18,6 24.4,20.5 11.6,20.5" fill="#000000" />
+            <polygon points="18,13 26,20.5 10,20.5" fill="#FCD116" />
+          </svg>
+        );
+      case 'LI':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="12" fill="#002B7F" />
+            <rect y="12" width="36" height="12" fill="#CE1126" />
+            <ellipse cx="7.5" cy="6.2" rx="3.4" ry="2.2" fill="#FFD83D" />
+          </svg>
+        );
+      case 'CR':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="4" fill="#002B7F" />
+            <rect y="4" width="36" height="4" fill="#FFFFFF" />
+            <rect y="8" width="36" height="8" fill="#CE1126" />
+            <rect y="16" width="36" height="4" fill="#FFFFFF" />
+            <rect y="20" width="36" height="4" fill="#002B7F" />
+          </svg>
+        );
+      case 'GG':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#FFFFFF" />
+            <rect x="14.5" width="7" height="24" fill="#E8112D" />
+            <rect y="8.5" width="36" height="7" fill="#E8112D" />
+            <rect x="16.5" y="3" width="3" height="18" fill="#F9DD16" />
+            <rect x="7" y="10.5" width="22" height="3" fill="#F9DD16" />
+          </svg>
+        );
+      case 'JE':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#FFFFFF" />
+            <path d="M0,0 L36,24 M36,0 L0,24" stroke="#DA121A" strokeWidth="4" />
+            <rect x="16" y="2.2" width="4" height="4" rx="1" fill="#F9DD16" />
+          </svg>
+        );
+      case 'MC':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="12" fill="#CE1126" />
+            <rect y="12" width="36" height="12" fill="#FFFFFF" />
+          </svg>
+        );
+      case 'AD':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="11" height="24" fill="#10069F" />
+            <rect x="11" width="14" height="24" fill="#FEDD00" />
+            <rect x="25" width="11" height="24" fill="#D50032" />
+            <rect x="15.5" y="8.5" width="5" height="7" rx="1" fill="#B58938" />
+          </svg>
+        );
+      case 'SM':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="12" fill="#FFFFFF" />
+            <rect y="12" width="36" height="12" fill="#5EB6E4" />
+            <circle cx="18" cy="12" r="3.2" fill="#D4AF3A" />
+          </svg>
+        );
+      case 'MO':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#00785E" />
+            <path d="M12,15 C14,10 18,8 18,8 C18,8 22,10 24,15 Z" fill="#FFFFFF" />
+            <circle cx="18" cy="5.5" r="1.2" fill="#FFDE00" />
+          </svg>
+        );
+      case 'PR':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="4.8" fill="#ED0000" />
+            <rect y="4.8" width="36" height="4.8" fill="#FFFFFF" />
+            <rect y="9.6" width="36" height="4.8" fill="#ED0000" />
+            <rect y="14.4" width="36" height="4.8" fill="#FFFFFF" />
+            <rect y="19.2" width="36" height="4.8" fill="#ED0000" />
+            <polygon points="0,0 17,12 0,24" fill="#0050F0" />
+            <polygon points="6,8.8 6.8,11.2 9.3,11.2 7.3,12.7 8,15.1 6,13.6 4,15.1 4.7,12.7 2.7,11.2 5.2,11.2" fill="#FFFFFF" />
+          </svg>
+        );
+      case 'BN':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#F7E017" />
+            <polygon points="0,2 36,15 36,20 0,7" fill="#FFFFFF" />
+            <polygon points="0,7 36,20 36,24 0,11" fill="#000000" />
+            <circle cx="18" cy="12" r="3.5" fill="#CF1126" />
+          </svg>
+        );
+      case 'LA':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="6" fill="#CE1126" />
+            <rect y="6" width="36" height="12" fill="#002868" />
+            <rect y="18" width="36" height="6" fill="#CE1126" />
+            <circle cx="18" cy="12" r="4.5" fill="#FFFFFF" />
+          </svg>
+        );
+      case 'DO':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="15.5" height="9.5" fill="#002D62" />
+            <rect x="20.5" width="15.5" height="9.5" fill="#CE1126" />
+            <rect y="14.5" width="15.5" height="9.5" fill="#CE1126" />
+            <rect x="20.5" y="14.5" width="15.5" height="9.5" fill="#002D62" />
+            <rect x="15.5" width="5" height="24" fill="#FFFFFF" />
+            <rect y="9.5" width="36" height="5" fill="#FFFFFF" />
+          </svg>
+        );
+      case 'KP':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="4" fill="#024FA2" />
+            <rect y="4" width="36" height="1.2" fill="#FFFFFF" />
+            <rect y="5.2" width="36" height="13.6" fill="#ED1C27" />
+            <rect y="18.8" width="36" height="1.2" fill="#FFFFFF" />
+            <rect y="20" width="36" height="4" fill="#024FA2" />
+            <circle cx="12" cy="12" r="4.2" fill="#FFFFFF" />
+            <polygon points="12,8.4 13,11 15.6,11 13.5,12.6 14.3,15.2 12,13.6 9.7,15.2 10.5,12.6 8.4,11 11,11" fill="#ED1C27" />
+          </svg>
+        );
+      case 'TW':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#FE0000" />
+            <rect width="18" height="12" fill="#000095" />
+            <circle cx="9" cy="6" r="3.4" fill="#FFFFFF" />
+          </svg>
+        );
+      case 'HK':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#DE2910" />
+            <circle cx="18" cy="12" r="5" fill="none" stroke="#FFFFFF" strokeWidth="2.2" strokeDasharray="3 2" />
+          </svg>
+        );
+      case 'XK':
+        return (
+          <svg viewBox="0 0 36 24" className="w-full h-full">
+            <rect width="36" height="24" fill="#244AA5" />
+            <polygon points="18,8 23,13 18,19 14,15" fill="#D0A650" />
+            <circle cx="14" cy="5.5" r="0.8" fill="#FFFFFF" />
+            <circle cx="16.5" cy="5" r="0.8" fill="#FFFFFF" />
+            <circle cx="19.5" cy="5" r="0.8" fill="#FFFFFF" />
+            <circle cx="22" cy="5.5" r="0.8" fill="#FFFFFF" />
+          </svg>
+        );
       default:
         return (
           <div className="w-full h-full flex items-center justify-center bg-[#124a33] text-[#e2bd5d] font-mono text-[10px] font-semibold">
-            {iso.slice(0, 2) || '??'}
+            {iso.slice(0, 3) || '??'}
           </div>
         );
     }

@@ -17,7 +17,7 @@ import { useFirebase } from '../../lib/FirebaseContext';
 import { deleteHallRecord, saveHallRecord } from '../../lib/firestoreService';
 import { FirestoreArchive, HallRecord, HallRecordTone } from '../../lib/firestoreTypes';
 import { normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
-import { COUNTRY_LOOKUP } from '../../lib/telegramSongParser';
+import { COUNTRY_LOOKUP, resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
@@ -140,12 +140,14 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
     for (let idx = 0; idx < orderedArchives.length; idx++) {
       const arch = orderedArchives[idx];
       for (const s of arch.standings) {
-        const code = normalizeIsoAlpha2(s.code);
+        const resolved = resolveCountryEntry({ code: s.code, nameUk: s.nameUk, nameEn: s.nameEn });
+        const code = resolved.code !== 'XX' ? resolved.code : normalizeIsoAlpha2(s.code);
+        const displayUk = resolved.code !== 'XX' ? resolved.uk : (s.nameUk || code);
         let entry = map.get(code);
         if (!entry) {
           entry = {
             code,
-            nameUk: s.nameUk || code,
+            nameUk: displayUk,
             appearances: 0,
             wins: 0,
             podiums: 0,
@@ -157,6 +159,8 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
             seasonIndexes: new Set(),
           };
           map.set(code, entry);
+        } else if (resolved.code !== 'XX') {
+          entry.nameUk = resolved.uk;
         }
         entry.appearances += 1;
         entry.totalPoints += s.totalPoints;
@@ -173,7 +177,7 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
         if (!highestSingleScore || s.totalPoints > highestSingleScore.points) {
           highestSingleScore = {
             code,
-            nameUk: s.nameUk || code,
+            nameUk: displayUk,
             artist: s.artist,
             songTitle: s.songTitle,
             points: s.totalPoints,

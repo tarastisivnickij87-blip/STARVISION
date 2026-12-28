@@ -34,6 +34,7 @@ import {
   ComplaintCategory,
   ComplaintStatus,
   ContestStatus,
+  CountryHistoryRecord,
   FirestoreArchive,
   FirestoreCountry,
   FirestoreVotingCode,
@@ -45,6 +46,9 @@ import {
   UserPublicProfile,
   VoteAllocation,
 } from './firestoreTypes';
+import { normalizeIsoAlpha2 } from './countryIsoMap';
+import { TelegramPost } from './telegramClient';
+import { resolveCountryEntry } from './telegramSongParser';
 import { DEFAULT_THEME_SETTINGS, normalizeHex, ThemeSettings } from './themes';
 
 const clampStr = (val: string, max: number) => String(val ?? '').trim().slice(0, max);
@@ -403,15 +407,24 @@ export async function seedStarterCountries() {
 export async function saveCountry(
   input: Omit<FirestoreCountry, 'updatedAt'> & { existingId?: string }
 ) {
-  const cleanCode = input.code.trim().toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+  const resolved = resolveCountryEntry({
+    code: input.code,
+    nameUk: input.nameUk,
+    nameEn: input.nameEn,
+  });
+  const cleanCode = resolved.code !== 'XX'
+    ? resolved.code
+    : normalizeIsoAlpha2(input.code).replace(/[^A-Z]/g, '').slice(0, 4) || 'XX';
   const id = input.existingId ? safeId(input.existingId) : safeId(input.id || cleanCode);
   const ref = doc(db, 'countries', id);
+  const finalNameUk = resolved.code !== 'XX' ? resolved.uk : clampStr(input.nameUk || input.nameEn, 60);
+  const finalNameEn = resolved.code !== 'XX' ? resolved.en : clampStr(input.nameEn || input.nameUk, 60);
   try {
     await setDoc(ref, {
       id,
       code: cleanCode,
-      nameUk: clampStr(input.nameUk || input.nameEn, 60),
-      nameEn: clampStr(input.nameEn || input.nameUk, 60),
+      nameUk: clampStr(finalNameUk, 60),
+      nameEn: clampStr(finalNameEn, 60),
       artist: clampStr(input.artist, 80),
       nickname: clampStr(input.nickname || input.artist, 50),
       songTitle: clampStr(input.songTitle, 100),
@@ -851,37 +864,101 @@ export async function archiveCurrentResults(payload: Omit<FirestoreArchive, 'id'
   }
 }
 
+function sanitizeStandingsList(
+  standings: FirestoreArchive['standings']
+): FirestoreArchive['standings'] {
+  const isPlaceholderArtist = (val: string) =>
+    !val || /^(артист|учасник|виконавець|невідомий артист|artist|entry)$/i.test(val.trim());
+  const isPlaceholderSong = (val: string) =>
+    !val || /^(пісня|нова заявка|song|track|entry|виступ у фіналі)$/i.test(val.trim());
+
+  const mergedByCode = new Map<string, FirestoreArchive['standings'][number]>();
+  const ordered: FirestoreArchive['standings'] = [];
+
+  for (const s of standings) {
+    const resolved = resolveCountryEntry({
+      code: s.code,
+      nameUk: s.nameUk,
+      nameEn: s.nameEn,
+    });
+    const code = resolved.code !== 'XX'
+      ? resolved.code
+      : normalizeIsoAlpha2(s.code).replace(/[^A-Z]/g, '').slice(0, 4) || 'XX';
+    const juryPoints = Math.max(0, Math.round(Number(s.juryPoints) || 0));
+    const telePoints = Math.max(0, Math.round(Number(s.telePoints) || 0));
+    const rawTotal = Number(s.totalPoints);
+    const totalPoints = Number.isFinite(rawTotal) && rawTotal >= 0
+      ? Math.round(rawTotal)
+      : juryPoints + telePoints;
+
+    const row: FirestoreArchive['standings'][number] = {
+      rank: Math.max(1, Math.min(200, Math.round(Number(s.rank) || 1))),
+      countryId: code !== 'XX' ? code.toLowerCase() : clampStr(s.countryId, 64) || 'xx',
+      code,
+      nameUk: clampStr(resolved.code !== 'XX' ? resolved.uk : s.nameUk, 60) || 'Учасник',
+      nameEn: clampStr(resolved.code !== 'XX' ? resolved.en : s.nameEn, 60) || 'Entry',
+      artist: clampStr(s.artist, 80) || 'Артист',
+      songTitle: clampStr(s.songTitle, 100) || 'Пісня',
+      juryPoints,
+      telePoints,
+      totalPoints,
+    };
+
+    if (code !== 'XX') {
+      const existing = mergedByCode.get(code);
+      if (existing) {
+        existing.rank = Math.min(existing.rank, row.rank);
+        existing.juryPoints = Math.max(existing.juryPoints, row.juryPoints);
+        existing.telePoints = Math.max(existing.telePoints, row.telePoints);
+        existing.totalPoints = Math.max(existing.totalPoints, row.totalPoints);
+        if (isPlaceholderArtist(existing.artist) && !isPlaceholderArtist(row.artist)) {
+          existing.artist = row.artist;
+        }
+        if (isPlaceholderSong(existing.songTitle) && !isPlaceholderSong(row.songTitle)) {
+          existing.songTitle = row.songTitle;
+        }
+        continue;
+      }
+      mergedByCode.set(code, row);
+    }
+    ordered.push(row);
+  }
+
+  return ordered.slice(0, 60);
+}
+
 export async function createArchiveWithId(
   customId: string,
   payload: Omit<FirestoreArchive, 'id' | 'archivedAt'>
 ) {
   const id = safeId(customId);
   const ref = doc(db, 'archives', id);
+  const standings = sanitizeStandingsList(payload.standings);
+  const computedWinner = pickWinnerFromStandings(standings);
+  const winnerCountryId = computedWinner.winnerCountryId || clampStr(payload.winnerCountryId, 64);
+  const winnerCode = computedWinner.winnerCode || normalizeIsoAlpha2(payload.winnerCode).replace(/[^A-Z]/g, '').slice(0, 4);
+  const winnerNameUk = computedWinner.winnerNameUk || clampStr(payload.winnerNameUk, 60);
+  const winnerNameEn = computedWinner.winnerNameEn || clampStr(payload.winnerNameEn, 60);
+  const winnerArtist = computedWinner.winnerArtist || clampStr(payload.winnerArtist, 80);
+  const winnerSong = computedWinner.winnerSong || clampStr(payload.winnerSong, 100);
+  const winnerTotalPoints = standings.length > 0
+    ? computedWinner.winnerTotalPoints
+    : Math.max(0, Math.round(Number(payload.winnerTotalPoints) || 0));
+
   const baseData = {
     title: clampStr(payload.title, 120) || 'Архівний сезон',
     contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
     contestYear: clampStr(payload.contestYear, 12) || String(new Date().getFullYear()),
     hostCity: clampStr(payload.hostCity, 80),
     hostCountry: clampStr(payload.hostCountry, 80),
-    winnerCountryId: clampStr(payload.winnerCountryId, 64),
-    winnerCode: clampStr(payload.winnerCode, 4).toUpperCase().replace(/[^A-Z]/g, ''),
-    winnerNameUk: clampStr(payload.winnerNameUk, 60),
-    winnerNameEn: clampStr(payload.winnerNameEn, 60),
-    winnerArtist: clampStr(payload.winnerArtist, 80),
-    winnerSong: clampStr(payload.winnerSong, 100),
-    winnerTotalPoints: Math.max(0, Math.round(Number(payload.winnerTotalPoints) || 0)),
-    standings: payload.standings.slice(0, 60).map((s) => ({
-      rank: Math.max(1, Math.round(Number(s.rank) || 1)),
-      countryId: clampStr(s.countryId, 64),
-      code: clampStr(s.code, 4).toUpperCase().replace(/[^A-Z]/g, '') || 'XX',
-      nameUk: clampStr(s.nameUk, 60) || 'Учасник',
-      nameEn: clampStr(s.nameEn, 60) || 'Entry',
-      artist: clampStr(s.artist, 80) || 'Артист',
-      songTitle: clampStr(s.songTitle, 100) || 'Пісня',
-      juryPoints: Math.max(0, Math.round(Number(s.juryPoints) || 0)),
-      telePoints: Math.max(0, Math.round(Number(s.telePoints) || 0)),
-      totalPoints: Math.max(0, Math.round(Number(s.totalPoints) || 0)),
-    })),
+    winnerCountryId,
+    winnerCode,
+    winnerNameUk,
+    winnerNameEn,
+    winnerArtist,
+    winnerSong,
+    winnerTotalPoints,
+    standings,
     juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
     teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
     public: Boolean(payload.public),
@@ -901,32 +978,6 @@ export async function createArchiveWithId(
   } catch (err) {
     handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `archives/${id}`);
   }
-}
-
-function sanitizeStandingsList(
-  standings: FirestoreArchive['standings']
-): FirestoreArchive['standings'] {
-  return standings.slice(0, 60).map((s) => {
-    const code = clampStr(s.code, 4).toUpperCase().replace(/[^A-Z]/g, '') || 'XX';
-    const juryPoints = Math.max(0, Math.round(Number(s.juryPoints) || 0));
-    const telePoints = Math.max(0, Math.round(Number(s.telePoints) || 0));
-    const rawTotal = Number(s.totalPoints);
-    const totalPoints = Number.isFinite(rawTotal) && rawTotal >= 0
-      ? Math.round(rawTotal)
-      : juryPoints + telePoints;
-    return {
-      rank: Math.max(1, Math.min(200, Math.round(Number(s.rank) || 1))),
-      countryId: clampStr(s.countryId, 64) || code.toLowerCase(),
-      code,
-      nameUk: clampStr(s.nameUk, 60) || 'Учасник',
-      nameEn: clampStr(s.nameEn, 60) || 'Entry',
-      artist: clampStr(s.artist, 80) || 'Артист',
-      songTitle: clampStr(s.songTitle, 100) || 'Пісня',
-      juryPoints,
-      telePoints,
-      totalPoints,
-    };
-  });
 }
 
 function pickWinnerFromStandings(standings: FirestoreArchive['standings']) {
@@ -1355,4 +1406,161 @@ export async function deleteHallRecord(id: string) {
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `hallRecords/${safe}`);
   }
+}
+
+// ---------- Batch Repair for Existing Corrupted Countries & Archives ----------
+export async function repairAllArchivesAndCountries(input: {
+  archives: FirestoreArchive[];
+  countries: FirestoreCountry[];
+  countryHistories: CountryHistoryRecord[];
+}): Promise<{
+  updatedArchives: number;
+  updatedCountries: number;
+  updatedHistories: number;
+}> {
+  let updatedArchives = 0;
+  let updatedCountries = 0;
+  let updatedHistories = 0;
+
+  for (const arch of input.archives) {
+    const fixedStandings = sanitizeStandingsList(arch.standings);
+    const winner = pickWinnerFromStandings(fixedStandings);
+    const standingsChanged =
+      fixedStandings.length !== arch.standings.length ||
+      fixedStandings.some((row, idx) => {
+        const orig = arch.standings[idx];
+        return (
+          !orig ||
+          orig.code !== row.code ||
+          orig.nameUk !== row.nameUk ||
+          orig.nameEn !== row.nameEn ||
+          orig.countryId !== row.countryId
+        );
+      });
+    const winnerChanged =
+      winner.winnerCode !== arch.winnerCode ||
+      winner.winnerNameUk !== arch.winnerNameUk ||
+      winner.winnerCountryId !== arch.winnerCountryId;
+
+    if (standingsChanged || winnerChanged) {
+      await updateArchiveDetails(arch.id, {
+        title: arch.title,
+        contestName: arch.contestName,
+        contestYear: arch.contestYear,
+        hostCity: arch.hostCity,
+        hostCountry: arch.hostCountry,
+        standings: fixedStandings,
+        juryBallotsCount: arch.juryBallotsCount,
+        teleBallotsCount: arch.teleBallotsCount,
+        public: arch.public,
+      });
+      updatedArchives += 1;
+    }
+  }
+
+  for (const c of input.countries) {
+    const resolved = resolveCountryEntry({
+      code: c.code,
+      nameUk: c.nameUk,
+      nameEn: c.nameEn,
+    });
+    const nextCode = resolved.code !== 'XX'
+      ? resolved.code
+      : normalizeIsoAlpha2(c.code).replace(/[^A-Z]/g, '').slice(0, 4) || 'XX';
+    const nextUk = resolved.code !== 'XX' ? resolved.uk : c.nameUk;
+    const nextEn = resolved.code !== 'XX' ? resolved.en : c.nameEn;
+
+    if (nextCode !== c.code || nextUk !== c.nameUk || nextEn !== c.nameEn) {
+      await saveCountry({
+        ...c,
+        existingId: c.id,
+        code: nextCode,
+        nameUk: nextUk,
+        nameEn: nextEn,
+      });
+      updatedCountries += 1;
+    }
+  }
+
+  for (const h of input.countryHistories) {
+    const resolved = resolveCountryEntry({
+      code: h.code,
+      nameUk: h.nameUk,
+      nameEn: h.nameEn,
+    });
+    const nextCode = resolved.code !== 'XX'
+      ? resolved.code
+      : normalizeIsoAlpha2(h.code).replace(/[^A-Z]/g, '').slice(0, 4) || 'XX';
+    const nextUk = resolved.code !== 'XX' ? resolved.uk : h.nameUk;
+    const nextEn = resolved.code !== 'XX' ? resolved.en : h.nameEn;
+
+    if (nextCode !== h.code || nextUk !== h.nameUk || nextEn !== h.nameEn) {
+      await saveCountryHistory({
+        ...h,
+        code: nextCode,
+        nameUk: nextUk,
+        nameEn: nextEn,
+      });
+      updatedHistories += 1;
+    }
+  }
+
+  return { updatedArchives, updatedCountries, updatedHistories };
+}
+
+// ---------- Persistent Telegram Channel Posts Mirror ----------
+export async function saveTelegramPostsToFirestore(posts: TelegramPost[]): Promise<number> {
+  if (!posts || posts.length === 0) return 0;
+  const sliced = posts.slice(0, 200);
+  let written = 0;
+
+  for (let i = 0; i < sliced.length; i += 20) {
+    const chunk = sliced.slice(i, i + 20);
+    const batch = writeBatch(db);
+    for (const p of chunk) {
+      const msgId = Math.max(1, Math.floor(Number(p.messageId) || 0));
+      if (!msgId) continue;
+      const docId = `tg_${msgId}`;
+      const cleanLinks = (Array.isArray(p.links) ? p.links : []).slice(0, 10).map((l) => ({
+        label: clampStr(l.label || l.url || '', 120) || 'link',
+        url: clampStr(l.url || '', 320),
+      })).filter((l) => l.url.length > 0);
+
+      const cleanMedia = (Array.isArray(p.media) ? p.media : []).slice(0, 12).map((m) => ({
+        type: m.type,
+        fileId: clampStr(m.fileId || '', 256),
+        mimeType: clampStr(m.mimeType || '', 80),
+        fileName: clampStr(m.fileName || '', 120),
+        title: clampStr(m.title || '', 120),
+        performer: clampStr(m.performer || '', 80),
+        width: Number.isFinite(Number(m.width)) ? Math.max(0, Math.round(Number(m.width))) : 0,
+        height: Number.isFinite(Number(m.height)) ? Math.max(0, Math.round(Number(m.height))) : 0,
+        duration: Number.isFinite(Number(m.duration)) ? Math.max(0, Math.round(Number(m.duration))) : 0,
+        proxyUrl: clampStr(m.proxyUrl || '', 400),
+        thumbProxyUrl: clampStr(m.thumbProxyUrl || '', 400),
+      })).filter((m) => m.proxyUrl.length > 0);
+
+      batch.set(doc(db, 'telegramPosts', docId), {
+        id: docId,
+        messageId: msgId,
+        mediaGroupId: clampStr(p.mediaGroupId || '', 64),
+        channelUsername: clampStr(p.channelUsername || '', 64),
+        postUrl: clampStr(p.postUrl || '', 240),
+        text: clampStr(p.text || '', 4000),
+        links: cleanLinks,
+        media: cleanMedia,
+        publishedAt: clampStr(p.publishedAt || new Date().toISOString(), 40),
+        editedAt: clampStr(p.editedAt || '', 40),
+        public: true,
+        updatedAt: serverTimestamp(),
+      });
+      written += 1;
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'telegramPosts');
+    }
+  }
+  return written;
 }

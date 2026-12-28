@@ -371,6 +371,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "value", "subtitle", "countryCode", "countryNameUk", "tone", "order", "public", "updatedAt"]
+    },
+    "TelegramPost": {
+      "title": "TelegramPost",
+      "description": "Persistent cloud mirror of Telegram channel posts so feeds survive serverless cold starts and redeployments.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messageId": { "type": "number" },
+        "mediaGroupId": { "type": "string", "maxLength": 64 },
+        "channelUsername": { "type": "string", "maxLength": 64 },
+        "postUrl": { "type": "string", "maxLength": 240 },
+        "text": { "type": "string", "maxLength": 4000 },
+        "links": { "type": "array" },
+        "media": { "type": "array" },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "editedAt": { "type": "string", "maxLength": 40 },
+        "public": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "messageId", "text", "links", "media", "publishedAt", "public", "updatedAt"]
     }
   },
   "firestore": {
@@ -457,6 +477,10 @@
     "/hallRecords/{recordId}": {
       "schema": { "$ref": "#/entities/HallRecord" },
       "description": "Admin-editable contest record overrides and custom Hall of Fame records."
+    },
+    "/telegramPosts/{postId}": {
+      "schema": { "$ref": "#/entities/TelegramPost" },
+      "description": "Persistent Firestore mirror of Telegram channel posts."
     }
   }
 }

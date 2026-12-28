@@ -301,6 +301,33 @@ export interface CountryHistoryRecord {
   updatedAt?: Timestamp;
 }
 
+export interface FirestoreTelegramPost {
+  id: string;
+  messageId: number;
+  mediaGroupId?: string;
+  channelUsername?: string;
+  postUrl?: string;
+  text: string;
+  links: Array<{ label: string; url: string }>;
+  media: Array<{
+    type: 'photo' | 'video' | 'animation' | 'audio' | 'document';
+    fileId: string;
+    mimeType?: string;
+    fileName?: string;
+    title?: string;
+    performer?: string;
+    width?: number;
+    height?: number;
+    duration?: number;
+    proxyUrl: string;
+    thumbProxyUrl?: string;
+  }>;
+  publishedAt: string;
+  editedAt?: string;
+  public: boolean;
+  updatedAt?: Timestamp;
+}
+
 export interface FirestoreLeaderboardRow {
   rank: number;
   country: FirestoreCountry;

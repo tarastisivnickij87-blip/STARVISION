@@ -553,6 +553,66 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTelegramPost(data) {
+      return data.keys().hasAll([
+          'id', 'messageId', 'mediaGroupId', 'channelUsername', 'postUrl',
+          'text', 'links', 'media', 'publishedAt', 'editedAt', 'public', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'messageId', 'mediaGroupId', 'channelUsername', 'postUrl',
+          'text', 'links', 'media', 'publishedAt', 'editedAt', 'public', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.messageId is number && data.messageId >= 1
+        && data.mediaGroupId is string && data.mediaGroupId.size() <= 64
+        && data.channelUsername is string && data.channelUsername.size() <= 64
+        && data.postUrl is string && data.postUrl.size() <= 240
+        && data.text is string && data.text.size() <= 4000
+        && data.links is list
+        && data.links.size() <= 10
+        && (
+          data.links.size() == 0
+          || (
+            data.links[0] is map
+            && data.links[0].keys().hasAll(['label', 'url'])
+            && data.links[0].keys().hasOnly(['label', 'url'])
+            && data.links[0].label is string && data.links[0].label.size() <= 120
+            && data.links[0].url is string && data.links[0].url.size() <= 320
+          )
+        )
+        && data.media is list
+        && data.media.size() <= 12
+        && (
+          data.media.size() == 0
+          || (
+            data.media[0] is map
+            && data.media[0].keys().hasAll([
+              'type', 'fileId', 'mimeType', 'fileName', 'title',
+              'performer', 'width', 'height', 'duration', 'proxyUrl', 'thumbProxyUrl'
+            ])
+            && data.media[0].keys().hasOnly([
+              'type', 'fileId', 'mimeType', 'fileName', 'title',
+              'performer', 'width', 'height', 'duration', 'proxyUrl', 'thumbProxyUrl'
+            ])
+            && data.media[0].type in ['photo', 'video', 'animation', 'audio', 'document']
+            && data.media[0].fileId is string && data.media[0].fileId.size() <= 256
+            && data.media[0].mimeType is string && data.media[0].mimeType.size() <= 80
+            && data.media[0].fileName is string && data.media[0].fileName.size() <= 120
+            && data.media[0].title is string && data.media[0].title.size() <= 120
+            && data.media[0].performer is string && data.media[0].performer.size() <= 80
+            && data.media[0].width is number
+            && data.media[0].height is number
+            && data.media[0].duration is number
+            && data.media[0].proxyUrl is string && data.media[0].proxyUrl.size() <= 400
+            && data.media[0].thumbProxyUrl is string && data.media[0].thumbProxyUrl.size() <= 400
+          )
+        )
+        && data.publishedAt is string && data.publishedAt.size() > 0 && data.publishedAt.size() <= 40
+        && data.editedAt is string && data.editedAt.size() <= 40
+        && data.public is bool
+        && data.updatedAt is timestamp;
+    }
+
     // ---------- Collection Match Blocks ----------
     match /config/{configId} {
       allow get: if isValidId(configId);
@@ -1011,6 +1071,26 @@ service cloud.firestore {
           'tone', 'order', 'public', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    match /telegramPosts/{postId} {
+      allow get: if isValidId(postId) && (existing().public == true || isAdmin());
+      allow list: if isAdmin() || resource.data.public == true;
+      allow create: if isAdmin()
+        && isValidId(postId)
+        && isValidTelegramPost(incoming())
+        && incoming().id == postId
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(postId)
+        && isValidTelegramPost(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'messageId', 'mediaGroupId', 'channelUsername', 'postUrl',
+          'text', 'links', 'media', 'publishedAt', 'editedAt', 'public', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(postId);
     }
   }
 }

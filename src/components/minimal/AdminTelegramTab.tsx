@@ -10,9 +10,11 @@ import {
   RefreshCw,
   ShieldCheck,
   Upload,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { repairAllArchivesAndCountries } from '../../lib/firestoreService';
 import { TelegramDetectedSong } from '../../lib/telegramClient';
 import {
   parseTelegramDesktopExport,
@@ -28,6 +30,8 @@ interface AdminTelegramTabProps {
 export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
   const {
     countries,
+    archives,
+    countryHistories,
     telegramStatus,
     telegramPosts,
     telegramSongs,
@@ -45,6 +49,7 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
   const [importing, setImporting] = useState(false);
   const [exportPreview, setExportPreview] = useState<TelegramExportParseResult | null>(null);
   const [exportImporting, setExportImporting] = useState(false);
+  const [repairingArchives, setRepairingArchives] = useState(false);
   const [updateExistingArchives, setUpdateExistingArchives] = useState(true);
   const [secondsLeft, setSecondsLeft] = useState(60);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -412,13 +417,49 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
           <div>
             <h3 className="font-display text-sm font-bold text-[var(--ink)] flex items-center gap-2">
               <Archive className="w-4 h-4 text-[var(--accent)]" />
-              Перенесення пісень із минулих сезонів
+              Перенесення пісень із минулих сезонів і виправлення архіву
             </h3>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5 leading-relaxed">
-              Telegram Bot API автоматично передає нові пости й переслані адміном записи, але не дає читати старі повідомлення до моменту підключення бота. Щоб перенести <strong>100% усіх минулих сезонів</strong>, завантажте експорт каналу <code className="font-mono text-[var(--ink)]">result.json</code>.
+              Нові пости публічного каналу синхронізуються автоматично й дублюються у <strong>Firebase Firestore</strong> (тому не зникають на Vercel). Щоб перенести <strong>100% усіх минулих сезонів</strong> із точними балами, завантажте <code className="font-mono text-[var(--ink)]">result.json</code>.
             </p>
           </div>
-          <div className="shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {archives.length > 0 && (
+              <button
+                type="button"
+                disabled={repairingArchives}
+                onClick={async () => {
+                  setRepairingArchives(true);
+                  try {
+                    const res = await repairAllArchivesAndCountries({
+                      archives,
+                      countries,
+                      countryHistories,
+                    });
+                    const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
+                    notify(
+                      total > 0 ? 'success' : 'info',
+                      total > 0 ? 'Країни в архіві виправлено' : 'Усе вже в порядку',
+                      total > 0
+                        ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
+                        : 'Усі коди та назви країн уже розпізнані коректно.'
+                    );
+                  } catch (err) {
+                    notify(
+                      'error',
+                      'Помилка виправлення',
+                      err instanceof Error ? err.message : 'Спробуйте ще раз.'
+                    );
+                  } finally {
+                    setRepairingArchives(false);
+                  }
+                }}
+                className="min-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs cursor-pointer"
+              >
+                <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>{repairingArchives ? 'Виправлення...' : 'Виправити країни в архіві'}</span>
+              </button>
+            )}
             <input
               ref={fileInputRef}
               type="file"
