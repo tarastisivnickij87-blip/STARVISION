@@ -133,7 +133,9 @@ export async function fetchTelegramFeed(): Promise<TelegramFeedPayload | null> {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      return null;
+    }
     const ct = res.headers.get('content-type') || '';
     if (!ct.includes('application/json')) return null;
     return (await res.json()) as TelegramFeedPayload;
@@ -159,7 +161,7 @@ export async function triggerTelegramSync(): Promise<{
       return {
         ok: false,
         status: 'unreachable',
-        message: 'Серверний API Telegram недоступний на цьому хостингу.',
+        message: `Серверний API Telegram повернув помилку (HTTP ${res.status}). Перевірте деплой api/telegram.js і змінні середовища на Vercel.`,
         newPosts: 0,
       };
     }

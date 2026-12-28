@@ -1,8 +1,8 @@
 {
-  "buildCommand": "npx vite build",
+  "buildCommand": "npx vite build && npx esbuild server/vercelTelegram.ts --bundle --platform=node --format=esm --target=node20 --banner:js=\"import { createRequire as __svCreateRequire } from 'module'; const require = __svCreateRequire(import.meta.url);\" --outfile=api/telegram.js",
   "outputDirectory": "dist",
   "functions": {
-    "api/telegram.ts": {
+    "api/telegram.js": {
       "maxDuration": 30,
       "includeFiles": "data/telegram-state.json"
     }

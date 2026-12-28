@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { IncomingMessage, ServerResponse } from 'http';
-import { telegramService } from '../server/telegram';
+import { telegramService } from './telegram';
 
 const TELEGRAM_FILE_ID_RE = /^[A-Za-z0-9_-]{8,256}$/;
 
@@ -47,7 +47,6 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const routeParam = parsedUrl.searchParams.get('route') || '';
   const fileIdParam = parsedUrl.searchParams.get('fileId') || '';
 
-  // Also support direct pathname fallback if rewritten without query params
   const pathParts = parsedUrl.pathname.replace(/^\/api\/telegram\/?/, '').split('/').filter(Boolean);
   const route = routeParam || pathParts.join('-') || 'feed';
 
