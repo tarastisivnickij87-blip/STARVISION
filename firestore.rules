@@ -533,6 +533,26 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidHallRecord(data) {
+      return data.keys().hasAll([
+          'title', 'value', 'subtitle', 'countryCode', 'countryNameUk',
+          'tone', 'order', 'public', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'value', 'subtitle', 'countryCode', 'countryNameUk',
+          'tone', 'order', 'public', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 80
+        && data.value is string && data.value.size() > 0 && data.value.size() <= 60
+        && data.subtitle is string && data.subtitle.size() <= 160
+        && data.countryCode is string && data.countryCode.size() <= 4 && data.countryCode.matches('^[A-Z]{0,4}$')
+        && data.countryNameUk is string && data.countryNameUk.size() <= 60
+        && data.tone in ['gold', 'accent', 'ok', 'warn']
+        && data.order is number && data.order >= 0 && data.order <= 100
+        && data.public is bool
+        && data.updatedAt is timestamp;
+    }
+
     // ---------- Collection Match Blocks ----------
     match /config/{configId} {
       allow get: if isValidId(configId);
@@ -973,6 +993,24 @@ service cloud.firestore {
           'status', 'description', 'order', 'public', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(eventId);
+    }
+
+    match /hallRecords/{recordId} {
+      allow get: if isValidId(recordId) && (existing().public == true || isAdmin());
+      allow list: if isAdmin() || resource.data.public == true;
+      allow create: if isAdmin()
+        && isValidId(recordId)
+        && isValidHallRecord(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(recordId)
+        && isValidHallRecord(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'value', 'subtitle', 'countryCode', 'countryNameUk',
+          'tone', 'order', 'public', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(recordId);
     }
   }
 }

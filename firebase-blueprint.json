@@ -354,6 +354,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "stage", "dateLabel", "status", "order", "public", "updatedAt"]
+    },
+    "HallRecord": {
+      "title": "HallRecord",
+      "description": "Admin-editable Hall of Fame record card overrides and custom contest records.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 80 },
+        "value": { "type": "string", "maxLength": 60 },
+        "subtitle": { "type": "string", "maxLength": 160 },
+        "countryCode": { "type": "string", "maxLength": 4, "pattern": "^[A-Z]{0,4}$" },
+        "countryNameUk": { "type": "string", "maxLength": 60 },
+        "tone": { "type": "string", "enum": ["gold", "accent", "ok", "warn"] },
+        "order": { "type": "number" },
+        "public": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "value", "subtitle", "countryCode", "countryNameUk", "tone", "order", "public", "updatedAt"]
     }
   },
   "firestore": {
@@ -436,6 +453,10 @@
     "/scheduleEvents/{eventId}": {
       "schema": { "$ref": "#/entities/ScheduleEvent" },
       "description": "Admin-managed schedule and timeline stages for the contest."
+    },
+    "/hallRecords/{recordId}": {
+      "schema": { "$ref": "#/entities/HallRecord" },
+      "description": "Admin-editable contest record overrides and custom Hall of Fame records."
     }
   }
 }

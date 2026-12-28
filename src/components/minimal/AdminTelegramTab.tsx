@@ -324,21 +324,31 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
           </span>
         </label>
 
-        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-[11px] text-[var(--ink-muted)] space-y-1 leading-relaxed">
-          <div className="font-semibold text-[var(--ink-secondary)]">Підтримувані формати постів у каналі:</div>
-          <div>• Аудіофайл (MP3/M4A/OGG) із тегами виконавця та назви пісні</div>
-          <div>
-            • Текст із полями: <code className="font-mono text-[var(--ink)]">Країна: ... / Артист: ... / Пісня: ...</code>
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-[11px] text-[var(--ink-muted)] space-y-1.5 leading-relaxed">
+          <div className="font-semibold text-[var(--ink-secondary)]">
+            Як додати нового учасника з каналу (обов’язково тег <code className="font-mono text-[var(--accent)]">#newcountry</code>):
           </div>
           <div>
-            • Один рядок із прапором або хештегом <code className="font-mono text-[var(--ink)]">#пісня</code>:{' '}
+            • Тільки тегами:{' '}
+            <code className="font-mono text-[var(--ink)]">#newcountry #Україна #Артист #Назва_пісні</code>
+          </div>
+          <div>
+            • Або з підписами:{' '}
+            <code className="font-mono text-[var(--ink)]">#newcountry</code> +{' '}
+            <code className="font-mono text-[var(--ink)]">Країна: ... / Артист: ... / Пісня: ...</code>
+          </div>
+          <div>
+            • Або <code className="font-mono text-[var(--ink)]">#newcountry</code> + аудіофайл чи рядок{' '}
             <code className="font-mono text-[var(--ink)]">🇺🇦 Україна — Артист - Назва пісні</code>
+          </div>
+          <div className="text-[10.5px] opacity-85">
+            Звичайні новини, оголошення та голосування без тега <code className="font-mono">#newcountry</code> НЕ додаються як нові учасники.
           </div>
         </div>
 
         {telegramSongs.length === 0 ? (
           <p className="text-xs text-[var(--ink-muted)]">
-            У синхронізованих постах поки немає розпізнаних пісень. Опублікуйте пісню або аудіофайл у каналі Telegram — вона автоматично з’явиться тут.
+            Поки немає постів із тегом <code className="font-mono text-[var(--ink)]">#newcountry</code>. Опублікуйте заявку учасника з цим тегом у каналі Telegram — вона автоматично з’явиться тут.
           </p>
         ) : (
           <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]">

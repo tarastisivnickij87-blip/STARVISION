@@ -37,6 +37,7 @@ import {
   FirestoreArchive,
   FirestoreCountry,
   FirestoreVotingCode,
+  HallRecordTone,
   NewsCategory,
   PersistentContestConfig,
   ReactionKey,
@@ -1015,6 +1016,40 @@ export async function updateArchiveStandingRow(
   });
 }
 
+export async function createManualArchive(payload: {
+  title: string;
+  contestName: string;
+  contestYear: string;
+  hostCity: string;
+  hostCountry: string;
+  standings: FirestoreArchive['standings'];
+  juryBallotsCount: number;
+  teleBallotsCount: number;
+  public: boolean;
+}): Promise<string> {
+  const id = `arch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const standings = sanitizeStandingsList(payload.standings);
+  const winner = pickWinnerFromStandings(standings);
+  try {
+    await setDoc(doc(db, 'archives', id), {
+      title: clampStr(payload.title, 120) || 'Архівний сезон',
+      contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
+      contestYear: clampStr(payload.contestYear, 12) || String(new Date().getFullYear()),
+      hostCity: clampStr(payload.hostCity, 80),
+      hostCountry: clampStr(payload.hostCountry, 80),
+      ...winner,
+      standings,
+      juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
+      teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
+      public: Boolean(payload.public),
+      archivedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `archives/${id}`);
+  }
+}
+
 export async function deleteArchive(id: string) {
   try {
     await deleteDoc(doc(db, 'archives', id));
@@ -1276,5 +1311,48 @@ export async function deleteScheduleEvent(id: string) {
     await deleteDoc(doc(db, 'scheduleEvents', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `scheduleEvents/${id}`);
+  }
+}
+
+// ---------- Hall of Fame Records (Admin overrides & custom records) ----------
+export async function saveHallRecord(input: {
+  id?: string;
+  title: string;
+  value: string;
+  subtitle: string;
+  countryCode: string;
+  countryNameUk: string;
+  tone: HallRecordTone;
+  order: number;
+  public: boolean;
+}) {
+  const id = input.id ? safeId(input.id) : `rec_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  const cleanCode = clampStr(input.countryCode, 4).toUpperCase().replace(/[^A-Z]/g, '');
+  const tone: HallRecordTone = ['gold', 'accent', 'ok', 'warn'].includes(input.tone)
+    ? input.tone
+    : 'gold';
+  try {
+    await setDoc(doc(db, 'hallRecords', id), {
+      title: clampStr(input.title, 80) || 'Рекорд',
+      value: clampStr(input.value, 60) || '—',
+      subtitle: clampStr(input.subtitle, 160),
+      countryCode: cleanCode,
+      countryNameUk: clampStr(input.countryNameUk, 60),
+      tone,
+      order: Math.max(0, Math.min(100, Math.round(Number(input.order) || 0))),
+      public: Boolean(input.public),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `hallRecords/${id}`);
+  }
+}
+
+export async function deleteHallRecord(id: string) {
+  const safe = safeId(id);
+  try {
+    await deleteDoc(doc(db, 'hallRecords', safe));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `hallRecords/${safe}`);
   }
 }

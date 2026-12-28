@@ -35,6 +35,7 @@ import {
   FirestoreCountry,
   FirestoreJuryVote,
   FirestoreTeleVote,
+  HallRecord,
   NewsPost,
   PersistentContestConfig,
   ScheduleEvent,
@@ -76,6 +77,7 @@ interface FirebaseContextValue {
   countryHistories: CountryHistoryRecord[];
   entryReactions: Record<string, EntryReaction>;
   scheduleEvents: ScheduleEvent[];
+  hallRecords: HallRecord[];
   juryVotes: FirestoreJuryVote[];
   teleVotes: FirestoreTeleVote[];
   complaints: ComplaintItem[];
@@ -131,6 +133,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [countryHistories, setCountryHistories] = useState<CountryHistoryRecord[]>([]);
   const [entryReactions, setEntryReactions] = useState<Record<string, EntryReaction>>({});
   const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>([]);
+  const [hallRecords, setHallRecords] = useState<HallRecord[]>([]);
   const [juryVotes, setJuryVotes] = useState<FirestoreJuryVote[]>([]);
   const [teleVotes, setTeleVotes] = useState<FirestoreTeleVote[]>([]);
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
@@ -801,6 +804,24 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, isAdmin]);
 
+  // Hall of Fame Records (admin overrides & custom records)
+  useEffect(() => {
+    if (!authReady) return;
+    const q = isAdmin
+      ? query(collection(db, 'hallRecords'), limit(50))
+      : query(collection(db, 'hallRecords'), where('public', '==', true), limit(50));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<HallRecord, 'id'>) }))
+          .sort((a, b) => a.order - b.order);
+        setHallRecords(list);
+      },
+      (err) => console.error('Hall records listener error:', err)
+    );
+  }, [authReady, isAdmin]);
+
   // Jury votes (live leaderboard)
   useEffect(() => {
     if (!authReady) return;
@@ -911,6 +932,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         countryHistories,
         entryReactions,
         scheduleEvents,
+        hallRecords,
         juryVotes,
         teleVotes,
         complaints,

@@ -6,6 +6,20 @@ export type ContestStatus = 'upcoming' | 'registration' | 'active' | 'finished';
 export type NewsCategory = 'announcement' | 'results' | 'rules' | 'schedule';
 export type ComplaintCategory = 'rules' | 'technical' | 'organization' | 'participant' | 'other';
 export type ComplaintStatus = 'new' | 'in_review' | 'resolved' | 'rejected';
+export type HallRecordTone = 'gold' | 'accent' | 'ok' | 'warn';
+
+export interface HallRecord {
+  id: string;
+  title: string;
+  value: string;
+  subtitle: string;
+  countryCode: string;
+  countryNameUk: string;
+  tone: HallRecordTone;
+  order: number;
+  public: boolean;
+  updatedAt?: Timestamp;
+}
 
 export interface PersistentContestConfig {
   contestName: string;

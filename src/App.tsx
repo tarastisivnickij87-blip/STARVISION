@@ -365,7 +365,7 @@ export default function App() {
               notify={notify}
             />
           )}
-          {tab === 'records' && <RecordsStatsView />}
+          {tab === 'records' && <RecordsStatsView notify={notify} />}
           {tab === 'extras' && (
             <InteractiveExtrasView
               initialSubTab={extrasSubTab}
@@ -388,7 +388,7 @@ export default function App() {
           )}
           {tab === 'chats' && <ChatsView onSignIn={handleSignIn} notify={notify} />}
           {tab === 'voting' && <VotingView onSignIn={handleSignIn} notify={notify} />}
-          {tab === 'results' && <LeaderboardView />}
+          {tab === 'results' && <LeaderboardView notify={notify} />}
           {tab === 'complaints' && (
             <ComplaintsView
               onSignIn={handleSignIn}

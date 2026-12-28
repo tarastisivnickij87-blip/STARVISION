@@ -92,6 +92,14 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
+  const [creatingArchiveMeta, setCreatingArchiveMeta] = useState<{
+    linkHistory?: ContestHistoryRecord;
+    title?: string;
+    contestName?: string;
+    contestYear?: string;
+    hostCity?: string;
+    hostCountry?: string;
+  } | null>(null);
   const [confirmDeleteArchiveId, setConfirmDeleteArchiveId] = useState<string | null>(null);
 
   const currentStanding = useMemo(
@@ -270,14 +278,31 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
         </div>
 
         {isAdmin && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer shrink-0"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Додати запис історії</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() =>
+                setCreatingArchiveMeta({
+                  contestName: config.contestName,
+                  contestYear: config.contestYear,
+                  hostCity: config.hostCity,
+                  hostCountry: config.hostCountry,
+                })
+              }
+              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+            >
+              <ListOrdered className="w-4 h-4 text-[var(--accent)]" />
+              <span>Додати результати сезону</span>
+            </button>
+            <button
+              type="button"
+              onClick={openCreate}
+              className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Додати запис історії</span>
+            </button>
+          </div>
         )}
       </div>
 
@@ -447,6 +472,26 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
                       >
                         <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
                         <span>Учасники й місця</span>
+                      </button>
+                    )}
+                    {isAdmin && !ed.archive && ed.history && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCreatingArchiveMeta({
+                            linkHistory: ed.history,
+                            title: ed.title,
+                            contestName: ed.title,
+                            contestYear: ed.year,
+                            hostCity: ed.hostCity,
+                            hostCountry: ed.hostCountry,
+                          })
+                        }
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
+                        title="Створити таблицю балів і місць для цього випуску"
+                      >
+                        <Plus className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>Додати результати</span>
                       </button>
                     )}
                     {isAdmin && (
@@ -863,6 +908,35 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
         <ArchiveSeasonEditorModal
           archive={editingArchive}
           onClose={() => setEditingArchive(null)}
+          notify={notify}
+        />
+      )}
+      {creatingArchiveMeta && isAdmin && (
+        <ArchiveSeasonEditorModal
+          archive={null}
+          initialMeta={creatingArchiveMeta}
+          onCreated={async (newArchiveId) => {
+            const hist = creatingArchiveMeta.linkHistory;
+            if (!hist) return;
+            await saveContestHistory({
+              id: hist.id,
+              archiveId: newArchiveId,
+              contestName: hist.contestName,
+              edition: hist.edition,
+              year: hist.year,
+              slogan: hist.slogan,
+              hostCity: hist.hostCity,
+              hostCountry: hist.hostCountry,
+              hostCountryCode: hist.hostCountryCode,
+              stages: hist.stages,
+              brandingNotes: hist.brandingNotes,
+              trophyTitle: hist.trophyTitle,
+              keyMoments: hist.keyMoments,
+              participantsSummary: hist.participantsSummary,
+              public: hist.public,
+            });
+          }}
+          onClose={() => setCreatingArchiveMeta(null)}
           notify={notify}
         />
       )}

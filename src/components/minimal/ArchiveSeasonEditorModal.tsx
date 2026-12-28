@@ -1,14 +1,22 @@
 import { FormEvent, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpDown, Plus, Trash2, Trophy, X } from 'lucide-react';
-import { updateArchiveDetails } from '../../lib/firestoreService';
+import { createManualArchive, updateArchiveDetails } from '../../lib/firestoreService';
 import { FirestoreArchive } from '../../lib/firestoreTypes';
 import { COUNTRY_LOOKUP } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 
 interface ArchiveSeasonEditorModalProps {
-  archive: FirestoreArchive;
+  archive?: FirestoreArchive | null;
+  initialMeta?: {
+    title?: string;
+    contestName?: string;
+    contestYear?: string;
+    hostCity?: string;
+    hostCountry?: string;
+  };
+  onCreated?: (newArchiveId: string) => void | Promise<void>;
   onClose: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
@@ -17,19 +25,28 @@ type EditableRow = FirestoreArchive['standings'][number];
 
 export function ArchiveSeasonEditorModal({
   archive,
+  initialMeta,
+  onCreated,
   onClose,
   notify,
 }: ArchiveSeasonEditorModalProps) {
-  const [title, setTitle] = useState(archive.title);
-  const [contestName, setContestName] = useState(archive.contestName);
-  const [contestYear, setContestYear] = useState(archive.contestYear);
-  const [hostCity, setHostCity] = useState(archive.hostCity);
-  const [hostCountry, setHostCountry] = useState(archive.hostCountry);
-  const [juryBallotsCount, setJuryBallotsCount] = useState(archive.juryBallotsCount);
-  const [teleBallotsCount, setTeleBallotsCount] = useState(archive.teleBallotsCount);
-  const [isPublic, setIsPublic] = useState(archive.public);
+  const isCreate = !archive;
+  const [title, setTitle] = useState(archive?.title || initialMeta?.title || '');
+  const [contestName, setContestName] = useState(
+    archive?.contestName || initialMeta?.contestName || 'STAR VISION'
+  );
+  const [contestYear, setContestYear] = useState(
+    archive?.contestYear || initialMeta?.contestYear || String(new Date().getFullYear())
+  );
+  const [hostCity, setHostCity] = useState(archive?.hostCity || initialMeta?.hostCity || '');
+  const [hostCountry, setHostCountry] = useState(
+    archive?.hostCountry || initialMeta?.hostCountry || ''
+  );
+  const [juryBallotsCount, setJuryBallotsCount] = useState(archive?.juryBallotsCount || 0);
+  const [teleBallotsCount, setTeleBallotsCount] = useState(archive?.teleBallotsCount || 0);
+  const [isPublic, setIsPublic] = useState(archive ? archive.public : true);
   const [rows, setRows] = useState<EditableRow[]>(() =>
-    archive.standings.map((r) => ({ ...r }))
+    archive ? archive.standings.map((r) => ({ ...r })) : []
   );
   const [saving, setSaving] = useState(false);
 
@@ -108,22 +125,42 @@ export function ArchiveSeasonEditorModal({
         if (a.rank !== b.rank) return a.rank - b.rank;
         return b.totalPoints - a.totalPoints;
       });
-      await updateArchiveDetails(archive.id, {
-        title: title.trim(),
-        contestName: contestName.trim() || title.trim(),
-        contestYear: contestYear.trim() || String(new Date().getFullYear()),
-        hostCity: hostCity.trim(),
-        hostCountry: hostCountry.trim(),
-        standings: ordered,
-        juryBallotsCount,
-        teleBallotsCount,
-        public: isPublic,
-      });
-      notify(
-        'success',
-        'Сезон збережено',
-        'Оновлені учасники, місця та бали автоматично відобразилися в архіві, на карті й у рекордах.'
-      );
+      if (isCreate) {
+        const newId = await createManualArchive({
+          title: title.trim(),
+          contestName: contestName.trim() || title.trim(),
+          contestYear: contestYear.trim() || String(new Date().getFullYear()),
+          hostCity: hostCity.trim(),
+          hostCountry: hostCountry.trim(),
+          standings: ordered,
+          juryBallotsCount,
+          teleBallotsCount,
+          public: isPublic,
+        });
+        await onCreated?.(newId);
+        notify(
+          'success',
+          'Сезон створено',
+          'Новий сезон із результатами додано в архів, на карту та в рекорди.'
+        );
+      } else {
+        await updateArchiveDetails(archive.id, {
+          title: title.trim(),
+          contestName: contestName.trim() || title.trim(),
+          contestYear: contestYear.trim() || String(new Date().getFullYear()),
+          hostCity: hostCity.trim(),
+          hostCountry: hostCountry.trim(),
+          standings: ordered,
+          juryBallotsCount,
+          teleBallotsCount,
+          public: isPublic,
+        });
+        notify(
+          'success',
+          'Сезон збережено',
+          'Оновлені учасники, місця та бали автоматично відобразилися в архіві, на карті й у рекордах.'
+        );
+      }
       onClose();
     } catch (err) {
       notify(
@@ -155,7 +192,11 @@ export function ArchiveSeasonEditorModal({
           <div className="min-w-0">
             <h2 className="font-display text-lg font-extrabold text-[var(--ink)] flex items-center gap-2 truncate">
               <Trophy className="w-5 h-5 text-[var(--gold)] shrink-0" />
-              <span className="truncate">Редагувати сезон та учасників: {archive.title}</span>
+              <span className="truncate">
+                {isCreate
+                  ? 'Новий архівний сезон із результатами'
+                  : `Редагувати сезон та учасників: ${archive.title}`}
+              </span>
             </h2>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5">
               Переможець сезону, кольори на карті та статистика оновлюються автоматично за 1-м місцем.

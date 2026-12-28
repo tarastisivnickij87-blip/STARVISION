@@ -1,14 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Lock, Trophy } from 'lucide-react';
+import { Lock, Pencil, Trophy } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
-import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
+import { computeFirestoreLeaderboard, FirestoreArchive } from '../../lib/firestoreTypes';
+import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
+import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
 
-export function LeaderboardView() {
+interface LeaderboardViewProps {
+  notify?: (kind: NotificationKind, title: string, message: string) => void;
+}
+
+export function LeaderboardView({ notify }: LeaderboardViewProps) {
   const { config, countries, juryVotes, teleVotes, archives, isAdmin } = useFirebase();
   const [tab, setTab] = useState<'combined' | 'jury' | 'tele' | 'archive'>('combined');
   const [selectedArchiveId, setSelectedArchiveId] = useState<string>('');
+  const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
 
   useEffect(() => {
     if (archives.length > 0 && !archives.some((a) => a.id === selectedArchiveId)) {
@@ -140,10 +147,22 @@ export function LeaderboardView() {
                       </div>
                     </div>
 
-                    <div className="text-right font-tabular">
-                      <div className="text-[11px] text-[var(--ink-muted)]">Переможний бал</div>
-                      <div className="text-2xl font-bold text-[var(--accent)]">
-                        {selectedArchive.winnerTotalPoints}
+                    <div className="flex items-center gap-4">
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingArchive(selectedArchive)}
+                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>Змінити результати</span>
+                        </button>
+                      )}
+                      <div className="text-right font-tabular">
+                        <div className="text-[11px] text-[var(--ink-muted)]">Переможний бал</div>
+                        <div className="text-2xl font-bold text-[var(--accent)]">
+                          {selectedArchive.winnerTotalPoints}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -308,6 +327,13 @@ export function LeaderboardView() {
             </div>
           </ScrollReveal>
         </div>
+      )}
+      {editingArchive && isAdmin && (
+        <ArchiveSeasonEditorModal
+          archive={editingArchive}
+          onClose={() => setEditingArchive(null)}
+          notify={notify ?? (() => {})}
+        />
       )}
     </div>
   );

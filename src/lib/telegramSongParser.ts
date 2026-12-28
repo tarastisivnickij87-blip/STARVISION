@@ -260,6 +260,85 @@ export function isPastSeasonSong(
   return false;
 }
 
+const IGNORED_META_TAGS = new Set([
+  'newcountry',
+  'new_country',
+  'new-country',
+  'пісня',
+  'song',
+  'заявка',
+  'entry',
+  'учасник',
+  'participant',
+  'starvision',
+  'сезон',
+  'season',
+]);
+
+export function hasNewCountryTag(text: string): boolean {
+  return /#new[_\-]?country\b/i.test(text || '');
+}
+
+function normalizeTagToken(raw: string): string {
+  return raw.replace(/^#/, '').replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function isMetaTag(rawTag: string): boolean {
+  const bare = rawTag.replace(/^#/, '').toLowerCase();
+  if (!bare) return true;
+  if (IGNORED_META_TAGS.has(bare)) return true;
+  if (/^sv\d{1,2}$/i.test(bare)) return true;
+  if (/^star\s*vision\d{0,2}$/i.test(bare)) return true;
+  if (/^(?:сезон|season)\d{1,2}$/i.test(bare)) return true;
+  if (/^20[12]\d$/.test(bare)) return true;
+  return false;
+}
+
+function findCountryFromTag(tagValue: string): { code: string; uk: string; en: string } | null {
+  const cleaned = tagValue.trim();
+  if (!cleaned) return null;
+  if (/^[A-Za-z]{2}$/.test(cleaned)) {
+    const upper = cleaned.toUpperCase();
+    const byCode = COUNTRY_LOOKUP.find((c) => c.code === upper);
+    if (byCode) return byCode;
+  }
+  const lower = cleaned.toLowerCase().replace(/’/g, "'");
+  const exact = COUNTRY_LOOKUP.find(
+    (c) =>
+      c.uk.toLowerCase().replace(/’/g, "'") === lower ||
+      c.en.toLowerCase() === lower ||
+      c.uk.toLowerCase().replace(/['’\s-]+/g, '') === lower.replace(/['’\s-]+/g, '') ||
+      c.en.toLowerCase().replace(/[\s-]+/g, '') === lower.replace(/[\s-]+/g, '')
+  );
+  if (exact) return exact;
+  return findCountryMatch(cleaned);
+}
+
+function extractHashtagEntry(text: string): {
+  country: { code: string; uk: string; en: string } | null;
+  details: string[];
+} {
+  const rawTags = text.match(/#[\p{L}\p{N}_-]+/gu) || [];
+  let country: { code: string; uk: string; en: string } | null = null;
+  const details: string[] = [];
+
+  for (const tag of rawTags) {
+    if (isMetaTag(tag)) continue;
+    const value = normalizeTagToken(tag);
+    if (!value) continue;
+    if (!country) {
+      const matched = findCountryFromTag(value);
+      if (matched) {
+        country = matched;
+        continue;
+      }
+    }
+    details.push(value);
+  }
+
+  return { country, details };
+}
+
 export function parseSongRecord(input: {
   messageId: number;
   text: string;
@@ -273,10 +352,19 @@ export function parseSongRecord(input: {
     proxyUrl?: string;
   };
   fallbackSeason?: string;
+  requireNewCountryTag?: boolean;
 }): ParsedTelegramSong | null {
   const text = (input.text || '').trim();
   const audio = input.audio;
-  const country = findCountryMatch(text);
+  const hasTagGate = hasNewCountryTag(text);
+
+  // Live Telegram channel posts only count as new participants when tagged with #newcountry
+  if (input.requireNewCountryTag && !hasTagGate) {
+    return null;
+  }
+
+  const tagEntry = extractHashtagEntry(text);
+  const country = tagEntry.country || findCountryMatch(text);
   const meta = extractSeasonMeta(text, input.publishedAt);
   const season = meta.season || input.fallbackSeason;
 
@@ -286,7 +374,7 @@ export function parseSongRecord(input: {
   const songLabel = text.match(/(?:пісня|трек|композиція|song|track|title)\s*[:—–-]\s*([^\n]+)/i)?.[1]?.trim();
 
   if (artistLabel && songLabel) {
-    const resolvedCountry = countryLabel ? findCountryMatch(countryLabel) : country;
+    const resolvedCountry = countryLabel ? findCountryFromTag(countryLabel) : country;
     const code = resolvedCountry?.code || (countryLabel?.match(/^[A-Za-z]{2,4}$/)?.[0].toUpperCase() || 'XX');
     return {
       id: `song_${input.messageId}`,
@@ -330,8 +418,8 @@ export function parseSongRecord(input: {
         countryCode: country?.code || 'XX',
         countryNameUk: country?.uk || 'Учасник',
         countryNameEn: country?.en || 'Entry',
-        artist: (artist || 'Невідомий артист').slice(0, 80),
-        songTitle: (songTitle || 'Пісня').slice(0, 100),
+        artist: (artist || tagEntry.details[0] || 'Невідомий артист').slice(0, 80),
+        songTitle: (songTitle || tagEntry.details.slice(1).join(' ') || 'Пісня').slice(0, 100),
         duration: formatDurationSec(audio.duration),
         season,
         year: meta.year,
@@ -346,16 +434,47 @@ export function parseSongRecord(input: {
     }
   }
 
-  // 3. Single-line pattern with flag emoji or hashtag: "🇺🇦 Україна — Artist - Song"
-  const hasSongSignal = Boolean(flagEmojiToCode(text)) || /#(?:пісня|song|заявка|entry)\b/i.test(text);
+  // 3. Hashtag-first format when #newcountry is explicitly present with detail tags:
+  // e.g. "#newcountry #Україна #Kalush #Stefania" or "#newcountry #vietnam #Sơn_Tùng #Lạc_Trôi #SV09"
+  if (hasTagGate && (country || tagEntry.details.length > 0) && tagEntry.details.length >= 1) {
+    const resolvedCountry = country || { code: 'XX', uk: tagEntry.details[0] || 'Учасник', en: tagEntry.details[0] || 'Entry' };
+    const remaining = country ? tagEntry.details : tagEntry.details.slice(1);
+    const artistFromTags = remaining[0] || artistLabel || resolvedCountry.uk;
+    const songFromTags =
+      remaining.slice(1).join(' ') || songLabel || 'Нова заявка';
+    return {
+      id: `song_${input.messageId}`,
+      messageId: input.messageId,
+      countryCode: resolvedCountry.code,
+      countryNameUk: resolvedCountry.uk.slice(0, 60),
+      countryNameEn: resolvedCountry.en.slice(0, 60),
+      artist: artistFromTags.slice(0, 80),
+      songTitle: songFromTags.replace(/^[«"'„]+|[»"'“]+$/g, '').trim().slice(0, 100),
+      duration: formatDurationSec(audio?.duration),
+      season,
+      year: meta.year,
+      rank: meta.rank,
+      points: meta.points,
+      juryPoints: meta.juryPoints,
+      telePoints: meta.telePoints,
+      audioProxyUrl: audio?.proxyUrl,
+      postUrl: input.postUrl,
+      publishedAt: input.publishedAt,
+    };
+  }
+
+  // 4. Single-line pattern with flag emoji or hashtag: "🇺🇦 Україна — Artist - Song"
+  const hasSongSignal =
+    hasTagGate || Boolean(flagEmojiToCode(text)) || /#(?:пісня|song|заявка|entry)\b/i.test(text);
   if (hasSongSignal && country) {
     const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
-    for (const line of lines.slice(0, 4)) {
+    for (const line of lines.slice(0, 6)) {
       const cleaned = line
         .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, '')
-        .replace(/#\S+/g, '')
+        .replace(/#[\p{L}\p{N}_-]+/gu, '')
         .replace(/^\d{1,2}[.)]\s*/, '')
         .trim();
+      if (!cleaned) continue;
       const parts = cleaned.split(/\s*[—–-]\s*/).map((p) => p.trim()).filter(Boolean);
       if (parts.length >= 3) {
         return {
@@ -400,6 +519,29 @@ export function parseSongRecord(input: {
         };
       }
     }
+  }
+
+  // 5. Minimal #newcountry + country tag fallback (no artist/song tags or dashed line yet)
+  if (hasTagGate && country) {
+    return {
+      id: `song_${input.messageId}`,
+      messageId: input.messageId,
+      countryCode: country.code,
+      countryNameUk: country.uk.slice(0, 60),
+      countryNameEn: country.en.slice(0, 60),
+      artist: (artistLabel || country.uk).slice(0, 80),
+      songTitle: (songLabel || 'Нова заявка').replace(/^[«"'„]+|[»"'“]+$/g, '').trim().slice(0, 100),
+      duration: formatDurationSec(audio?.duration),
+      season,
+      year: meta.year,
+      rank: meta.rank,
+      points: meta.points,
+      juryPoints: meta.juryPoints,
+      telePoints: meta.telePoints,
+      audioProxyUrl: audio?.proxyUrl,
+      postUrl: input.postUrl,
+      publishedAt: input.publishedAt,
+    };
   }
 
   return null;

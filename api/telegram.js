@@ -4476,17 +4476,86 @@ function extractSeasonMeta(text, publishedAt) {
   const telePoints = teleMatch ? Math.max(0, Number(teleMatch[1])) : void 0;
   return { season, year, rank, points, juryPoints, telePoints };
 }
+var IGNORED_META_TAGS = /* @__PURE__ */ new Set([
+  "newcountry",
+  "new_country",
+  "new-country",
+  "\u043F\u0456\u0441\u043D\u044F",
+  "song",
+  "\u0437\u0430\u044F\u0432\u043A\u0430",
+  "entry",
+  "\u0443\u0447\u0430\u0441\u043D\u0438\u043A",
+  "participant",
+  "starvision",
+  "\u0441\u0435\u0437\u043E\u043D",
+  "season"
+]);
+function hasNewCountryTag(text) {
+  return /#new[_\-]?country\b/i.test(text || "");
+}
+function normalizeTagToken(raw) {
+  return raw.replace(/^#/, "").replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function isMetaTag(rawTag) {
+  const bare = rawTag.replace(/^#/, "").toLowerCase();
+  if (!bare) return true;
+  if (IGNORED_META_TAGS.has(bare)) return true;
+  if (/^sv\d{1,2}$/i.test(bare)) return true;
+  if (/^star\s*vision\d{0,2}$/i.test(bare)) return true;
+  if (/^(?:сезон|season)\d{1,2}$/i.test(bare)) return true;
+  if (/^20[12]\d$/.test(bare)) return true;
+  return false;
+}
+function findCountryFromTag(tagValue) {
+  const cleaned = tagValue.trim();
+  if (!cleaned) return null;
+  if (/^[A-Za-z]{2}$/.test(cleaned)) {
+    const upper = cleaned.toUpperCase();
+    const byCode = COUNTRY_LOOKUP.find((c) => c.code === upper);
+    if (byCode) return byCode;
+  }
+  const lower = cleaned.toLowerCase().replace(/’/g, "'");
+  const exact = COUNTRY_LOOKUP.find(
+    (c) => c.uk.toLowerCase().replace(/’/g, "'") === lower || c.en.toLowerCase() === lower || c.uk.toLowerCase().replace(/['’\s-]+/g, "") === lower.replace(/['’\s-]+/g, "") || c.en.toLowerCase().replace(/[\s-]+/g, "") === lower.replace(/[\s-]+/g, "")
+  );
+  if (exact) return exact;
+  return findCountryMatch(cleaned);
+}
+function extractHashtagEntry(text) {
+  const rawTags = text.match(/#[\p{L}\p{N}_-]+/gu) || [];
+  let country = null;
+  const details = [];
+  for (const tag of rawTags) {
+    if (isMetaTag(tag)) continue;
+    const value = normalizeTagToken(tag);
+    if (!value) continue;
+    if (!country) {
+      const matched = findCountryFromTag(value);
+      if (matched) {
+        country = matched;
+        continue;
+      }
+    }
+    details.push(value);
+  }
+  return { country, details };
+}
 function parseSongRecord(input) {
   const text = (input.text || "").trim();
   const audio = input.audio;
-  const country = findCountryMatch(text);
+  const hasTagGate = hasNewCountryTag(text);
+  if (input.requireNewCountryTag && !hasTagGate) {
+    return null;
+  }
+  const tagEntry = extractHashtagEntry(text);
+  const country = tagEntry.country || findCountryMatch(text);
   const meta = extractSeasonMeta(text, input.publishedAt);
   const season = meta.season || input.fallbackSeason;
   const countryLabel = text.match(/(?:країна|country)\s*[:—–-]\s*([^\n]+)/i)?.[1]?.trim();
   const artistLabel = text.match(/(?:артист|виконавець|artist|singer)\s*[:—–-]\s*([^\n]+)/i)?.[1]?.trim();
   const songLabel = text.match(/(?:пісня|трек|композиція|song|track|title)\s*[:—–-]\s*([^\n]+)/i)?.[1]?.trim();
   if (artistLabel && songLabel) {
-    const resolvedCountry = countryLabel ? findCountryMatch(countryLabel) : country;
+    const resolvedCountry = countryLabel ? findCountryFromTag(countryLabel) : country;
     const code = resolvedCountry?.code || (countryLabel?.match(/^[A-Za-z]{2,4}$/)?.[0].toUpperCase() || "XX");
     return {
       id: `song_${input.messageId}`,
@@ -4528,8 +4597,8 @@ function parseSongRecord(input) {
         countryCode: country?.code || "XX",
         countryNameUk: country?.uk || "\u0423\u0447\u0430\u0441\u043D\u0438\u043A",
         countryNameEn: country?.en || "Entry",
-        artist: (artist || "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0430\u0440\u0442\u0438\u0441\u0442").slice(0, 80),
-        songTitle: (songTitle || "\u041F\u0456\u0441\u043D\u044F").slice(0, 100),
+        artist: (artist || tagEntry.details[0] || "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0430\u0440\u0442\u0438\u0441\u0442").slice(0, 80),
+        songTitle: (songTitle || tagEntry.details.slice(1).join(" ") || "\u041F\u0456\u0441\u043D\u044F").slice(0, 100),
         duration: formatDurationSec(audio.duration),
         season,
         year: meta.year,
@@ -4543,11 +4612,37 @@ function parseSongRecord(input) {
       };
     }
   }
-  const hasSongSignal = Boolean(flagEmojiToCode(text)) || /#(?:пісня|song|заявка|entry)\b/i.test(text);
+  if (hasTagGate && (country || tagEntry.details.length > 0) && tagEntry.details.length >= 1) {
+    const resolvedCountry = country || { code: "XX", uk: tagEntry.details[0] || "\u0423\u0447\u0430\u0441\u043D\u0438\u043A", en: tagEntry.details[0] || "Entry" };
+    const remaining = country ? tagEntry.details : tagEntry.details.slice(1);
+    const artistFromTags = remaining[0] || artistLabel || resolvedCountry.uk;
+    const songFromTags = remaining.slice(1).join(" ") || songLabel || "\u041D\u043E\u0432\u0430 \u0437\u0430\u044F\u0432\u043A\u0430";
+    return {
+      id: `song_${input.messageId}`,
+      messageId: input.messageId,
+      countryCode: resolvedCountry.code,
+      countryNameUk: resolvedCountry.uk.slice(0, 60),
+      countryNameEn: resolvedCountry.en.slice(0, 60),
+      artist: artistFromTags.slice(0, 80),
+      songTitle: songFromTags.replace(/^[«"'„]+|[»"'“]+$/g, "").trim().slice(0, 100),
+      duration: formatDurationSec(audio?.duration),
+      season,
+      year: meta.year,
+      rank: meta.rank,
+      points: meta.points,
+      juryPoints: meta.juryPoints,
+      telePoints: meta.telePoints,
+      audioProxyUrl: audio?.proxyUrl,
+      postUrl: input.postUrl,
+      publishedAt: input.publishedAt
+    };
+  }
+  const hasSongSignal = hasTagGate || Boolean(flagEmojiToCode(text)) || /#(?:пісня|song|заявка|entry)\b/i.test(text);
   if (hasSongSignal && country) {
     const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-    for (const line of lines.slice(0, 4)) {
-      const cleaned = line.replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, "").replace(/#\S+/g, "").replace(/^\d{1,2}[.)]\s*/, "").trim();
+    for (const line of lines.slice(0, 6)) {
+      const cleaned = line.replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, "").replace(/#[\p{L}\p{N}_-]+/gu, "").replace(/^\d{1,2}[.)]\s*/, "").trim();
+      if (!cleaned) continue;
       const parts = cleaned.split(/\s*[—–-]\s*/).map((p) => p.trim()).filter(Boolean);
       if (parts.length >= 3) {
         return {
@@ -4592,6 +4687,27 @@ function parseSongRecord(input) {
         };
       }
     }
+  }
+  if (hasTagGate && country) {
+    return {
+      id: `song_${input.messageId}`,
+      messageId: input.messageId,
+      countryCode: country.code,
+      countryNameUk: country.uk.slice(0, 60),
+      countryNameEn: country.en.slice(0, 60),
+      artist: (artistLabel || country.uk).slice(0, 80),
+      songTitle: (songLabel || "\u041D\u043E\u0432\u0430 \u0437\u0430\u044F\u0432\u043A\u0430").replace(/^[«"'„]+|[»"'“]+$/g, "").trim().slice(0, 100),
+      duration: formatDurationSec(audio?.duration),
+      season,
+      year: meta.year,
+      rank: meta.rank,
+      points: meta.points,
+      juryPoints: meta.juryPoints,
+      telePoints: meta.telePoints,
+      audioProxyUrl: audio?.proxyUrl,
+      postUrl: input.postUrl,
+      publishedAt: input.publishedAt
+    };
   }
   return null;
 }
@@ -4928,6 +5044,7 @@ function parseSongFromPost(post) {
     text: post.text || "",
     publishedAt: post.publishedAt,
     postUrl: post.postUrl,
+    requireNewCountryTag: true,
     audio: audio ? {
       performer: audio.performer,
       title: audio.title,
@@ -4989,6 +5106,15 @@ var TelegramService = class {
       }
       const raw = fs.readFileSync(readPath, "utf8");
       const parsed = JSON.parse(raw);
+      const loadedPosts = Array.isArray(parsed.posts) ? parsed.posts.slice(0, MAX_POSTS) : [];
+      const detectedSongs = [];
+      for (const post of loadedPosts) {
+        const song = parseSongFromPost(post);
+        if (song) {
+          detectedSongs.push(song);
+          if (detectedSongs.length >= MAX_DETECTED_SONGS) break;
+        }
+      }
       return {
         version: 1,
         lastUpdateId: typeof parsed.lastUpdateId === "number" ? parsed.lastUpdateId : 0,
@@ -4997,8 +5123,8 @@ var TelegramService = class {
         lastSyncMessage: typeof parsed.lastSyncMessage === "string" ? parsed.lastSyncMessage : "",
         channelTitle: typeof parsed.channelTitle === "string" ? parsed.channelTitle : "",
         channelUsername: typeof parsed.channelUsername === "string" ? parsed.channelUsername : "",
-        posts: Array.isArray(parsed.posts) ? parsed.posts.slice(0, MAX_POSTS) : [],
-        detectedSongs: Array.isArray(parsed.detectedSongs) ? parsed.detectedSongs.slice(0, MAX_DETECTED_SONGS) : [],
+        posts: loadedPosts,
+        detectedSongs,
         activeDesign: parsed.activeDesign || null,
         designHistory: Array.isArray(parsed.designHistory) ? parsed.designHistory.slice(0, 20) : []
       };
@@ -5193,6 +5319,7 @@ var TelegramService = class {
       this.state.posts = this.state.posts.slice(0, MAX_POSTS);
     }
     const parsedSong = parseSongFromPost(record);
+    const targetSongId = `song_${record.messageId}`;
     if (parsedSong) {
       const sIdx = this.state.detectedSongs.findIndex((s) => s.id === parsedSong.id);
       if (sIdx !== -1) {
@@ -5201,6 +5328,8 @@ var TelegramService = class {
         this.state.detectedSongs.unshift(parsedSong);
       }
       this.state.detectedSongs = this.state.detectedSongs.slice(0, MAX_DETECTED_SONGS);
+    } else {
+      this.state.detectedSongs = this.state.detectedSongs.filter((s) => s.id !== targetSongId);
     }
     return true;
   }
@@ -5387,7 +5516,8 @@ var TelegramService = class {
               parseSongRecord({
                 messageId: update.message.message_id,
                 text: rawText,
-                publishedAt: new Date(safeFwdMs).toISOString()
+                publishedAt: new Date(safeFwdMs).toISOString(),
+                requireNewCountryTag: true
               })
             );
             if (!looksLikeSlashCmd && (hasMedia || rawText.length >= 15 || hasSong)) {

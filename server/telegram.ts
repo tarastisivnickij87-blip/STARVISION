@@ -602,6 +602,7 @@ function parseSongFromPost(post: TelegramPost): TelegramDetectedSong | null {
     text: post.text || '',
     publishedAt: post.publishedAt,
     postUrl: post.postUrl,
+    requireNewCountryTag: true,
     audio: audio
       ? {
           performer: audio.performer,
@@ -681,6 +682,15 @@ class TelegramService {
       }
       const raw = fs.readFileSync(readPath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<TelegramPersistedState>;
+      const loadedPosts = Array.isArray(parsed.posts) ? parsed.posts.slice(0, MAX_POSTS) : [];
+      const detectedSongs: TelegramDetectedSong[] = [];
+      for (const post of loadedPosts) {
+        const song = parseSongFromPost(post);
+        if (song) {
+          detectedSongs.push(song);
+          if (detectedSongs.length >= MAX_DETECTED_SONGS) break;
+        }
+      }
       return {
         version: 1,
         lastUpdateId: typeof parsed.lastUpdateId === 'number' ? parsed.lastUpdateId : 0,
@@ -689,10 +699,8 @@ class TelegramService {
         lastSyncMessage: typeof parsed.lastSyncMessage === 'string' ? parsed.lastSyncMessage : '',
         channelTitle: typeof parsed.channelTitle === 'string' ? parsed.channelTitle : '',
         channelUsername: typeof parsed.channelUsername === 'string' ? parsed.channelUsername : '',
-        posts: Array.isArray(parsed.posts) ? parsed.posts.slice(0, MAX_POSTS) : [],
-        detectedSongs: Array.isArray(parsed.detectedSongs)
-          ? parsed.detectedSongs.slice(0, MAX_DETECTED_SONGS)
-          : [],
+        posts: loadedPosts,
+        detectedSongs,
         activeDesign: parsed.activeDesign || null,
         designHistory: Array.isArray(parsed.designHistory) ? parsed.designHistory.slice(0, 20) : [],
       };
@@ -951,8 +959,9 @@ class TelegramService {
       this.state.posts = this.state.posts.slice(0, MAX_POSTS);
     }
 
-    // Automatically parse song/audio entry for contest auto-adding
+    // Automatically parse song/audio entry ONLY when tagged with #newcountry
     const parsedSong = parseSongFromPost(record);
+    const targetSongId = `song_${record.messageId}`;
     if (parsedSong) {
       const sIdx = this.state.detectedSongs.findIndex((s) => s.id === parsedSong.id);
       if (sIdx !== -1) {
@@ -961,6 +970,9 @@ class TelegramService {
         this.state.detectedSongs.unshift(parsedSong);
       }
       this.state.detectedSongs = this.state.detectedSongs.slice(0, MAX_DETECTED_SONGS);
+    } else {
+      // Remove stale detected song if post was edited to remove #newcountry
+      this.state.detectedSongs = this.state.detectedSongs.filter((s) => s.id !== targetSongId);
     }
     return true;
   }
@@ -1194,6 +1206,7 @@ class TelegramService {
                 messageId: update.message.message_id,
                 text: rawText,
                 publishedAt: new Date(safeFwdMs).toISOString(),
+                requireNewCountryTag: true,
               })
             );
             if (!looksLikeSlashCmd && (hasMedia || rawText.length >= 15 || hasSong)) {
