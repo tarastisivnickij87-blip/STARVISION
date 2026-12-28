@@ -1,13 +1,18 @@
-import { ArrowRight, Globe, Newspaper, Palette, Pin } from 'lucide-react';
+import { ArrowRight, Globe, Globe2, Newspaper, Palette, Pin, Radio, Sparkles, Trophy } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { formatTimestamp } from '../../lib/firestoreTypes';
 import { ScrollReveal } from '../ScrollReveal';
+import type { ExtrasSubTab } from './InteractiveExtrasView';
 
 export type NavTab =
   | 'home'
+  | 'map'
   | 'archive'
   | 'countries'
   | 'contests'
+  | 'records'
+  | 'extras'
+  | 'telegram'
   | 'chats'
   | 'voting'
   | 'results'
@@ -15,12 +20,18 @@ export type NavTab =
   | 'admin';
 
 interface OverviewViewProps {
-  onNavigate: (tab: NavTab, contestsSubTab?: 'contests' | 'news') => void;
+  onNavigate: (tab: NavTab, contestsSubTab?: 'contests' | 'news', extrasSubTab?: ExtrasSubTab) => void;
   onSignIn: () => void;
   onOpenTheme: () => void;
+  onOpenTelegramAdmin?: () => void;
 }
 
-export function OverviewView({ onNavigate, onSignIn, onOpenTheme }: OverviewViewProps) {
+export function OverviewView({
+  onNavigate,
+  onSignIn,
+  onOpenTheme,
+  onOpenTelegramAdmin,
+}: OverviewViewProps) {
   const {
     user,
     isAdmin,
@@ -188,6 +199,83 @@ export function OverviewView({ onNavigate, onSignIn, onOpenTheme }: OverviewView
             <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">
               {contests.length}
             </div>
+          </button>
+        </section>
+      </ScrollReveal>
+
+      {/* New Features Quick Launch Grid */}
+      <ScrollReveal>
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('map')}
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Globe2 className="w-5 h-5 text-[var(--accent)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              Мапа учасників
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Інтерактивна карта світу: клік по країні відкриває її заявку, історію та реакції.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('records')}
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Trophy className="w-5 h-5 text-[var(--gold)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              Рекорди й статистика
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Лідери за перемогами, балами, участями, найвищими результатами й серіями.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('extras', undefined, 'duplicates')}
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Sparkles className="w-5 h-5 text-[var(--accent)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              Інтерактив
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Дублікати, випадкова пісня, тест «вайб», прогноз Топ-3, мій Топ-5 і розклад.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              isAdmin && onOpenTelegramAdmin ? onOpenTelegramAdmin() : onNavigate('telegram')
+            }
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Radio className="w-5 h-5 text-[var(--accent)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              {isAdmin ? 'Прив’язка Telegram' : 'Telegram-канал'}
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              {isAdmin
+                ? 'Синхронізація каналу кожні 60 с, /new Design та імпорт сезонів STARVISION 01–09.'
+                : 'Свіжі дописи та пісні з офіційного Telegram-каналу (автооновлення кожні 60 с).'}
+            </p>
           </button>
         </section>
       </ScrollReveal>

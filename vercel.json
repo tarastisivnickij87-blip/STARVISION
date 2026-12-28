@@ -1,0 +1,28 @@
+{
+  "buildCommand": "npx vite build",
+  "outputDirectory": "dist",
+  "functions": {
+    "api/telegram.ts": {
+      "maxDuration": 30,
+      "includeFiles": "data/telegram-state.json"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/telegram/media/:fileId",
+      "destination": "/api/telegram?route=media&fileId=:fileId"
+    },
+    {
+      "source": "/api/telegram/design/image",
+      "destination": "/api/telegram?route=design-image"
+    },
+    {
+      "source": "/api/telegram/:route",
+      "destination": "/api/telegram?route=:route"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

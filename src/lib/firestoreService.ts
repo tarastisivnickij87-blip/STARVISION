@@ -9,6 +9,7 @@ import {
   limit,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -38,6 +39,8 @@ import {
   FirestoreVotingCode,
   NewsCategory,
   PersistentContestConfig,
+  ReactionKey,
+  ScheduleStatus,
   UserPublicProfile,
   VoteAllocation,
 } from './firestoreTypes';
@@ -174,6 +177,7 @@ export async function adminUpdateUserRole(
   payload: {
     role: AppUserRole;
     assignedCountryIds: string[];
+    blockedCountryIds?: string[];
     active: boolean;
     notes: string;
   }
@@ -183,6 +187,7 @@ export async function adminUpdateUserRole(
     await updateDoc(ref, {
       role: payload.role,
       assignedCountryIds: payload.assignedCountryIds.slice(0, 30),
+      blockedCountryIds: (payload.blockedCountryIds || []).slice(0, 30),
       active: Boolean(payload.active),
       notes: clampStr(payload.notes, 300),
       updatedAt: serverTimestamp(),
@@ -850,40 +855,164 @@ export async function createArchiveWithId(
   payload: Omit<FirestoreArchive, 'id' | 'archivedAt'>
 ) {
   const id = safeId(customId);
+  const ref = doc(db, 'archives', id);
+  const baseData = {
+    title: clampStr(payload.title, 120) || 'Архівний сезон',
+    contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
+    contestYear: clampStr(payload.contestYear, 12) || String(new Date().getFullYear()),
+    hostCity: clampStr(payload.hostCity, 80),
+    hostCountry: clampStr(payload.hostCountry, 80),
+    winnerCountryId: clampStr(payload.winnerCountryId, 64),
+    winnerCode: clampStr(payload.winnerCode, 4).toUpperCase().replace(/[^A-Z]/g, ''),
+    winnerNameUk: clampStr(payload.winnerNameUk, 60),
+    winnerNameEn: clampStr(payload.winnerNameEn, 60),
+    winnerArtist: clampStr(payload.winnerArtist, 80),
+    winnerSong: clampStr(payload.winnerSong, 100),
+    winnerTotalPoints: Math.max(0, Math.round(Number(payload.winnerTotalPoints) || 0)),
+    standings: payload.standings.slice(0, 60).map((s) => ({
+      rank: Math.max(1, Math.round(Number(s.rank) || 1)),
+      countryId: clampStr(s.countryId, 64),
+      code: clampStr(s.code, 4).toUpperCase().replace(/[^A-Z]/g, '') || 'XX',
+      nameUk: clampStr(s.nameUk, 60) || 'Учасник',
+      nameEn: clampStr(s.nameEn, 60) || 'Entry',
+      artist: clampStr(s.artist, 80) || 'Артист',
+      songTitle: clampStr(s.songTitle, 100) || 'Пісня',
+      juryPoints: Math.max(0, Math.round(Number(s.juryPoints) || 0)),
+      telePoints: Math.max(0, Math.round(Number(s.telePoints) || 0)),
+      totalPoints: Math.max(0, Math.round(Number(s.totalPoints) || 0)),
+    })),
+    juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
+    teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
+    public: Boolean(payload.public),
+  };
+  let isUpdate = false;
   try {
-    await setDoc(doc(db, 'archives', id), {
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      isUpdate = true;
+      await updateDoc(ref, baseData);
+    } else {
+      await setDoc(ref, {
+        ...baseData,
+        archivedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, isUpdate ? OperationType.UPDATE : OperationType.CREATE, `archives/${id}`);
+  }
+}
+
+function sanitizeStandingsList(
+  standings: FirestoreArchive['standings']
+): FirestoreArchive['standings'] {
+  return standings.slice(0, 60).map((s) => {
+    const code = clampStr(s.code, 4).toUpperCase().replace(/[^A-Z]/g, '') || 'XX';
+    const juryPoints = Math.max(0, Math.round(Number(s.juryPoints) || 0));
+    const telePoints = Math.max(0, Math.round(Number(s.telePoints) || 0));
+    const rawTotal = Number(s.totalPoints);
+    const totalPoints = Number.isFinite(rawTotal) && rawTotal >= 0
+      ? Math.round(rawTotal)
+      : juryPoints + telePoints;
+    return {
+      rank: Math.max(1, Math.min(200, Math.round(Number(s.rank) || 1))),
+      countryId: clampStr(s.countryId, 64) || code.toLowerCase(),
+      code,
+      nameUk: clampStr(s.nameUk, 60) || 'Учасник',
+      nameEn: clampStr(s.nameEn, 60) || 'Entry',
+      artist: clampStr(s.artist, 80) || 'Артист',
+      songTitle: clampStr(s.songTitle, 100) || 'Пісня',
+      juryPoints,
+      telePoints,
+      totalPoints,
+    };
+  });
+}
+
+function pickWinnerFromStandings(standings: FirestoreArchive['standings']) {
+  if (standings.length === 0) {
+    return {
+      winnerCountryId: '',
+      winnerCode: '',
+      winnerNameUk: '',
+      winnerNameEn: '',
+      winnerArtist: '',
+      winnerSong: '',
+      winnerTotalPoints: 0,
+    };
+  }
+  const sorted = [...standings].sort((a, b) => {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    return b.totalPoints - a.totalPoints;
+  });
+  const w = sorted[0];
+  return {
+    winnerCountryId: w.countryId,
+    winnerCode: w.code,
+    winnerNameUk: w.nameUk,
+    winnerNameEn: w.nameEn,
+    winnerArtist: w.artist,
+    winnerSong: w.songTitle,
+    winnerTotalPoints: w.totalPoints,
+  };
+}
+
+export async function updateArchiveDetails(
+  archiveId: string,
+  payload: {
+    title: string;
+    contestName: string;
+    contestYear: string;
+    hostCity: string;
+    hostCountry: string;
+    standings: FirestoreArchive['standings'];
+    juryBallotsCount: number;
+    teleBallotsCount: number;
+    public: boolean;
+  }
+) {
+  const id = safeId(archiveId);
+  const standings = sanitizeStandingsList(payload.standings);
+  const winner = pickWinnerFromStandings(standings);
+  try {
+    await updateDoc(doc(db, 'archives', id), {
       title: clampStr(payload.title, 120) || 'Архівний сезон',
       contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
       contestYear: clampStr(payload.contestYear, 12) || String(new Date().getFullYear()),
       hostCity: clampStr(payload.hostCity, 80),
       hostCountry: clampStr(payload.hostCountry, 80),
-      winnerCountryId: clampStr(payload.winnerCountryId, 64),
-      winnerCode: clampStr(payload.winnerCode, 4).toUpperCase().replace(/[^A-Z]/g, ''),
-      winnerNameUk: clampStr(payload.winnerNameUk, 60),
-      winnerNameEn: clampStr(payload.winnerNameEn, 60),
-      winnerArtist: clampStr(payload.winnerArtist, 80),
-      winnerSong: clampStr(payload.winnerSong, 100),
-      winnerTotalPoints: Math.max(0, Math.round(Number(payload.winnerTotalPoints) || 0)),
-      standings: payload.standings.slice(0, 60).map((s) => ({
-        rank: Math.max(1, Math.round(Number(s.rank) || 1)),
-        countryId: clampStr(s.countryId, 64),
-        code: clampStr(s.code, 4).toUpperCase().replace(/[^A-Z]/g, '') || 'XX',
-        nameUk: clampStr(s.nameUk, 60) || 'Учасник',
-        nameEn: clampStr(s.nameEn, 60) || 'Entry',
-        artist: clampStr(s.artist, 80) || 'Артист',
-        songTitle: clampStr(s.songTitle, 100) || 'Пісня',
-        juryPoints: Math.max(0, Math.round(Number(s.juryPoints) || 0)),
-        telePoints: Math.max(0, Math.round(Number(s.telePoints) || 0)),
-        totalPoints: Math.max(0, Math.round(Number(s.totalPoints) || 0)),
-      })),
+      ...winner,
+      standings,
       juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
       teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
       public: Boolean(payload.public),
-      archivedAt: serverTimestamp(),
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `archives/${id}`);
+    handleFirestoreError(err, OperationType.UPDATE, `archives/${id}`);
   }
+}
+
+export async function updateArchiveStandingRow(
+  archive: FirestoreArchive,
+  standingIndex: number,
+  patch: Partial<FirestoreArchive['standings'][number]>
+) {
+  if (standingIndex < 0 || standingIndex >= archive.standings.length) {
+    throw new Error('Запис учасника не знайдено в архіві.');
+  }
+  const nextStandings = archive.standings.map((row, idx) =>
+    idx === standingIndex ? { ...row, ...patch } : row
+  );
+  await updateArchiveDetails(archive.id, {
+    title: archive.title,
+    contestName: archive.contestName,
+    contestYear: archive.contestYear,
+    hostCity: archive.hostCity,
+    hostCountry: archive.hostCountry,
+    standings: nextStandings,
+    juryBallotsCount: archive.juryBallotsCount,
+    teleBallotsCount: archive.teleBallotsCount,
+    public: archive.public,
+  });
 }
 
 export async function deleteArchive(id: string) {
@@ -1045,5 +1174,107 @@ export async function fetchActiveCurators(): Promise<UserPublicProfile[]> {
     return snaps.docs.map((d) => d.data() as UserPublicProfile);
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, 'usersPublic');
+  }
+}
+
+// ---------- Entry Emoji Reaction Wall ----------
+export async function toggleEntryReaction(
+  rawEntryKey: string,
+  reaction: ReactionKey,
+  uid: string
+): Promise<{ fire: boolean; cry: boolean; shock: boolean }> {
+  const entryKey = safeId(rawEntryKey) || 'entry';
+  const counterRef = doc(db, 'entryReactions', entryKey);
+  const voteRef = doc(db, 'entryReactions', entryKey, 'votes', uid);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const [counterSnap, voteSnap] = await Promise.all([tx.get(counterRef), tx.get(voteRef)]);
+      const prevCounts = counterSnap.exists()
+        ? (counterSnap.data() as { fire?: number; cry?: number; shock?: number })
+        : { fire: 0, cry: 0, shock: 0 };
+      const prevVote = voteSnap.exists()
+        ? (voteSnap.data() as { fire?: boolean; cry?: boolean; shock?: boolean })
+        : { fire: false, cry: false, shock: false };
+
+      const nextVote = {
+        fire: Boolean(prevVote.fire),
+        cry: Boolean(prevVote.cry),
+        shock: Boolean(prevVote.shock),
+      };
+      const turningOn = !nextVote[reaction];
+      nextVote[reaction] = turningOn;
+
+      const delta = turningOn ? 1 : -1;
+      const nextCounts = {
+        fire: Math.max(0, Math.min(1000000, Number(prevCounts.fire || 0) + (reaction === 'fire' ? delta : 0))),
+        cry: Math.max(0, Math.min(1000000, Number(prevCounts.cry || 0) + (reaction === 'cry' ? delta : 0))),
+        shock: Math.max(0, Math.min(1000000, Number(prevCounts.shock || 0) + (reaction === 'shock' ? delta : 0))),
+        updatedAt: serverTimestamp(),
+      };
+
+      tx.set(counterRef, nextCounts);
+      tx.set(voteRef, {
+        ...nextVote,
+        updatedAt: serverTimestamp(),
+      });
+      return nextVote;
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `entryReactions/${entryKey}`);
+  }
+}
+
+export async function fetchUserReactionVote(
+  rawEntryKey: string,
+  uid: string
+): Promise<{ fire: boolean; cry: boolean; shock: boolean }> {
+  const entryKey = safeId(rawEntryKey) || 'entry';
+  try {
+    const snap = await getDoc(doc(db, 'entryReactions', entryKey, 'votes', uid));
+    if (!snap.exists()) return { fire: false, cry: false, shock: false };
+    const d = snap.data() as { fire?: boolean; cry?: boolean; shock?: boolean };
+    return { fire: Boolean(d.fire), cry: Boolean(d.cry), shock: Boolean(d.shock) };
+  } catch {
+    return { fire: false, cry: false, shock: false };
+  }
+}
+
+// ---------- Schedule & Timeline Events ----------
+export async function saveScheduleEvent(input: {
+  id?: string;
+  title: string;
+  stage: string;
+  dateLabel: string;
+  startDate: string;
+  endDate: string;
+  status: ScheduleStatus;
+  description: string;
+  order: number;
+  public: boolean;
+}) {
+  const id = input.id ? safeId(input.id) : `evt_${Date.now().toString(36)}`;
+  try {
+    await setDoc(doc(db, 'scheduleEvents', id), {
+      title: clampStr(input.title, 120) || 'Етап конкурсу',
+      stage: clampStr(input.stage, 60) || 'Етап',
+      dateLabel: clampStr(input.dateLabel, 60) || 'TBA',
+      startDate: clampStr(input.startDate, 40),
+      endDate: clampStr(input.endDate, 40),
+      status: input.status,
+      description: clampStr(input.description, 500),
+      order: Math.max(0, Math.min(100, Math.round(Number(input.order) || 0))),
+      public: Boolean(input.public),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `scheduleEvents/${id}`);
+  }
+}
+
+export async function deleteScheduleEvent(id: string) {
+  try {
+    await deleteDoc(doc(db, 'scheduleEvents', id));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `scheduleEvents/${id}`);
   }
 }

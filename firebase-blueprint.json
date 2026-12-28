@@ -51,6 +51,7 @@
         "photoURL": { "type": "string", "maxLength": 400 },
         "role": { "type": "string", "enum": ["participant", "jury", "curator", "admin"] },
         "assignedCountryIds": { "type": "array" },
+        "blockedCountryIds": { "type": "array" },
         "active": { "type": "boolean" },
         "notes": { "type": "string", "maxLength": 300 },
         "joinedAt": { "type": "string", "format": "date-time" },
@@ -311,6 +312,48 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["bgImage", "bgBlur", "bgOpacity", "updatedAt"]
+    },
+    "EntryReaction": {
+      "title": "EntryReaction",
+      "description": "Aggregated public emoji reaction counts (fire, cry, shock) for a participating entry.",
+      "type": "object",
+      "properties": {
+        "fire": { "type": "number" },
+        "cry": { "type": "number" },
+        "shock": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fire", "cry", "shock", "updatedAt"]
+    },
+    "EntryReactionVote": {
+      "title": "EntryReactionVote",
+      "description": "Per-user emoji reaction toggles for a specific entry.",
+      "type": "object",
+      "properties": {
+        "fire": { "type": "boolean" },
+        "cry": { "type": "boolean" },
+        "shock": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fire", "cry", "shock", "updatedAt"]
+    },
+    "ScheduleEvent": {
+      "title": "ScheduleEvent",
+      "description": "Contest stage dates and live status entries for the schedule timeline.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 120 },
+        "stage": { "type": "string", "maxLength": 60 },
+        "dateLabel": { "type": "string", "maxLength": 60 },
+        "startDate": { "type": "string", "maxLength": 40 },
+        "endDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["completed", "active", "upcoming"] },
+        "description": { "type": "string", "maxLength": 500 },
+        "order": { "type": "number" },
+        "public": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "stage", "dateLabel", "status", "order", "public", "updatedAt"]
     }
   },
   "firestore": {
@@ -381,6 +424,18 @@
     "/appearance/{docId}": {
       "schema": { "$ref": "#/entities/AppearanceConfig" },
       "description": "Admin-managed global background photo, blur, and opacity."
+    },
+    "/entryReactions/{entryKey}": {
+      "schema": { "$ref": "#/entities/EntryReaction" },
+      "description": "Shared reaction counters (fire, cry, shock) per contest entry."
+    },
+    "/entryReactions/{entryKey}/votes/{uid}": {
+      "schema": { "$ref": "#/entities/EntryReactionVote" },
+      "description": "Signed-in user reaction toggle state per contest entry."
+    },
+    "/scheduleEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/ScheduleEvent" },
+      "description": "Admin-managed schedule and timeline stages for the contest."
     }
   }
 }

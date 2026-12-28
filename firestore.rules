@@ -189,7 +189,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'displayName', 'nickname', 'photoURL', 'role',
-          'assignedCountryIds', 'active', 'notes', 'joinedAt', 'updatedAt'
+          'assignedCountryIds', 'blockedCountryIds', 'active', 'notes', 'joinedAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 80
@@ -197,6 +197,7 @@ service cloud.firestore {
         && data.photoURL is string && data.photoURL.size() <= 400
         && data.role in ['participant', 'jury', 'curator', 'admin']
         && isValidStrList(data.assignedCountryIds, 30)
+        && (!('blockedCountryIds' in data) || isValidStrList(data.blockedCountryIds, 30))
         && data.active is bool
         && data.notes is string && data.notes.size() <= 300
         && data.joinedAt is timestamp
@@ -493,6 +494,45 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidEntryReaction(data) {
+      return data.keys().hasAll(['fire', 'cry', 'shock', 'updatedAt'])
+        && data.keys().hasOnly(['fire', 'cry', 'shock', 'updatedAt'])
+        && data.fire is number && data.fire >= 0 && data.fire <= 1000000
+        && data.cry is number && data.cry >= 0 && data.cry <= 1000000
+        && data.shock is number && data.shock >= 0 && data.shock <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEntryReactionVote(data) {
+      return data.keys().hasAll(['fire', 'cry', 'shock', 'updatedAt'])
+        && data.keys().hasOnly(['fire', 'cry', 'shock', 'updatedAt'])
+        && data.fire is bool
+        && data.cry is bool
+        && data.shock is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidScheduleEvent(data) {
+      return data.keys().hasAll([
+          'title', 'stage', 'dateLabel', 'startDate', 'endDate',
+          'status', 'description', 'order', 'public', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title', 'stage', 'dateLabel', 'startDate', 'endDate',
+          'status', 'description', 'order', 'public', 'updatedAt'
+        ])
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 120
+        && data.stage is string && data.stage.size() > 0 && data.stage.size() <= 60
+        && data.dateLabel is string && data.dateLabel.size() > 0 && data.dateLabel.size() <= 60
+        && data.startDate is string && data.startDate.size() <= 40
+        && data.endDate is string && data.endDate.size() <= 40
+        && data.status in ['completed', 'active', 'upcoming']
+        && data.description is string && data.description.size() <= 500
+        && data.order is number && data.order >= 0 && data.order <= 100
+        && data.public is bool
+        && data.updatedAt is timestamp;
+    }
+
     // ---------- Collection Match Blocks ----------
     match /config/{configId} {
       allow get: if isValidId(configId);
@@ -542,7 +582,7 @@ service cloud.firestore {
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'nickname', 'photoURL', 'role',
-              'assignedCountryIds', 'active', 'notes', 'updatedAt'
+              'assignedCountryIds', 'blockedCountryIds', 'active', 'notes', 'updatedAt'
             ])
             && (
               (uid == request.auth.uid && incoming().role == 'admin')
@@ -814,7 +854,12 @@ service cloud.firestore {
         && isValidId(archiveId)
         && isValidArchiveRecord(incoming())
         && incoming().archivedAt == existing().archivedAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'public']);
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
+          'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
+          'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
+          'juryBallotsCount', 'teleBallotsCount', 'public'
+        ]);
       allow delete: if isAdmin() && isValidId(archiveId);
     }
 
@@ -866,6 +911,68 @@ service cloud.firestore {
         && isValidAppearanceConfig(incoming())
         && incoming().updatedAt == request.time;
       allow delete: if isAdmin() && isValidId(docId);
+    }
+
+    match /entryReactions/{entryKey} {
+      allow get: if isValidId(entryKey);
+      allow list: if resource.data.fire >= 0;
+      allow create: if isVerifiedEmail()
+        && isValidId(entryKey)
+        && isValidEntryReaction(incoming())
+        && incoming().fire <= 1
+        && incoming().cry <= 1
+        && incoming().shock <= 1
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/entryReactions/$(entryKey)/votes/$(request.auth.uid));
+      allow update: if isVerifiedEmail()
+        && isValidId(entryKey)
+        && isValidEntryReaction(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['fire', 'cry', 'shock', 'updatedAt'])
+        && (incoming().fire - existing().fire) >= -1 && (incoming().fire - existing().fire) <= 1
+        && (incoming().cry - existing().cry) >= -1 && (incoming().cry - existing().cry) <= 1
+        && (incoming().shock - existing().shock) >= -1 && (incoming().shock - existing().shock) <= 1
+        && getAfter(/databases/$(database)/documents/entryReactions/$(entryKey)/votes/$(request.auth.uid)).data.updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(entryKey);
+
+      match /votes/{uid} {
+        allow get: if isValidId(entryKey) && isValidId(uid) && (isOwner(uid) || isAdmin());
+        allow list: if isAdmin();
+        allow create: if isVerifiedEmail()
+          && isValidId(entryKey)
+          && isValidId(uid)
+          && isOwner(uid)
+          && isValidEntryReactionVote(incoming())
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/entryReactions/$(entryKey));
+        allow update: if isVerifiedEmail()
+          && isValidId(entryKey)
+          && isValidId(uid)
+          && isOwner(uid)
+          && isValidEntryReactionVote(incoming())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['fire', 'cry', 'shock', 'updatedAt'])
+          && getAfter(/databases/$(database)/documents/entryReactions/$(entryKey)).data.updatedAt == request.time;
+        allow delete: if isAdmin() && isValidId(entryKey) && isValidId(uid);
+      }
+    }
+
+    match /scheduleEvents/{eventId} {
+      allow get: if isValidId(eventId) && (existing().public == true || isAdmin());
+      allow list: if isAdmin() || resource.data.public == true;
+      allow create: if isAdmin()
+        && isValidId(eventId)
+        && isValidScheduleEvent(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(eventId)
+        && isValidScheduleEvent(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'stage', 'dateLabel', 'startDate', 'endDate',
+          'status', 'description', 'order', 'public', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(eventId);
     }
   }
 }

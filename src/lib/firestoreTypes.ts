@@ -56,9 +56,43 @@ export interface UserPublicProfile {
   photoURL: string;
   role: AppUserRole;
   assignedCountryIds: string[];
+  blockedCountryIds?: string[];
   active: boolean;
   notes: string;
   joinedAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+export type ReactionKey = 'fire' | 'cry' | 'shock';
+
+export interface EntryReaction {
+  id: string;
+  fire: number;
+  cry: number;
+  shock: number;
+  updatedAt?: Timestamp;
+}
+
+export interface EntryReactionVote {
+  fire: boolean;
+  cry: boolean;
+  shock: boolean;
+  updatedAt?: Timestamp;
+}
+
+export type ScheduleStatus = 'completed' | 'active' | 'upcoming';
+
+export interface ScheduleEvent {
+  id: string;
+  title: string;
+  stage: string;
+  dateLabel: string;
+  startDate: string;
+  endDate: string;
+  status: ScheduleStatus;
+  description: string;
+  order: number;
+  public: boolean;
   updatedAt?: Timestamp;
 }
 

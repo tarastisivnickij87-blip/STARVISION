@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { LogOut, Menu, Palette, X } from 'lucide-react';
+import { LogOut, Menu, Palette, Radio, X } from 'lucide-react';
 import { useFirebase } from './lib/FirebaseContext';
 import { signInWithGoogle, signOutAccount } from './lib/firebase';
 import { NotificationItem, NotificationKind } from './shared/types';
@@ -11,9 +11,13 @@ import { ChatsView } from './components/minimal/ChatsView';
 import { ComplaintsView } from './components/minimal/ComplaintsView';
 import { ContestsNewsView } from './components/minimal/ContestsNewsView';
 import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
+import { ExtrasSubTab, InteractiveExtrasView } from './components/minimal/InteractiveExtrasView';
 import { LeaderboardView } from './components/minimal/LeaderboardView';
 import { NavTab, OverviewView } from './components/minimal/OverviewView';
+import { RecordsStatsView } from './components/minimal/RecordsStatsView';
+import { TelegramFeedView } from './components/minimal/TelegramFeedView';
 import { VotingView } from './components/minimal/VotingView';
+import { WorldMapView } from './components/minimal/WorldMapView';
 
 export default function App() {
   const {
@@ -30,6 +34,7 @@ export default function App() {
   } = useFirebase();
   const [tab, setTab] = useState<NavTab>('home');
   const [contestsSubTab, setContestsSubTab] = useState<'contests' | 'news'>('contests');
+  const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('duplicates');
   const [adminSection, setAdminSection] = useState<AdminSection>('users');
   const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -66,12 +71,19 @@ export default function App() {
     notify('info', 'Вихід', 'Ви вийшли з акаунта.');
   };
 
-  const navigate = (next: NavTab, subTab?: 'contests' | 'news') => {
+  const navigate = (
+    next: NavTab,
+    subTab?: 'contests' | 'news',
+    nextExtrasSub?: ExtrasSubTab
+  ) => {
     setTab(next);
     if (next === 'contests') {
       setContestsSubTab(subTab ?? 'contests');
     } else {
       setContestsSubTab('contests');
+    }
+    if (next === 'extras' && nextExtrasSub) {
+      setExtrasSubTab(nextExtrasSub);
     }
     if (next !== 'archive') setLinkedArchiveId(null);
     setMobileMenu(false);
@@ -98,12 +110,16 @@ export default function App() {
     dot?: boolean;
   }> = [
     { key: 'home', id: 'home', label: 'Головна' },
-    { key: 'archive', id: 'archive', label: 'Архів' },
+    { key: 'map', id: 'map', label: 'Мапа' },
     { key: 'countries', id: 'countries', label: 'Країни' },
-    { key: 'contests', id: 'contests', label: 'Історія конкурсів', subTab: 'contests' },
-    { key: 'news', id: 'contests', label: 'Новини', subTab: 'news' },
-    { key: 'voting', id: 'voting', label: 'Голосування' },
     { key: 'results', id: 'results', label: 'Результати' },
+    { key: 'records', id: 'records', label: 'Рекорди' },
+    { key: 'archive', id: 'archive', label: 'Архів' },
+    { key: 'contests', id: 'contests', label: 'Конкурси', subTab: 'contests' },
+    { key: 'news', id: 'contests', label: 'Новини', subTab: 'news' },
+    { key: 'extras', id: 'extras', label: 'Інтерактив' },
+    { key: 'telegram', id: 'telegram', label: 'Telegram' },
+    { key: 'voting', id: 'voting', label: 'Голосування' },
     { key: 'chats', id: 'chats', label: 'Чати' },
     { key: 'complaints', id: 'complaints', label: 'Скарги' },
     ...(isAdmin
@@ -167,7 +183,7 @@ export default function App() {
 
       {/* Strict 3-zone single-row Liquid Glass header */}
       <header className="sticky top-0 z-40 sv-glass-bar">
-        <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <div className="max-w-[1380px] mx-auto px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-2 xl:gap-3">
           <button
             type="button"
             onClick={() => navigate('home')}
@@ -176,7 +192,7 @@ export default function App() {
             <StarVisionLogo size="md" />
           </button>
 
-          <nav className="hidden xl:flex items-center gap-4 text-[12px] font-semibold">
+          <nav className="hidden xl:flex items-center gap-2 2xl:gap-3.5 text-[11.5px] 2xl:text-[12px] font-bold min-w-0">
             {navLinks.map((link) => {
               const active = isNavLinkActive(link);
               return (
@@ -202,17 +218,28 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Design switcher shortcut visible strictly to admin */}
+            {/* Admin shortcuts: Telegram connection & Design switcher */}
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => openAdminSection('theme')}
-                className="hidden sm:inline-flex p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
-                title="Дизайн сайту (Адмін)"
-                aria-label="Дизайн сайту"
-              >
-                <Palette className="w-4 h-4" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAdminSection('telegram')}
+                  className="hidden sm:inline-flex p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
+                  title="Прив’язка Telegram і сезони (Адмін)"
+                  aria-label="Прив’язка Telegram"
+                >
+                  <Radio className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAdminSection('theme')}
+                  className="hidden sm:inline-flex p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
+                  title="Дизайн сайту (Адмін)"
+                  aria-label="Дизайн сайту"
+                >
+                  <Palette className="w-4 h-4" />
+                </button>
+              </>
             )}
 
             {user ? (
@@ -282,36 +309,79 @@ export default function App() {
               );
             })}
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileMenu(false);
-                  openAdminSection('theme');
-                }}
-                className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2 text-sm font-semibold text-[var(--accent)] cursor-pointer"
-              >
-                <Palette className="w-4 h-4" />
-                Дизайн сайту
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenu(false);
+                    openAdminSection('telegram');
+                  }}
+                  className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2 text-sm font-semibold text-[var(--accent)] cursor-pointer"
+                >
+                  <Radio className="w-4 h-4" />
+                  Прив’язка Telegram і сезони
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenu(false);
+                    openAdminSection('theme');
+                  }}
+                  className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2 text-sm font-semibold text-[var(--accent)] cursor-pointer"
+                >
+                  <Palette className="w-4 h-4" />
+                  Дизайн сайту
+                </button>
+              </>
             )}
           </div>
         )}
       </header>
 
       <main className="relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
-        <div key={tab === 'contests' ? `${tab}-${contestsSubTab}` : tab} className="sv-view-enter">
+        <div
+          key={
+            tab === 'contests'
+              ? `${tab}-${contestsSubTab}`
+              : tab === 'extras'
+                ? `${tab}-${extrasSubTab}`
+                : tab
+          }
+          className="sv-view-enter"
+        >
           {tab === 'home' && (
             <OverviewView
               onNavigate={navigate}
               onSignIn={handleSignIn}
               onOpenTheme={() => openAdminSection('theme')}
+              onOpenTelegramAdmin={() => openAdminSection('telegram')}
+            />
+          )}
+          {tab === 'telegram' && <TelegramFeedView notify={notify} />}
+          {tab === 'map' && (
+            <WorldMapView
+              onOpenArchive={openArchiveEdition}
+              onSignIn={handleSignIn}
+              notify={notify}
+            />
+          )}
+          {tab === 'records' && <RecordsStatsView />}
+          {tab === 'extras' && (
+            <InteractiveExtrasView
+              initialSubTab={extrasSubTab}
+              onSignIn={handleSignIn}
+              notify={notify}
             />
           )}
           {tab === 'archive' && (
             <ArchiveHistoryView initialArchiveId={linkedArchiveId} notify={notify} />
           )}
           {tab === 'countries' && (
-            <CountryHistoriesView onOpenArchive={openArchiveEdition} notify={notify} />
+            <CountryHistoriesView
+              onOpenArchive={openArchiveEdition}
+              onSignIn={handleSignIn}
+              notify={notify}
+            />
           )}
           {tab === 'contests' && (
             <ContestsNewsView initialSubTab={contestsSubTab} notify={notify} />
@@ -344,14 +414,24 @@ export default function App() {
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
             {isAdmin && (
-              <button
-                type="button"
-                onClick={() => openAdminSection('theme')}
-                className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)] hover:text-[var(--accent)] cursor-pointer whitespace-nowrap"
-              >
-                <Palette className="w-3.5 h-3.5" />
-                Дизайн сайту
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => openAdminSection('telegram')}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)] hover:text-[var(--accent)] cursor-pointer whitespace-nowrap"
+                >
+                  <Radio className="w-3.5 h-3.5" />
+                  Telegram
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openAdminSection('theme')}
+                  className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)] hover:text-[var(--accent)] cursor-pointer whitespace-nowrap"
+                >
+                  <Palette className="w-3.5 h-3.5" />
+                  Дизайн сайту
+                </button>
+              </>
             )}
             <button
               type="button"

@@ -119,7 +119,7 @@ export function makeUnreachableStatus(): TelegramStatus {
     lastSyncedAt: null,
     lastSyncStatus: 'unreachable',
     lastSyncMessage:
-      'Серверний API Telegram недоступний на цьому хостингу (потрібен Node.js backend, наприклад Cloud Run / Render / Railway).',
+      'Серверний API Telegram ще не відповів. На Vercel перевірте, що додано змінні TELEGRAM_BOT_TOKEN та TELEGRAM_CHANNEL_ID у Settings → Environment Variables.',
     channelTitle: '',
     channelUsername: '',
     postCount: 0,

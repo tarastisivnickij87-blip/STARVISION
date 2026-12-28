@@ -1,12 +1,24 @@
 {
   "version": 1,
-  "lastUpdateId": 0,
-  "lastSyncedAt": "2026-12-27T17:00:44.579Z",
+  "lastUpdateId": 680993639,
+  "lastSyncedAt": "2026-12-28T11:55:48.899Z",
   "lastSyncStatus": "ok",
-  "lastSyncMessage": "Бот підключено, але нових постів або пересланих повідомлень не знайдено (Останній update_id: 0. У черзі Telegram зараз 0 непрочитаних повідомлень.)",
+  "lastSyncMessage": "Стрічка каналу актуальна.",
   "channelTitle": "STARVISION|VIETNAM 🇻🇳",
   "channelUsername": "star_visionsc",
-  "posts": [],
+  "posts": [
+    {
+      "id": "tg_-1004396834582_2311",
+      "messageId": 2311,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2311",
+      "text": "Завтра буде 2 номінації ‼️",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-28T11:54:22.000Z",
+      "updatedAt": "2026-12-28T11:54:28.814Z"
+    }
+  ],
   "detectedSongs": [],
   "activeDesign": null,
   "designHistory": []

@@ -7,6 +7,7 @@ import {
   Lock,
   Palette,
   Plus,
+  Radio,
   RefreshCw,
   Save,
   Settings,
@@ -50,6 +51,7 @@ import {
 } from '../../lib/firestoreTypes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
+import { AdminTelegramTab } from './AdminTelegramTab';
 import { ThemeStudio } from './ThemeStudio';
 
 export type AdminSection =
@@ -57,6 +59,7 @@ export type AdminSection =
   | 'complaints'
   | 'countries'
   | 'theme'
+  | 'telegram'
   | 'settings'
   | 'codes'
   | 'archive';
@@ -115,9 +118,10 @@ export function AdminPanelView({
   const [userDraft, setUserDraft] = useState<{
     role: AppUserRole;
     assignedCountryIds: string[];
+    blockedCountryIds: string[];
     active: boolean;
     notes: string;
-  }>({ role: 'participant', assignedCountryIds: [], active: true, notes: '' });
+  }>({ role: 'participant', assignedCountryIds: [], blockedCountryIds: [], active: true, notes: '' });
 
   const [cmpFilter, setCmpFilter] = useState<'all' | ComplaintStatus>('all');
   const [replyDrafts, setReplyDrafts] = useState<
@@ -259,6 +263,7 @@ export function AdminPanelView({
     setUserDraft({
       role: u.role,
       assignedCountryIds: [...(u.assignedCountryIds || [])],
+      blockedCountryIds: [...(u.blockedCountryIds || [])],
       active: u.active,
       notes: u.notes || '',
     });
@@ -505,7 +510,8 @@ export function AdminPanelView({
 
   const navItems: Array<{ id: AdminSection; label: string; Icon: typeof Users; badge?: number }> = [
     { id: 'theme', label: 'Дизайн і тема', Icon: Palette },
-    { id: 'users', label: 'Користувачі і куратори', Icon: Users, badge: directoryUsers.length },
+    { id: 'telegram', label: 'Telegram і сезони', Icon: Radio },
+    { id: 'users', label: 'Користувачі і журі', Icon: Users, badge: directoryUsers.length },
     {
       id: 'complaints',
       label: 'Скарги',
@@ -587,6 +593,9 @@ export function AdminPanelView({
               <ThemeStudio notify={notify} />
             </div>
           )}
+
+          {/* TELEGRAM CHANNEL SYNC & STARVISION 1-9 IMPORT */}
+          {section === 'telegram' && <AdminTelegramTab notify={notify} />}
 
           {/* USERS & CURATORS */}
           {section === 'users' && (
@@ -700,6 +709,49 @@ export function AdminPanelView({
                     </div>
                   </div>
 
+                  {/* Admin-assigned forbidden countries for jury voting (2, 3, 4 or any number) */}
+                  <div className="space-y-2 pt-3 border-t border-[var(--border)]">
+                    <div className="text-xs font-semibold text-[var(--danger)]">
+                      Заборонені країни для голосування журі ({userDraft.blockedCountryIds.length})
+                    </div>
+                    <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                      Оберіть 2, 3, 4 або будь-яку кількість країн, за які це журі НЕ зможе голосувати (додатково до власної країни).
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {countries.length === 0 ? (
+                        <span className="text-xs text-[var(--ink-muted)]">
+                          Немає активних країн.
+                        </span>
+                      ) : (
+                        countries.map((c) => {
+                          const blocked = userDraft.blockedCountryIds.includes(c.id);
+                          return (
+                            <button
+                              key={`blk_${c.id}`}
+                              type="button"
+                              onClick={() =>
+                                setUserDraft((prev) => ({
+                                  ...prev,
+                                  blockedCountryIds: blocked
+                                    ? prev.blockedCountryIds.filter((id) => id !== c.id)
+                                    : [...prev.blockedCountryIds, c.id],
+                                }))
+                              }
+                              className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
+                                blocked
+                                  ? 'bg-[var(--danger)] text-white border-[var(--danger)]'
+                                  : 'bg-[var(--surface)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--danger)]'
+                              }`}
+                            >
+                              <CountryFlag code={c.code} size="sm" />
+                              {c.code}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+
                   <div className="flex items-center justify-between pt-2 border-t border-[var(--border)]">
                     <label className="inline-flex items-center gap-2 text-xs text-[var(--ink-secondary)] cursor-pointer">
                       <input
@@ -776,14 +828,27 @@ export function AdminPanelView({
                             {!u.active && <span className="text-[var(--ink-muted)]"> · вимк.</span>}
                           </td>
                           <td className="py-3 px-4 font-tabular text-[var(--ink-secondary)]">
-                            {u.assignedCountryIds.length > 0
-                              ? u.assignedCountryIds
+                            <div>
+                              {u.assignedCountryIds.length > 0
+                                ? u.assignedCountryIds
+                                    .map(
+                                      (id) =>
+                                        countries.find((c) => c.id === id)?.code || id.toUpperCase()
+                                    )
+                                    .join(', ')
+                                : '—'}
+                            </div>
+                            {u.blockedCountryIds && u.blockedCountryIds.length > 0 && (
+                              <div className="text-[10px] text-[var(--danger)] font-semibold mt-0.5">
+                                Блок:{' '}
+                                {u.blockedCountryIds
                                   .map(
                                     (id) =>
                                       countries.find((c) => c.id === id)?.code || id.toUpperCase()
                                   )
-                                  .join(', ')
-                              : '—'}
+                                  .join(', ')}
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4 hidden sm:table-cell font-tabular text-[var(--ink-muted)]">
                             {formatTimestamp(u.joinedAt)}

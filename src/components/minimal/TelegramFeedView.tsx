@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Download,
   ExternalLink,
@@ -187,9 +187,20 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
     telegramDesign,
     telegramLoading,
     telegramSyncing,
-    telegramSecondsLeft,
+    telegramNextSyncAt,
     refreshTelegramFeed,
   } = useFirebase();
+
+  const [secondsLeft, setSecondsLeft] = useState(60);
+  useEffect(() => {
+    const update = () => {
+      const diff = Math.ceil((telegramNextSyncAt - Date.now()) / 1000);
+      setSecondsLeft(Math.max(1, Math.min(60, diff > 0 ? diff : 60)));
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [telegramNextSyncAt]);
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FeedFilter>('all');
@@ -281,7 +292,7 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
           <div className="text-xs text-[var(--ink-muted)] font-tabular">
             <span>{statusText}</span>
             <span> · </span>
-            <span>Оновлення через {telegramSecondsLeft} с</span>
+            <span>Оновлення через {secondsLeft} с</span>
           </div>
           <button
             type="button"
@@ -416,17 +427,32 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
           </p>
         </div>
       ) : filteredPosts.length === 0 ? (
-        <div className="min-card p-10 text-center space-y-2">
-          <p className="text-sm font-semibold text-[var(--ink)]">
-            {telegramPosts.length === 0
-              ? 'Очікуємо нових публікацій із каналу Telegram'
-              : 'За вибраним фільтром дописів не знайдено'}
-          </p>
-          <p className="text-xs text-[var(--ink-muted)]">
-            {telegramPosts.length === 0
-              ? 'Щойно у каналі з’явиться новий пост, він автоматично завантажиться сюди протягом 60 секунд.'
-              : 'Спробуйте змінити пошуковий запит або перемкнути фільтр.'}
-          </p>
+        <div className="min-card p-8 sm:p-10 text-center space-y-4">
+          <div className="space-y-1.5">
+            <p className="text-sm font-bold text-[var(--ink)]">
+              {telegramPosts.length === 0
+                ? `Канал «${telegramStatus.channelTitle || 'Telegram'}» підключено — очікуємо пости`
+                : 'За вибраним фільтром дописів не знайдено'}
+            </p>
+            <p className="text-xs text-[var(--ink-muted)] max-w-xl mx-auto leading-relaxed">
+              {telegramPosts.length === 0
+                ? 'Telegram Bot API передає нові дописи після підключення бота. Опублікуйте новий пост у каналі (з’явиться протягом 60 с), перешліть старі пости боту з адмін-акаунта або завантажте result.json в адмінці для всіх сезонів STARVISION 01–09.'
+                : 'Спробуйте змінити пошуковий запит або перемкнути фільтр.'}
+            </p>
+          </div>
+          {telegramPosts.length === 0 && telegramStatus.channelUsername && (
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <a
+                href={`https://t.me/${telegramStatus.channelUsername}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs"
+              >
+                <span>Відкрити @{telegramStatus.channelUsername}</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </div>
+          )}
         </div>
       ) : (
         <div className="space-y-5">

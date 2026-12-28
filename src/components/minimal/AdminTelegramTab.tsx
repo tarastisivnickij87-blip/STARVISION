@@ -1,7 +1,8 @@
-import { ChangeEvent, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
+  ExternalLink,
   Music,
   Palette,
   Plus,
@@ -33,7 +34,7 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
     telegramDesign,
     telegramDesignHistory,
     telegramSyncing,
-    telegramSecondsLeft,
+    telegramNextSyncAt,
     autoImportSongs,
     setAutoImportSongs,
     importTelegramSongs,
@@ -44,7 +45,19 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
   const [importing, setImporting] = useState(false);
   const [exportPreview, setExportPreview] = useState<TelegramExportParseResult | null>(null);
   const [exportImporting, setExportImporting] = useState(false);
+  const [updateExistingArchives, setUpdateExistingArchives] = useState(true);
+  const [secondsLeft, setSecondsLeft] = useState(60);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const update = () => {
+      const diff = Math.ceil((telegramNextSyncAt - Date.now()) / 1000);
+      setSecondsLeft(Math.max(1, Math.min(60, diff > 0 ? diff : 60)));
+    };
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [telegramNextSyncAt]);
 
   const handleExportFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -82,15 +95,17 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
     if (!exportPreview || exportPreview.songs.length === 0) return;
     setExportImporting(true);
     try {
-      const archiveRes = await importPastSeasonSongs(exportPreview.songs);
+      const archiveRes = await importPastSeasonSongs(exportPreview.songs, {
+        updateExisting: updateExistingArchives,
+      });
       const unsorted = exportPreview.songs.filter((s) => !s.season && !s.year);
       const currentAdded = unsorted.length > 0 ? await importTelegramSongs(unsorted) : 0;
       notify(
         'success',
         'Перенесення завершено',
-        `Додано сезонів в архів: ${archiveRes.editions} (пісень: ${archiveRes.songs})${
+        `Оновлено/додано сезонів STARVISION: ${archiveRes.editions} (учасників: ${archiveRes.songs})${
           currentAdded > 0 ? `, у поточний сезон: ${currentAdded}` : ''
-        }. Існуючі записи та куратори збережено.`
+        }. Дані назавжди збережені у Firebase і не зникають після оновлень на GitHub/Vercel.`
       );
       setExportPreview(null);
     } catch (err) {
@@ -180,7 +195,7 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
               Синхронізація Telegram і /new Design
             </h2>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-              Інтервал автооновлення: 60 с · Наступне через {telegramSecondsLeft} с · Постів у базі:{' '}
+              Інтервал автооновлення: 60 с · Наступне через {secondsLeft} с · Постів у базі:{' '}
               <span className="font-tabular font-semibold text-[var(--ink)]">
                 {telegramPosts.length}
               </span>
@@ -196,6 +211,54 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
             <span>{telegramSyncing ? 'Оновлення...' : 'Синхронізувати'}</span>
           </button>
         </div>
+
+        {telegramStatus.configured && (
+          <div className="rounded-2xl border border-[var(--ok)]/40 bg-[var(--ok)]/10 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--ink)]">
+                <CheckCircle2 className="w-5 h-5 text-[var(--ok)] shrink-0" />
+                <span>
+                  Підключено: {telegramStatus.channelTitle || 'Telegram-канал'}
+                </span>
+                {telegramStatus.channelUsername && (
+                  <span className="font-mono text-xs font-semibold text-[var(--ink-secondary)]">
+                    @{telegramStatus.channelUsername}
+                  </span>
+                )}
+              </div>
+              {telegramStatus.channelUsername && (
+                <a
+                  href={`https://t.me/${telegramStatus.channelUsername}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs shrink-0"
+                >
+                  <span>Відкрити канал</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              )}
+            </div>
+
+            {telegramPosts.length === 0 && (
+              <div className="text-xs text-[var(--ink-secondary)] leading-relaxed space-y-1 pt-1 border-t border-[var(--ok)]/25">
+                <p className="font-semibold text-[var(--ink)]">
+                  Чому зараз 0 постів? Telegram Bot API передає лише нові повідомлення після підключення бота.
+                </p>
+                <ol className="list-decimal list-inside space-y-0.5 text-[var(--ink-muted)]">
+                  <li>
+                    Опублікуйте будь-який новий пост у каналі — він з’явиться тут автоматично через 60 секунд.
+                  </li>
+                  <li>
+                    Або перешліть старі пости з каналу в особистий чат вашому боту зі свого адмін-акаунта Telegram.
+                  </li>
+                  <li>
+                    Для всіх минулих сезонів (<strong>STARVISION 01–09</strong>) завантажте <code className="font-mono text-[var(--ink)]">result.json</code> у блоці нижче.
+                  </li>
+                </ol>
+              </div>
+            )}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           {checks.map((item) => (
@@ -377,6 +440,8 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
                 <strong>{exportPreview.channelName}</strong> · повідомлень:{' '}
                 <span className="font-tabular">{exportPreview.totalMessages}</span> · знайдено пісень:{' '}
                 <strong className="font-tabular text-[var(--accent)]">{exportPreview.songs.length}</strong>
+                {' '}· сезонів:{' '}
+                <strong className="font-tabular">{exportPreview.seasonGroups.length}</strong>
               </div>
               {exportPreview.songs.length > 0 && (
                 <button
@@ -386,34 +451,59 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
                   className="min-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
                 >
                   <Archive className="w-3.5 h-3.5" />
-                  <span>{exportImporting ? 'Перенесення...' : 'Перенести всі сезони в архів'}</span>
+                  <span>{exportImporting ? 'Перенесення...' : 'Імпортувати всі сезони STARVISION'}</span>
                 </button>
               )}
             </div>
 
+            <label className="flex items-center gap-2 text-[11px] text-[var(--ink-secondary)] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={updateExistingArchives}
+                onChange={(e) => setUpdateExistingArchives(e.target.checked)}
+                className="accent-[var(--accent)] w-3.5 h-3.5 cursor-pointer"
+              />
+              <span>Оновлювати вже імпортовані Telegram-сезони (STARVISION 01–09), щоб підтягнути нові результати та бали</span>
+            </label>
+
             {exportPreview.seasonGroups.length > 0 && (
-              <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--glass-bg)]">
-                {exportPreview.seasonGroups.map((group) => (
-                  <div key={group.key} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
-                    <div className="min-w-0">
-                      <div className="font-bold text-[var(--ink)]">{group.label}</div>
-                      <div className="text-[11px] text-[var(--ink-muted)] truncate">
-                        {group.songs
-                          .slice(0, 3)
-                          .map((s) => `${s.artist} — «${s.songTitle}»`)
-                          .join(' · ')}
-                        {group.songs.length > 3 ? ' …' : ''}
+              <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--glass-bg)] max-h-72 overflow-y-auto min-scroll">
+                {exportPreview.seasonGroups.map((group) => {
+                  const withPoints = group.songs.filter((s) => (s.points ?? 0) > 0 || s.rank !== undefined).length;
+                  return (
+                    <div key={group.key} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
+                      <div className="min-w-0">
+                        <div className="font-bold text-[var(--ink)]">
+                          {group.label} <span className="font-tabular font-normal text-[var(--ink-muted)]">({group.year})</span>
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                          {group.songs
+                            .slice(0, 4)
+                            .map((s) => `${s.countryNameUk}: ${s.artist} — «${s.songTitle}»${s.points ? ` (${s.points})` : ''}`)
+                            .join(' · ')}
+                          {group.songs.length > 4 ? ' …' : ''}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <div className="font-tabular font-bold text-[var(--accent)]">
+                          {group.songs.length} уч.
+                        </div>
+                        {withPoints > 0 && (
+                          <div className="text-[10px] font-tabular text-[var(--ok)]">
+                            {withPoints} з балами
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <span className="font-tabular font-semibold text-[var(--accent)] shrink-0">
-                      {group.songs.length} піс.
-                    </span>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
         )}
+        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 text-[11px] text-[var(--ink-secondary)] leading-relaxed">
+          <strong className="text-[var(--ink)]">Збереження після оновлень на GitHub / Vercel:</strong> усі імпортовані сезони (STARVISION 01–09), учасники, результати, країни, ролі й заборони журі зберігаються постійно у хмарній базі <strong>Firebase Firestore</strong>. Коли ви пушите оновлення в GitHub і Vercel перезбирає сайт, усі дані залишаються на місці. Токен бота додається лише у змінні середовища сервера (Vercel / Node.js).
+        </div>
       </div>
 
       {/* Active /new Design */}
@@ -511,11 +601,11 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
             Створіть бота через <strong>@BotFather</strong> і додайте його адміністратором вашого каналу.
           </li>
           <li>
-            У налаштуваннях сервера (ніколи не у файлах <code className="font-mono">VITE_*</code>!) задайте:{' '}
+            Один раз у <strong>Vercel → Settings → Environment Variables</strong> (або на іншому сервері; ніколи не у файлах <code className="font-mono">VITE_*</code>!) задайте:{' '}
             <code className="font-mono text-[var(--ink)]">TELEGRAM_BOT_TOKEN</code>,{' '}
             <code className="font-mono text-[var(--ink)]">TELEGRAM_CHANNEL_ID</code>,{' '}
             <code className="font-mono text-[var(--ink)]">TELEGRAM_ADMIN_USER_ID</code> та за бажанням{' '}
-            <code className="font-mono text-[var(--ink)]">TELEGRAM_WEBHOOK_SECRET</code>.
+            <code className="font-mono text-[var(--ink)]">TELEGRAM_WEBHOOK_SECRET</code> — після цього кожне оновлення через GitHub зберігатиме прив’язку.
           </li>
           <li>
             За замовчуванням працює безпечний polling кожні 60 секунд. Для миттєвого webhook надішліть{' '}

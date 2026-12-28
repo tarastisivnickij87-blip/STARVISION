@@ -5,6 +5,7 @@ import {
   Award,
   ChevronDown,
   ChevronUp,
+  ListOrdered,
   MapPin,
   Palette,
   Pencil,
@@ -17,9 +18,11 @@ import {
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import {
+  deleteArchive,
   deleteContestHistory,
   saveContestHistory,
 } from '../../lib/firestoreService';
+import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
 import {
   computeFirestoreLeaderboard,
   ContestHistoryRecord,
@@ -88,6 +91,8 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
+  const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
+  const [confirmDeleteArchiveId, setConfirmDeleteArchiveId] = useState<string | null>(null);
 
   const currentStanding = useMemo(
     () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
@@ -433,6 +438,17 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {isAdmin && ed.archive && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingArchive(ed.archive!)}
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
+                        title="Редагувати назву сезону, учасників, місця та бали"
+                      >
+                        <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>Учасники й місця</span>
+                      </button>
+                    )}
                     {isAdmin && (
                       <button
                         type="button"
@@ -440,10 +456,52 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
                         className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
                       >
                         <Pencil className="w-3.5 h-3.5" />
-                        <span>Редагувати</span>
+                        <span>Опис</span>
                       </button>
                     )}
-                    {isAdmin && ed.history && (
+                    {isAdmin && ed.archive && (
+                      confirmDeleteArchiveId === ed.archive.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await deleteArchive(ed.archive!.id);
+                                setConfirmDeleteArchiveId(null);
+                                notify('success', 'Видалено', `Сезон «${ed.archive!.title}» видалено з архіву.`);
+                              } catch (err) {
+                                notify(
+                                  'error',
+                                  'Помилка',
+                                  err instanceof Error ? err.message : 'Не вдалося видалити сезон.'
+                                );
+                              }
+                            }}
+                            className="min-btn-danger px-2.5 py-2 text-xs cursor-pointer"
+                          >
+                            Точно видалити?
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteArchiveId(null)}
+                            className="min-btn-secondary px-2 py-2 text-xs cursor-pointer"
+                            aria-label="Скасувати видалення"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteArchiveId(ed.archive!.id)}
+                          className="min-btn-danger inline-flex items-center gap-1 px-2.5 py-2 text-xs cursor-pointer"
+                          title="Видалити сезон з архіву"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )
+                    )}
+                    {isAdmin && ed.history && !ed.archive && (
                       <button
                         type="button"
                         onClick={async () => {
@@ -535,11 +593,23 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
                           <span className="font-display font-bold text-sm text-[var(--ink)]">
                             Підсумкова таблиця балів
                           </span>
-                          <span className="font-tabular">
-                            Бюлетенів журі: {ed.archive.juryBallotsCount} · Телеголосів:{' '}
-                            {ed.archive.teleBallotsCount} · Збережено:{' '}
-                            {formatTimestamp(ed.archive.archivedAt)}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="font-tabular">
+                              Бюлетенів журі: {ed.archive.juryBallotsCount} · Телеголосів:{' '}
+                              {ed.archive.teleBallotsCount} · Збережено:{' '}
+                              {formatTimestamp(ed.archive.archivedAt)}
+                            </span>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingArchive(ed.archive!)}
+                                className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>Редагувати таблицю та місця</span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <div className="overflow-x-auto min-scroll rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)]">
@@ -555,9 +625,9 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-[var(--border)]">
-                              {ed.archive.standings.map((row) => (
+                              {ed.archive.standings.map((row, idx) => (
                                 <tr
-                                  key={`${ed.key}_${row.countryId}`}
+                                  key={`${ed.key}_${row.countryId}_${row.rank}_${idx}`}
                                   className="hover:bg-[var(--surface-hover)] transition-colors"
                                 >
                                   <td className="py-2.5 px-4 font-tabular font-bold text-xs">
@@ -788,6 +858,13 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
           </form>
         </div>,
         document.body
+      )}
+      {editingArchive && isAdmin && (
+        <ArchiveSeasonEditorModal
+          archive={editingArchive}
+          onClose={() => setEditingArchive(null)}
+          notify={notify}
+        />
       )}
     </div>
   );

@@ -30,12 +30,14 @@ import {
   ContestEdition,
   ContestHistoryRecord,
   CountryHistoryRecord,
+  EntryReaction,
   FirestoreArchive,
   FirestoreCountry,
   FirestoreJuryVote,
   FirestoreTeleVote,
   NewsPost,
   PersistentContestConfig,
+  ScheduleEvent,
   UserPublicProfile,
 } from './firestoreTypes';
 import {
@@ -72,6 +74,8 @@ interface FirebaseContextValue {
   archives: FirestoreArchive[];
   contestHistories: ContestHistoryRecord[];
   countryHistories: CountryHistoryRecord[];
+  entryReactions: Record<string, EntryReaction>;
+  scheduleEvents: ScheduleEvent[];
   juryVotes: FirestoreJuryVote[];
   teleVotes: FirestoreTeleVote[];
   complaints: ComplaintItem[];
@@ -93,12 +97,13 @@ interface FirebaseContextValue {
   telegramDesignHistory: TelegramDesignHistoryItem[];
   telegramLoading: boolean;
   telegramSyncing: boolean;
-  telegramSecondsLeft: number;
+  telegramNextSyncAt: number;
   autoImportSongs: boolean;
   setAutoImportSongs: (enabled: boolean) => void;
   importTelegramSongs: (songsToImport?: TelegramDetectedSong[]) => Promise<number>;
   importPastSeasonSongs: (
-    songsToArchive?: TelegramDetectedSong[]
+    songsToArchive?: TelegramDetectedSong[],
+    options?: { updateExisting?: boolean }
   ) => Promise<{ editions: number; songs: number }>;
   refreshTelegramFeed: (manual?: boolean) => Promise<{ ok: boolean; message: string }>;
 }
@@ -124,6 +129,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [archives, setArchives] = useState<FirestoreArchive[]>([]);
   const [contestHistories, setContestHistories] = useState<ContestHistoryRecord[]>([]);
   const [countryHistories, setCountryHistories] = useState<CountryHistoryRecord[]>([]);
+  const [entryReactions, setEntryReactions] = useState<Record<string, EntryReaction>>({});
+  const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>([]);
   const [juryVotes, setJuryVotes] = useState<FirestoreJuryVote[]>([]);
   const [teleVotes, setTeleVotes] = useState<FirestoreTeleVote[]>([]);
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
@@ -178,7 +185,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [telegramDesignHistory, setTelegramDesignHistory] = useState<TelegramDesignHistoryItem[]>([]);
   const [telegramLoading, setTelegramLoading] = useState(true);
   const [telegramSyncing, setTelegramSyncing] = useState(false);
-  const [telegramSecondsLeft, setTelegramSecondsLeft] = useState(60);
+  const [telegramNextSyncAt, setTelegramNextSyncAt] = useState<number>(
+    () => Date.now() + TELEGRAM_SYNC_INTERVAL_MS
+  );
+  const telegramInFlightRef = useRef(false);
 
   const applyTelegramPayload = useCallback((payload: TelegramFeedPayload) => {
     setTelegramStatus(payload.status);
@@ -188,11 +198,16 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     setTelegramDesignHistory(
       Array.isArray(payload.designHistory) ? payload.designHistory : []
     );
-    setTelegramSecondsLeft(payload.status?.syncIntervalSeconds || 60);
+    const intervalMs = (payload.status?.syncIntervalSeconds || 60) * 1000;
+    setTelegramNextSyncAt(Date.now() + intervalMs);
   }, []);
 
   const refreshTelegramFeed = useCallback(
     async (manual = false): Promise<{ ok: boolean; message: string }> => {
+      if (telegramInFlightRef.current && !manual) {
+        return { ok: false, message: 'Синхронізація вже виконується.' };
+      }
+      telegramInFlightRef.current = true;
       if (manual) {
         setTelegramSyncing(true);
         try {
@@ -202,40 +217,40 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           } else if (result.status === 'unreachable') {
             setTelegramStatus(makeUnreachableStatus());
           }
-          setTelegramSecondsLeft(60);
+          setTelegramNextSyncAt(Date.now() + TELEGRAM_SYNC_INTERVAL_MS);
           return { ok: Boolean(result.ok), message: result.message || '' };
         } finally {
+          telegramInFlightRef.current = false;
           setTelegramSyncing(false);
           setTelegramLoading(false);
         }
       }
 
-      const payload = await fetchTelegramFeed();
-      if (payload) {
-        applyTelegramPayload(payload);
+      try {
+        const payload = await fetchTelegramFeed();
+        if (payload) {
+          applyTelegramPayload(payload);
+          return { ok: true, message: payload.status.lastSyncMessage };
+        } else {
+          setTelegramStatus(makeUnreachableStatus());
+          setTelegramNextSyncAt(Date.now() + TELEGRAM_SYNC_INTERVAL_MS);
+          return { ok: false, message: 'Серверний API Telegram недоступний.' };
+        }
+      } finally {
+        telegramInFlightRef.current = false;
         setTelegramLoading(false);
-        return { ok: true, message: payload.status.lastSyncMessage };
-      } else {
-        setTelegramStatus(makeUnreachableStatus());
-        setTelegramLoading(false);
-        setTelegramSecondsLeft(60);
-        return { ok: false, message: 'Серверний API Telegram недоступний.' };
       }
     },
     [applyTelegramPayload]
   );
 
-  // Automatic 60-second Telegram sync + SSE instant updates
+  // Automatic 60-second Telegram sync (NO 1s root timer so the app stays silky smooth!)
   useEffect(() => {
     refreshTelegramFeed(false);
 
     const pollTimer = window.setInterval(() => {
       refreshTelegramFeed(false);
     }, TELEGRAM_SYNC_INTERVAL_MS);
-
-    const tickTimer = window.setInterval(() => {
-      setTelegramSecondsLeft((prev) => (prev <= 1 ? 60 : prev - 1));
-    }, 1000);
 
     let es: EventSource | null = null;
     try {
@@ -262,7 +277,6 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
     return () => {
       window.clearInterval(pollTimer);
-      window.clearInterval(tickTimer);
       es?.close();
     };
   }, [applyTelegramPayload, refreshTelegramFeed]);
@@ -515,7 +529,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
   const importPastSeasonSongs = useCallback(
     async (
-      songsToArchive?: TelegramDetectedSong[]
+      songsToArchive?: TelegramDetectedSong[],
+      options?: { updateExisting?: boolean }
     ): Promise<{ editions: number; songs: number }> => {
       if (!isAdmin) return { editions: 0, songs: 0 };
       const list = songsToArchive ?? telegramSongs;
@@ -538,7 +553,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         const safeKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
         if (!safeKey) continue;
         const archiveId = `tg_arch_${safeKey}`;
-        if (existingIds.has(archiveId)) continue;
+        if (existingIds.has(archiveId) && !options?.updateExisting) continue;
 
         const deduped: TelegramDetectedSong[] = [];
         const seen = new Set<string>();
@@ -585,12 +600,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           sorted.find((s) => s.year)?.year ||
           String(new Date(sorted[0].publishedAt).getFullYear());
         const prettyTitle = key.startsWith('SV')
-          ? `STAR VISION ${key.slice(2)} (${seasonYear})`
+          ? `STARVISION ${key.slice(2)} (${seasonYear})`
           : `Сезон ${seasonYear}`;
 
         await createArchiveWithId(archiveId, {
           title: prettyTitle,
-          contestName: key.startsWith('SV') ? `STAR VISION ${key.slice(2)}` : 'STAR VISION',
+          contestName: key.startsWith('SV') ? `STARVISION ${key.slice(2)}` : 'STARVISION',
           contestYear: seasonYear,
           hostCity: '',
           hostCountry: 'Telegram архів',
@@ -750,6 +765,42 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, isAdmin]);
 
+  // Shared Entry Emoji Reactions (live across all visitors)
+  useEffect(() => {
+    if (!authReady) return;
+    const q = query(collection(db, 'entryReactions'), where('fire', '>=', 0), limit(300));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const map: Record<string, EntryReaction> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data() as Omit<EntryReaction, 'id'>;
+          map[d.id] = { id: d.id, ...data };
+        });
+        setEntryReactions(map);
+      },
+      (err) => console.error('Entry reactions listener error:', err)
+    );
+  }, [authReady]);
+
+  // Schedule & Timeline Events
+  useEffect(() => {
+    if (!authReady) return;
+    const q = isAdmin
+      ? query(collection(db, 'scheduleEvents'), limit(60))
+      : query(collection(db, 'scheduleEvents'), where('public', '==', true), limit(60));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<ScheduleEvent, 'id'>) }))
+          .sort((a, b) => a.order - b.order);
+        setScheduleEvents(list);
+      },
+      (err) => console.error('Schedule events listener error:', err)
+    );
+  }, [authReady, isAdmin]);
+
   // Jury votes (live leaderboard)
   useEffect(() => {
     if (!authReady) return;
@@ -858,6 +909,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         archives,
         contestHistories,
         countryHistories,
+        entryReactions,
+        scheduleEvents,
         juryVotes,
         teleVotes,
         complaints,
@@ -878,7 +931,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         telegramDesignHistory,
         telegramLoading,
         telegramSyncing,
-        telegramSecondsLeft,
+        telegramNextSyncAt,
         autoImportSongs,
         setAutoImportSongs,
         importTelegramSongs,

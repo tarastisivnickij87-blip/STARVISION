@@ -78,7 +78,47 @@ export const COUNTRY_LOOKUP: Array<{ code: string; uk: string; en: string }> = [
   { code: 'BR', uk: 'Бразилія', en: 'Brazil' },
   { code: 'MX', uk: 'Мексика', en: 'Mexico' },
   { code: 'AR', uk: 'Аргентина', en: 'Argentina' },
+  { code: 'VN', uk: "В'єтнам", en: 'Vietnam' },
+  { code: 'TH', uk: 'Таїланд', en: 'Thailand' },
+  { code: 'ID', uk: 'Індонезія', en: 'Indonesia' },
+  { code: 'PH', uk: 'Філіппіни', en: 'Philippines' },
+  { code: 'MY', uk: 'Малайзія', en: 'Malaysia' },
+  { code: 'SG', uk: 'Сінгапур', en: 'Singapore' },
+  { code: 'IN', uk: 'Індія', en: 'India' },
+  { code: 'CN', uk: 'Китай', en: 'China' },
+  { code: 'TW', uk: 'Тайвань', en: 'Taiwan' },
+  { code: 'MN', uk: 'Монголія', en: 'Mongolia' },
+  { code: 'EG', uk: 'Єгипет', en: 'Egypt' },
+  { code: 'MA', uk: 'Марокко', en: 'Morocco' },
+  { code: 'TN', uk: 'Туніс', en: 'Tunisia' },
+  { code: 'NG', uk: 'Нігерія', en: 'Nigeria' },
+  { code: 'ZA', uk: 'ПАР', en: 'South Africa' },
+  { code: 'CO', uk: 'Колумбія', en: 'Colombia' },
+  { code: 'CL', uk: 'Чилі', en: 'Chile' },
+  { code: 'PE', uk: 'Перу', en: 'Peru' },
+  { code: 'CU', uk: 'Куба', en: 'Cuba' },
+  { code: 'NZ', uk: 'Нова Зеландія', en: 'New Zealand' },
+  { code: 'LB', uk: 'Ліван', en: 'Lebanon' },
+  { code: 'AE', uk: 'ОАЕ', en: 'United Arab Emirates' },
+  { code: 'BY', uk: 'Білорусь', en: 'Belarus' },
+  { code: 'KG', uk: 'Киргизстан', en: 'Kyrgyzstan' },
+  { code: 'TJ', uk: 'Таджикистан', en: 'Tajikistan' },
+  { code: 'TM', uk: 'Туркменістан', en: 'Turkmenistan' },
+  { code: 'XK', uk: 'Косово', en: 'Kosovo' },
 ];
+
+const ROMAN_SEASON_MAP: Record<string, string> = {
+  I: '01',
+  II: '02',
+  III: '03',
+  IV: '04',
+  V: '05',
+  VI: '06',
+  VII: '07',
+  VIII: '08',
+  IX: '09',
+  X: '10',
+};
 
 export function flagEmojiToCode(text: string): string | null {
   const match = text.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u);
@@ -98,13 +138,35 @@ export function findCountryMatch(text: string): { code: string; uk: string; en: 
     if (byFlag) return byFlag;
     return { code: flagCode, uk: flagCode, en: flagCode };
   }
-  const lower = text.toLowerCase();
+  const lower = text.toLowerCase().replace(/’/g, "'");
   for (const c of COUNTRY_LOOKUP) {
-    if (lower.includes(c.uk.toLowerCase()) || lower.includes(c.en.toLowerCase())) {
+    if (
+      lower.includes(c.uk.toLowerCase().replace(/’/g, "'")) ||
+      lower.includes(c.en.toLowerCase())
+    ) {
       return c;
     }
   }
   return null;
+}
+
+function safeIsoDate(raw?: string | number): string {
+  if (raw !== undefined && raw !== null && raw !== '') {
+    const d = new Date(raw);
+    if (Number.isFinite(d.getTime())) {
+      return d.toISOString();
+    }
+  }
+  return new Date().toISOString();
+}
+
+function safeYearFromIso(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isFinite(d.getTime())) {
+    const yr = d.getFullYear();
+    if (yr >= 2015 && yr <= 2035) return String(yr);
+  }
+  return String(new Date().getFullYear());
 }
 
 export function formatDurationSec(seconds?: number): string {
@@ -122,17 +184,28 @@ export function extractSeasonMeta(
   let season: string | undefined;
   let year: string | undefined;
 
-  const svMatch = text.match(/(?:star\s*vision|#?sv)\s*0?(\d{1,2})\b/i);
+  const svMatch = text.match(/(?:star\s*vision|#?sv)\s*[:#№|/-]?\s*0?(\d{1,2})\b/i);
   if (svMatch) {
     season = `SV${svMatch[1].padStart(2, '0')}`;
   } else {
-    const seasonMatch = text.match(/(?:сезон|season|#сезон|#season)\s*[:#№-]?\s*0?(\d{1,2})\b/i);
-    if (seasonMatch) {
-      season = `SV${seasonMatch[1].padStart(2, '0')}`;
+    const romanMatch = text.match(/(?:star\s*vision|сезон|season)\s*[:#№|/-]?\s*(VIII|VII|III|IV|VI|IX|II|I|V|X)\b/i);
+    if (romanMatch) {
+      const mapped = ROMAN_SEASON_MAP[romanMatch[1].toUpperCase()];
+      if (mapped) season = `SV${mapped}`;
     } else {
-      const editionMatch = text.match(/(?:випуск|edition|едішн)\s*[:#№-]?\s*0?(\d{1,2})\b/i);
-      if (editionMatch) {
-        season = `SV${editionMatch[1].padStart(2, '0')}`;
+      const seasonMatch = text.match(/(?:сезон|season|#сезон|#season)\s*[:#№-]?\s*0?(\d{1,2})\b/i);
+      if (seasonMatch) {
+        season = `SV${seasonMatch[1].padStart(2, '0')}`;
+      } else {
+        const ordMatch = text.match(/\b([1-9])\s*(?:-?й|-?го|st|nd|rd|th)?\s*(?:сезон|season|star\s*vision)\b/i);
+        if (ordMatch) {
+          season = `SV${ordMatch[1].padStart(2, '0')}`;
+        } else {
+          const editionMatch = text.match(/(?:випуск|edition|едішн)\s*[:#№-]?\s*0?(\d{1,2})\b/i);
+          if (editionMatch) {
+            season = `SV${editionMatch[1].padStart(2, '0')}`;
+          }
+        }
       }
     }
   }
@@ -141,7 +214,8 @@ export function extractSeasonMeta(
   if (yearMatch) {
     year = yearMatch[1];
   } else if (publishedAt) {
-    const parsedYear = new Date(publishedAt).getFullYear();
+    const d = new Date(publishedAt);
+    const parsedYear = Number.isFinite(d.getTime()) ? d.getFullYear() : NaN;
     if (Number.isFinite(parsedYear) && parsedYear >= 2015 && parsedYear <= 2030) {
       year = String(parsedYear);
     }
@@ -372,9 +446,126 @@ export interface TelegramExportParseResult {
 }
 
 /**
+ * Parses multi-line results posts like:
+ * 1. 🇺🇦 Україна — Artist - Song — 245 балів (журі: 120, глядачі: 125)
+ * or:
+ * 1) 🇻🇳 Vietnam - Artist — Song (198)
+ */
+function parseResultsTableLines(input: {
+  messageId: number;
+  text: string;
+  publishedAt: string;
+  fallbackSeason?: string;
+}): ParsedTelegramSong[] {
+  const lines = input.text
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 3) return [];
+
+  const headerMeta = extractSeasonMeta(input.text, input.publishedAt);
+  const season = headerMeta.season || input.fallbackSeason;
+  const results: ParsedTelegramSong[] = [];
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const rankPrefix = rawLine.match(/^(?:🥇|🥈|🥉|🏆|#)?\s*(\d{1,2})\s*[.):\s-]\s*(.+)/u);
+    let rank = rankPrefix ? Number(rankPrefix[1]) : undefined;
+    if (rank === undefined) {
+      if (rawLine.startsWith('🥇')) rank = 1;
+      else if (rawLine.startsWith('🥈')) rank = 2;
+      else if (rawLine.startsWith('🥉')) rank = 3;
+    }
+    const body = rankPrefix ? rankPrefix[2].trim() : rawLine.replace(/^[🥇🥈🥉🏆•·\s]+/u, '').trim();
+    const country = findCountryMatch(body);
+    if (!country) continue;
+    if (rank === undefined && !flagEmojiToCode(body)) continue;
+
+    // Extract points (explicit "123 балів" / "123 pts" or trailing number after dash/parens)
+    let points: number | undefined;
+    let juryPoints: number | undefined;
+    let telePoints: number | undefined;
+
+    const juryM = body.match(/(?:журі|jury)\s*[:—–-]?\s*(\d{1,4})/i);
+    if (juryM) juryPoints = Number(juryM[1]);
+    const teleM = body.match(/(?:глядач(?:і|ів)|теле(?:голос)?|tele(?:vote)?)\s*[:—–-]?\s*(\d{1,4})/i);
+    if (teleM) telePoints = Number(teleM[1]);
+    const ptsM = body.match(/(\d{1,4})\s*(?:балів|бали|бал|очок|points|pts|p\.)\b/i);
+    if (ptsM) {
+      points = Number(ptsM[1]);
+    } else {
+      const trailingNum = body.match(/[—–(\-]\s*(\d{2,4})\s*\)?\s*$/);
+      if (trailingNum) points = Number(trailingNum[1]);
+    }
+    if (points === undefined && (juryPoints !== undefined || telePoints !== undefined)) {
+      points = (juryPoints || 0) + (telePoints || 0);
+    }
+
+    // Strip flags, trailing stats, country name to isolate Artist & Song
+    const cleaned = body
+      .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, '')
+      .replace(/\((?:[^)]*(?:журі|глядач|tele|jury|\d)[^)]*)\)/gi, '')
+      .replace(/(\d{1,4})\s*(?:балів|бали|бал|очок|points|pts|p\.)\b/gi, '')
+      .replace(/[—–-]\s*\d{2,4}\s*$/, '')
+      .replace(/#\S+/g, '')
+      .trim();
+
+    const parts = cleaned
+      .split(/\s*[—–]\s*|\s+-\s+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+
+    let artist = '';
+    let songTitle = '';
+    const nonCountryParts = parts.filter((p) => {
+      const m = findCountryMatch(p);
+      return !(m && m.code === country.code && p.length <= Math.max(m.uk.length, m.en.length) + 4);
+    });
+
+    if (nonCountryParts.length >= 2) {
+      artist = nonCountryParts[0];
+      songTitle = nonCountryParts.slice(1).join(' - ').replace(/^[«"'„]+|[»"'“]+$/g, '').trim();
+    } else if (nonCountryParts.length === 1) {
+      const splitInner = nonCountryParts[0].split(/\s*-\s*/).map((p) => p.trim()).filter(Boolean);
+      if (splitInner.length >= 2) {
+        artist = splitInner[0];
+        songTitle = splitInner.slice(1).join(' - ').replace(/^[«"'„]+|[»"'“]+$/g, '').trim();
+      } else {
+        artist = nonCountryParts[0];
+        songTitle = 'Заявка сезону';
+      }
+    } else {
+      continue;
+    }
+
+    if (!artist && !songTitle) continue;
+    results.push({
+      id: `song_${input.messageId}_r${i}`,
+      messageId: input.messageId,
+      countryCode: country.code,
+      countryNameUk: country.uk,
+      countryNameEn: country.en,
+      artist: (artist || 'Артист').slice(0, 80),
+      songTitle: (songTitle || 'Пісня').slice(0, 100),
+      duration: '03:00',
+      season,
+      year: headerMeta.year,
+      rank: rank && rank >= 1 && rank <= 60 ? rank : undefined,
+      points,
+      juryPoints,
+      telePoints,
+      publishedAt: input.publishedAt,
+    });
+  }
+
+  return results.length >= 3 ? results : [];
+}
+
+/**
  * Parses a Telegram Desktop chat export (result.json) completely in-memory.
  * Tracks the latest announced season header as it walks chronologically so
  * posts published inside a season without repeating the season hashtag inherit it.
+ * Also supports multi-line results tables and merges rank/points onto matching songs.
  */
 export function parseTelegramDesktopExport(jsonText: string): TelegramExportParseResult {
   const parsed = JSON.parse(jsonText) as {
@@ -386,8 +577,52 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
   }
 
   const songs: ParsedTelegramSong[] = [];
-  const seenKey = new Set<string>();
+  const songIndex = new Map<string, number>();
   let rollingSeason: string | undefined;
+
+  const upsertSong = (song: ParsedTelegramSong) => {
+    const key = `${song.season || song.year || 'cur'}::${song.countryCode}::${song.artist.toLowerCase()}::${song.songTitle.toLowerCase()}`;
+    const existingIdx = songIndex.get(key);
+    if (existingIdx !== undefined) {
+      const prev = songs[existingIdx];
+      songs[existingIdx] = {
+        ...prev,
+        rank: song.rank ?? prev.rank,
+        points: song.points ?? prev.points,
+        juryPoints: song.juryPoints ?? prev.juryPoints,
+        telePoints: song.telePoints ?? prev.telePoints,
+        year: song.year || prev.year,
+        duration: prev.duration !== '03:00' ? prev.duration : song.duration,
+      };
+      return;
+    }
+
+    // Also try merging rank/points if same season + country already exists and one side has placeholder songTitle
+    if (song.season && song.countryCode !== 'XX') {
+      const fallbackIdx = songs.findIndex(
+        (prev) =>
+          prev.season === song.season &&
+          prev.countryCode === song.countryCode &&
+          (prev.songTitle === 'Заявка сезону' || song.songTitle === 'Заявка сезону')
+      );
+      if (fallbackIdx >= 0) {
+        const prev = songs[fallbackIdx];
+        songs[fallbackIdx] = {
+          ...prev,
+          artist: prev.songTitle === 'Заявка сезону' ? song.artist : prev.artist,
+          songTitle: prev.songTitle === 'Заявка сезону' ? song.songTitle : prev.songTitle,
+          rank: song.rank ?? prev.rank,
+          points: song.points ?? prev.points,
+          juryPoints: song.juryPoints ?? prev.juryPoints,
+          telePoints: song.telePoints ?? prev.telePoints,
+        };
+        return;
+      }
+    }
+
+    songIndex.set(key, songs.length);
+    songs.push(song);
+  };
 
   // Walk chronologically so season announcement posts tag subsequent songs automatically
   const chronological = [...parsed.messages].sort((a, b) => (a.id || 0) - (b.id || 0));
@@ -395,11 +630,25 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
   for (const msg of chronological) {
     if (msg.type && msg.type !== 'message') continue;
     const text = flattenExportText(msg.text).trim();
-    const publishedAt = msg.date ? new Date(msg.date).toISOString() : new Date().toISOString();
+    const publishedAt = safeIsoDate(msg.date);
+    const parsedMsgId = Number(msg.id);
+    const messageId = Number.isFinite(parsedMsgId) && parsedMsgId > 0 ? Math.floor(parsedMsgId) : songs.length + 1;
 
     const meta = extractSeasonMeta(text, publishedAt);
     if (meta.season) {
       rollingSeason = meta.season;
+    }
+
+    // 1. Try parsing multi-line results board first
+    const tableSongs = parseResultsTableLines({
+      messageId,
+      text,
+      publishedAt,
+      fallbackSeason: rollingSeason,
+    });
+    if (tableSongs.length > 0) {
+      for (const s of tableSongs) upsertSong(s);
+      continue;
     }
 
     const isAudio =
@@ -407,7 +656,7 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
       (typeof msg.mime_type === 'string' && msg.mime_type.startsWith('audio/'));
 
     const song = parseSongRecord({
-      messageId: Number(msg.id) || songs.length + 1,
+      messageId,
       text,
       publishedAt,
       fallbackSeason: rollingSeason,
@@ -422,17 +671,14 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
     });
 
     if (!song) continue;
-    const dedupeKey = `${song.season || song.year || 'cur'}::${song.countryCode}::${song.artist.toLowerCase()}::${song.songTitle.toLowerCase()}`;
-    if (seenKey.has(dedupeKey)) continue;
-    seenKey.add(dedupeKey);
-    songs.push(song);
+    upsertSong(song);
   }
 
   const groupMap = new Map<string, { key: string; label: string; year: string; songs: ParsedTelegramSong[] }>();
   for (const s of songs) {
     const key = s.season || (s.year ? `Y${s.year}` : 'UNSORTED');
-    const label = s.season ? `STAR VISION ${s.season.replace(/^SV/, '')}` : s.year ? `Сезон ${s.year}` : 'Поточний / без сезону';
-    const yr = s.year || String(new Date(s.publishedAt).getFullYear());
+    const label = s.season ? `STARVISION ${s.season.replace(/^SV/, '')}` : s.year ? `Сезон ${s.year}` : 'Поточний / без сезону';
+    const yr = s.year || safeYearFromIso(s.publishedAt);
     let group = groupMap.get(key);
     if (!group) {
       group = { key, label, year: yr, songs: [] };
@@ -441,7 +687,7 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
     group.songs.push(s);
   }
 
-  const seasonGroups = Array.from(groupMap.values()).sort((a, b) => b.key.localeCompare(a.key));
+  const seasonGroups = Array.from(groupMap.values()).sort((a, b) => a.key.localeCompare(b.key));
 
   return {
     channelName: parsed.name || 'Telegram',

@@ -191,8 +191,11 @@ interface TgUpdate {
   edited_channel_post?: TgMessage;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+const IS_SERVERLESS = process.env.VERCEL === '1' || Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME);
+const BUNDLED_DATA_DIR = path.resolve(process.cwd(), 'data');
+const DATA_DIR = IS_SERVERLESS ? path.resolve('/tmp', 'starvision-data') : BUNDLED_DATA_DIR;
 const TG_STATE_FILE = path.join(DATA_DIR, 'telegram-state.json');
+const BUNDLED_TG_STATE_FILE = path.join(BUNDLED_DATA_DIR, 'telegram-state.json');
 const DESIGN_DIR = path.join(DATA_DIR, 'telegram-design');
 const FILE_ID_RE = /^[A-Za-z0-9_-]{8,256}$/;
 const MAX_POSTS = 500;
@@ -666,12 +669,17 @@ class TelegramService {
   private loadState(): TelegramPersistedState {
     try {
       fs.mkdirSync(DESIGN_DIR, { recursive: true });
-      if (!fs.existsSync(TG_STATE_FILE)) {
+      const readPath = fs.existsSync(TG_STATE_FILE)
+        ? TG_STATE_FILE
+        : IS_SERVERLESS && fs.existsSync(BUNDLED_TG_STATE_FILE)
+          ? BUNDLED_TG_STATE_FILE
+          : '';
+      if (!readPath) {
         const empty = createEmptyState();
         this.writeAtomicSync(empty);
         return empty;
       }
-      const raw = fs.readFileSync(TG_STATE_FILE, 'utf8');
+      const raw = fs.readFileSync(readPath, 'utf8');
       const parsed = JSON.parse(raw) as Partial<TelegramPersistedState>;
       return {
         version: 1,
@@ -697,21 +705,43 @@ class TelegramService {
   }
 
   private writeAtomicSync(data: TelegramPersistedState) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-    const tmp = `${TG_STATE_FILE}.tmp.${process.pid}.${Date.now()}`;
-    fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
-    fs.renameSync(tmp, TG_STATE_FILE);
+    try {
+      fs.mkdirSync(DATA_DIR, { recursive: true });
+      const tmp = `${TG_STATE_FILE}.tmp.${process.pid}.${Date.now()}`;
+      fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+      fs.renameSync(tmp, TG_STATE_FILE);
+    } catch {
+      // Ignore write failures on read-only serverless filesystems
+    }
   }
 
   private async saveState(): Promise<void> {
     const snapshot = JSON.stringify(this.state, null, 2);
-    this.writeChain = this.writeChain.then(async () => {
-      await fs.promises.mkdir(DATA_DIR, { recursive: true });
-      const tmp = `${TG_STATE_FILE}.tmp.${process.pid}.${Date.now()}`;
-      await fs.promises.writeFile(tmp, snapshot, 'utf8');
-      await fs.promises.rename(tmp, TG_STATE_FILE);
-    });
+    this.writeChain = this.writeChain
+      .then(async () => {
+        await fs.promises.mkdir(DATA_DIR, { recursive: true });
+        const tmp = `${TG_STATE_FILE}.tmp.${process.pid}.${Date.now()}`;
+        await fs.promises.writeFile(tmp, snapshot, 'utf8');
+        await fs.promises.rename(tmp, TG_STATE_FILE);
+      })
+      .catch(() => {
+        // Keep in-memory state if filesystem is read-only
+      });
     return this.writeChain;
+  }
+
+  async ensureFreshForServerless(): Promise<void> {
+    if (!this.isConfigured() || !this.isPollingEnabled()) return;
+    if (this.isSyncing) return;
+    const lastMs = this.state.lastSyncedAt ? Date.parse(this.state.lastSyncedAt) : 0;
+    const isStale = !Number.isFinite(lastMs) || Date.now() - lastMs >= SYNC_INTERVAL_MS;
+    if (isStale) {
+      try {
+        await this.syncNow(false);
+      } catch {
+        // Keep serving last known state
+      }
+    }
   }
 
   private async callTelegramApi<T>(method: string, body?: Record<string, unknown>): Promise<T> {
@@ -853,12 +883,17 @@ class TelegramService {
     // Skip empty service updates with neither text nor media
     if (!text && media.length === 0) return false;
 
-    const publishedAt = new Date((msg.date || Math.floor(Date.now() / 1000)) * 1000).toISOString();
-    const editedAt = msg.edit_date
-      ? new Date(msg.edit_date * 1000).toISOString()
-      : isEdit
-        ? new Date().toISOString()
-        : undefined;
+    const rawDateSec = Number(msg.date);
+    const safePublishedMs =
+      Number.isFinite(rawDateSec) && rawDateSec > 0 ? rawDateSec * 1000 : Date.now();
+    const publishedAt = new Date(safePublishedMs).toISOString();
+    const rawEditSec = Number(msg.edit_date);
+    const editedAt =
+      Number.isFinite(rawEditSec) && rawEditSec > 0
+        ? new Date(rawEditSec * 1000).toISOString()
+        : isEdit
+          ? new Date().toISOString()
+          : undefined;
     const username = isDirectAdminImport
       ? this.state.channelUsername
       : msg.chat.username || this.state.channelUsername;
@@ -1147,16 +1182,18 @@ class TelegramService {
                 update.message.document
             );
             const looksLikeSlashCmd = rawText.startsWith('/');
+            const rawFwdSec = Number(
+              update.message.forward_origin?.date ||
+                update.message.forward_date ||
+                update.message.date
+            );
+            const safeFwdMs =
+              Number.isFinite(rawFwdSec) && rawFwdSec > 0 ? rawFwdSec * 1000 : Date.now();
             const hasSong = !looksLikeSlashCmd && Boolean(
               parseSongRecord({
                 messageId: update.message.message_id,
                 text: rawText,
-                publishedAt: new Date(
-                  (update.message.forward_origin?.date ||
-                    update.message.forward_date ||
-                    update.message.date ||
-                    Math.floor(Date.now() / 1000)) * 1000
-                ).toISOString(),
+                publishedAt: new Date(safeFwdMs).toISOString(),
               })
             );
             if (!looksLikeSlashCmd && (hasMedia || rawText.length >= 15 || hasSong)) {

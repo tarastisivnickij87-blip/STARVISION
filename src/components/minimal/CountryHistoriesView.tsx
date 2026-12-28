@@ -19,9 +19,11 @@ import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
+import { ReactionWall } from './ReactionWall';
 
 interface CountryHistoriesViewProps {
   onOpenArchive: (archiveId: string) => void;
+  onSignIn?: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -64,7 +66,7 @@ interface AggregatedCountry {
 type SortKey = 'name' | 'points' | 'wins' | 'appearances';
 type FilterMode = 'all' | 'current' | 'winners' | 'profiled';
 
-export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistoriesViewProps) {
+export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: CountryHistoriesViewProps) {
   const {
     isAdmin,
     config,
@@ -367,6 +369,7 @@ export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistories
                     <th className="py-3 px-4 w-12">№</th>
                     <th className="py-3 px-4">Країна</th>
                     <th className="py-3 px-4">Артист · Пісня</th>
+                    <th className="py-3 px-4 hidden lg:table-cell">Реакції</th>
                     <th className="py-3 px-4 hidden md:table-cell">Куратор</th>
                     <th className="py-3 px-4 text-right">Журі</th>
                     {config.resultsPublic && <th className="py-3 px-4 text-right">Бали</th>}
@@ -396,6 +399,14 @@ export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistories
                           <span className="font-semibold text-[var(--ink)]">{c.artist}</span>
                           <span className="text-[var(--ink-muted)]"> · </span>
                           <span>«{c.songTitle}»</span>
+                        </td>
+                        <td className="py-3 px-4 hidden lg:table-cell">
+                          <ReactionWall
+                            entryKey={`cur_${c.id}`}
+                            compact
+                            onSignIn={onSignIn}
+                            notify={notify}
+                          />
                         </td>
                         <td className="py-3 px-4 hidden md:table-cell text-xs text-[var(--ink-muted)]">
                           {curatorName || '—'}
@@ -635,9 +646,9 @@ export function CountryHistoriesView({ onOpenArchive, notify }: CountryHistories
                       <div className="space-y-2">
                         <div className="text-xs font-bold text-[var(--ink)]">Виступи в архіві</div>
                         <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--glass-bg)] overflow-hidden">
-                          {c.entries.map((e) => (
+                          {c.entries.map((e, idx) => (
                             <div
-                              key={`${c.key}_${e.archiveId}`}
+                              key={`${c.key}_${e.archiveId}_${e.rank}_${idx}`}
                               className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
                             >
                               <div className="min-w-0">

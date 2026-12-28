@@ -54,9 +54,19 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     setJuryMap(next);
   }, [existingBallot, selectedFromId]);
 
+  const blockedCountrySet = useMemo(() => {
+    if (isAdmin) return new Set<string>();
+    return new Set(profile?.blockedCountryIds || []);
+  }, [isAdmin, profile?.blockedCountryIds]);
+
+  const blockedCountriesList = useMemo(
+    () => countries.filter((c) => blockedCountrySet.has(c.id)),
+    [countries, blockedCountrySet]
+  );
+
   const eligibleJuryTargets = useMemo(
-    () => countries.filter((c) => c.id !== selectedFromId),
-    [countries, selectedFromId]
+    () => countries.filter((c) => c.id !== selectedFromId && !blockedCountrySet.has(c.id)),
+    [countries, selectedFromId, blockedCountrySet]
   );
 
   const juryScale = useMemo(() => {
@@ -87,6 +97,15 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
 
   const handleSubmitJury = async () => {
     if (!user || !activeFromCountry || !juryReady) return;
+    const hasBlocked = juryScale.some((pts) => blockedCountrySet.has(juryMap[pts]));
+    if (hasBlocked) {
+      notify(
+        'voting',
+        'Заборонена країна',
+        'Адміністратор обмежив голосування за одну або кілька вибраних країн.'
+      );
+      return;
+    }
     setJuryBusy(true);
     try {
       const allocations: VoteAllocation[] = juryScale.map((pts) => ({
@@ -309,6 +328,17 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                       {juryScale.filter((pts) => Boolean(juryMap[pts])).length} / {juryScale.length}
                     </div>
                   </div>
+
+                  {blockedCountriesList.length > 0 && (
+                    <div className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-4 py-3 text-xs text-[var(--danger)] space-y-1">
+                      <div className="font-bold">
+                        Обмеження від адміністратора для вашого журі:
+                      </div>
+                      <div>
+                        Ви не можете голосувати за: {blockedCountriesList.map((c) => `${c.nameUk} (${c.code})`).join(', ')}.
+                      </div>
+                    </div>
+                  )}
 
                   {juryLocked && (
                     <div className="text-xs text-[var(--ok)] flex items-center gap-1.5">
