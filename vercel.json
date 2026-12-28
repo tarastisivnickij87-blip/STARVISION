@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npx vite build && npx esbuild server/vercelTelegram.ts --bundle --platform=node --format=esm --target=node20 --banner:js=\"import { createRequire as __svCreateRequire } from 'module'; const require = __svCreateRequire(import.meta.url);\" --outfile=api/telegram.js",
+  "buildCommand": "npx vite build",
   "outputDirectory": "dist",
   "functions": {
     "api/telegram.js": {
