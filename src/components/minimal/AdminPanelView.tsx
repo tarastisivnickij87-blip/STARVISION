@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   Check,
+  Clock,
   Copy,
   Flag,
   Lock,
@@ -39,6 +40,7 @@ import {
   toggleJuryBallotLock,
   toggleVotingCodeRevoked,
 } from '../../lib/firestoreService';
+import { resolveCountryEntry } from '../../lib/telegramSongParser';
 import { THEME_PRESETS } from '../../lib/themes';
 import {
   AppUserRole,
@@ -142,6 +144,10 @@ export function AdminPanelView({
     curatorUid: '',
   });
 
+  const [confirmDeleteUserUid, setConfirmDeleteUserUid] = useState<string | null>(null);
+  const [confirmDeleteCountryId, setConfirmDeleteCountryId] = useState<string | null>(null);
+  const [confirmDeleteArchiveId, setConfirmDeleteArchiveId] = useState<string | null>(null);
+
   const [settingsDraft, setSettingsDraft] = useState({
     contestName: config.contestName,
     mainTitle: config.mainTitle,
@@ -163,6 +169,10 @@ export function AdminPanelView({
     teleFixedStr: config.teleFixedDistribution.join(', '),
     teleRestrictOwnCountry: config.teleRestrictOwnCountry,
     resultsPublic: config.resultsPublic,
+    countdownEnabled: Boolean(config.countdownEnabled),
+    countdownTitle: config.countdownTitle || 'Фінал конкурсу',
+    countdownTarget: config.countdownTarget || '',
+    countdownFinishedText: config.countdownFinishedText || 'Подія вже триває або розпочалась!',
   });
 
   useEffect(() => {
@@ -187,6 +197,10 @@ export function AdminPanelView({
       teleFixedStr: config.teleFixedDistribution.join(', '),
       teleRestrictOwnCountry: config.teleRestrictOwnCountry,
       resultsPublic: config.resultsPublic,
+      countdownEnabled: Boolean(config.countdownEnabled),
+      countdownTitle: config.countdownTitle || 'Фінал конкурсу',
+      countdownTarget: config.countdownTarget || '',
+      countdownFinishedText: config.countdownFinishedText || 'Подія вже триває або розпочалась!',
     });
   }, [config]);
 
@@ -334,6 +348,10 @@ export function AdminPanelView({
         teleFixedDistribution: parsedTele.length > 0 ? parsedTele : config.teleFixedDistribution,
         teleRestrictOwnCountry: settingsDraft.teleRestrictOwnCountry,
         resultsPublic: settingsDraft.resultsPublic,
+        countdownEnabled: settingsDraft.countdownEnabled,
+        countdownTitle: settingsDraft.countdownTitle,
+        countdownTarget: settingsDraft.countdownTarget,
+        countdownFinishedText: settingsDraft.countdownFinishedText,
         seeded: true,
         ...activeTheme,
         festiveMode: false,
@@ -359,12 +377,25 @@ export function AdminPanelView({
 
   const handleSaveCountry = async (e: FormEvent) => {
     e.preventDefault();
+    const cleanCode = countryForm.code.trim().toUpperCase().replace(/[^A-Z]/g, '');
+    if (cleanCode.length < 2 || cleanCode.length > 4) {
+      notify('validation', 'Перевірте ISO-код', 'Код країни має містити 2–4 латинські літери (напр. UA, GB, SE).');
+      return;
+    }
+    if (!countryForm.nameUk.trim() && !countryForm.nameEn.trim()) {
+      notify('validation', 'Заповніть назву', 'Вкажіть назву країни.');
+      return;
+    }
+    if (!countryForm.artist.trim() || !countryForm.songTitle.trim()) {
+      notify('validation', 'Заповніть заявку', 'Вкажіть артиста та назву пісні.');
+      return;
+    }
     setSaving(true);
     try {
       await saveCountry({
         existingId: editingCountryId || undefined,
-        id: editingCountryId || countryForm.code.toLowerCase(),
-        code: countryForm.code,
+        id: editingCountryId || cleanCode.toLowerCase(),
+        code: cleanCode,
         nameUk: countryForm.nameUk,
         nameEn: countryForm.nameEn || countryForm.nameUk,
         artist: countryForm.artist,
@@ -539,8 +570,16 @@ export function AdminPanelView({
           <button
             type="button"
             onClick={async () => {
-              await initializeCoreDatabase(user.uid);
-              notify('success', 'Базу ініціалізовано', 'Початкові налаштування і чати створено.');
+              try {
+                await initializeCoreDatabase(user.uid);
+                notify('success', 'Базу ініціалізовано', 'Початкові налаштування і чати створено.');
+              } catch (err) {
+                notify(
+                  'error',
+                  'Помилка ініціалізації',
+                  err instanceof Error ? err.message : 'Не вдалося ініціалізувати базу.'
+                );
+              }
             }}
             className="min-btn-primary rounded-lg px-4 py-2 text-xs font-medium cursor-pointer shrink-0"
           >
@@ -862,20 +901,48 @@ export function AdminPanelView({
                               Призначити
                             </button>
                             {u.uid !== user.uid && (
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await adminDeleteUser(u.uid);
-                                  notify(
-                                    'success',
-                                    'Видалено',
-                                    `${u.displayName} видалено зі списку.`
-                                  );
-                                }}
-                                className="text-[var(--danger)] hover:underline cursor-pointer"
-                              >
-                                Видалити
-                              </button>
+                              confirmDeleteUserUid === u.uid ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await adminDeleteUser(u.uid);
+                                        setConfirmDeleteUserUid(null);
+                                        notify(
+                                          'success',
+                                          'Видалено',
+                                          `${u.displayName} видалено зі списку.`
+                                        );
+                                      } catch (err) {
+                                        notify(
+                                          'error',
+                                          'Помилка',
+                                          err instanceof Error ? err.message : 'Не вдалося видалити користувача.'
+                                        );
+                                      }
+                                    }}
+                                    className="text-[var(--danger)] font-bold hover:underline cursor-pointer"
+                                  >
+                                    Точно?
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteUserUid(null)}
+                                    className="text-[var(--ink-muted)] hover:underline cursor-pointer"
+                                  >
+                                    Ні
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteUserUid(u.uid)}
+                                  className="text-[var(--danger)] hover:underline cursor-pointer"
+                                >
+                                  Видалити
+                                </button>
+                              )
                             )}
                           </td>
                         </tr>
@@ -995,8 +1062,16 @@ export function AdminPanelView({
                             <button
                               type="button"
                               onClick={async () => {
-                                await adminDeleteComplaint(c.id);
-                                notify('success', 'Видалено', 'Скаргу видалено.');
+                                try {
+                                  await adminDeleteComplaint(c.id);
+                                  notify('success', 'Видалено', 'Скаргу видалено.');
+                                } catch (err) {
+                                  notify(
+                                    'error',
+                                    'Помилка',
+                                    err instanceof Error ? err.message : 'Не вдалося видалити скаргу.'
+                                  );
+                                }
                               }}
                               className="text-xs text-[var(--danger)] hover:underline cursor-pointer inline-flex items-center gap-1"
                             >
@@ -1005,12 +1080,20 @@ export function AdminPanelView({
                             <button
                               type="button"
                               onClick={async () => {
-                                await adminRespondComplaint(c.id, draft.status, draft.reply);
-                                notify(
-                                  'success',
-                                  'Оновлено',
-                                  'Відповідь збережено та видима автору.'
-                                );
+                                try {
+                                  await adminRespondComplaint(c.id, draft.status, draft.reply);
+                                  notify(
+                                    'success',
+                                    'Оновлено',
+                                    'Відповідь збережено та видима автору.'
+                                  );
+                                } catch (err) {
+                                  notify(
+                                    'error',
+                                    'Помилка',
+                                    err instanceof Error ? err.message : 'Не вдалося зберегти відповідь.'
+                                  );
+                                }
                               }}
                               className="min-btn-primary rounded-lg px-3.5 py-1.5 text-xs font-medium cursor-pointer"
                             >
@@ -1056,8 +1139,16 @@ export function AdminPanelView({
                       <button
                         type="button"
                         onClick={async () => {
-                          await seedStarterCountries();
-                          notify('success', 'Додано', 'Імпортовано 8 стартових країн.');
+                          try {
+                            await seedStarterCountries();
+                            notify('success', 'Додано', 'Імпортовано 8 стартових країн.');
+                          } catch (err) {
+                            notify(
+                              'error',
+                              'Помилка',
+                              err instanceof Error ? err.message : 'Не вдалося додати стартові країни.'
+                            );
+                          }
                         }}
                         className="text-xs font-medium text-[var(--ok)] hover:underline cursor-pointer"
                       >
@@ -1072,9 +1163,16 @@ export function AdminPanelView({
                     type="text"
                     placeholder="Код (UA, TR)"
                     value={countryForm.code}
-                    onChange={(e) =>
-                      setCountryForm({ ...countryForm, code: e.target.value.toUpperCase() })
-                    }
+                    onChange={(e) => {
+                      const code = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+                      const resolved = code.length >= 2 ? resolveCountryEntry({ code }) : null;
+                      setCountryForm((prev) => ({
+                        ...prev,
+                        code,
+                        nameUk: resolved && resolved.code !== 'XX' ? resolved.uk : prev.nameUk,
+                        nameEn: resolved && resolved.code !== 'XX' ? resolved.en : prev.nameEn,
+                      }));
+                    }}
                     className="min-input px-3 py-2 text-sm"
                     maxLength={4}
                     required
@@ -1169,7 +1267,22 @@ export function AdminPanelView({
                               {ballot ? (
                                 <button
                                   type="button"
-                                  onClick={() => toggleJuryBallotLock(c.id, !ballot.locked)}
+                                  onClick={async () => {
+                                    try {
+                                      await toggleJuryBallotLock(c.id, !ballot.locked);
+                                      notify(
+                                        'success',
+                                        'Оновлено',
+                                        ballot.locked ? 'Бюлетень розблоковано.' : 'Бюлетень заблоковано.'
+                                      );
+                                    } catch (err) {
+                                      notify(
+                                        'error',
+                                        'Помилка',
+                                        err instanceof Error ? err.message : 'Не вдалося змінити статус журі.'
+                                      );
+                                    }
+                                  }}
                                   className="inline-flex items-center gap-1 text-[var(--ok)] hover:underline cursor-pointer"
                                 >
                                   {ballot.locked ? (
@@ -1191,13 +1304,44 @@ export function AdminPanelView({
                               >
                                 Ред.
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => removeCountry(c.id)}
-                                className="text-[var(--danger)] hover:underline cursor-pointer"
-                              >
-                                Видалити
-                              </button>
+                              {confirmDeleteCountryId === c.id ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      try {
+                                        await removeCountry(c.id);
+                                        setConfirmDeleteCountryId(null);
+                                        notify('success', 'Видалено', `Країну «${c.nameUk}» видалено.`);
+                                      } catch (err) {
+                                        notify(
+                                          'error',
+                                          'Помилка',
+                                          err instanceof Error ? err.message : 'Не вдалося видалити країну.'
+                                        );
+                                      }
+                                    }}
+                                    className="text-[var(--danger)] font-bold hover:underline cursor-pointer"
+                                  >
+                                    Точно?
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteCountryId(null)}
+                                    className="text-[var(--ink-muted)] hover:underline cursor-pointer"
+                                  >
+                                    Ні
+                                  </button>
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmDeleteCountryId(c.id)}
+                                  className="text-[var(--danger)] hover:underline cursor-pointer"
+                                >
+                                  Видалити
+                                </button>
+                              )}
                             </td>
                           </tr>
                         );
@@ -1258,6 +1402,12 @@ export function AdminPanelView({
                               'success',
                               'Дизайн перемкнено',
                               `Стиль «${preset.label}» активний для всіх.`
+                            );
+                          } catch (err) {
+                            notify(
+                              'error',
+                              'Помилка',
+                              err instanceof Error ? err.message : 'Не вдалося змінити дизайн.'
                             );
                           } finally {
                             setSaving(false);
@@ -1359,18 +1509,45 @@ export function AdminPanelView({
                     className="min-input w-full px-3 py-2 text-sm"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-[var(--ink-secondary)]">
-                    Країна-господар
-                  </label>
-                  <input
-                    type="text"
-                    value={settingsDraft.hostCountry}
-                    onChange={(e) =>
-                      setSettingsDraft({ ...settingsDraft, hostCountry: e.target.value })
-                    }
-                    className="min-input w-full px-3 py-2 text-sm"
-                  />
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="space-y-1 col-span-2">
+                    <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                      Країна-господар
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsDraft.hostCountry}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const resolved = resolveCountryEntry({ code: '', nameUk: val, nameEn: val });
+                        setSettingsDraft((prev) => ({
+                          ...prev,
+                          hostCountry: val,
+                          hostCountryCode:
+                            resolved.code !== 'XX' ? resolved.code : prev.hostCountryCode,
+                        }));
+                      }}
+                      className="min-input w-full px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                      ISO код
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsDraft.hostCountryCode}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          hostCountryCode: e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4),
+                        })
+                      }
+                      maxLength={4}
+                      placeholder="TR"
+                      className="min-input w-full px-3 py-2 text-sm font-tabular uppercase"
+                    />
+                  </div>
                 </div>
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-xs font-medium text-[var(--ink-secondary)]">
@@ -1403,21 +1580,43 @@ export function AdminPanelView({
                     <option value="flexible">Вільний розподіл</option>
                   </select>
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-medium text-[var(--ink-secondary)]">
-                    Сума балів телеголосування
-                  </label>
-                  <input
-                    type="number"
-                    value={settingsDraft.teleTotalPoints}
-                    onChange={(e) =>
-                      setSettingsDraft({
-                        ...settingsDraft,
-                        teleTotalPoints: Number(e.target.value) || 60,
-                      })
-                    }
-                    className="min-input w-full px-3 py-2 text-sm font-tabular"
-                  />
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                      Сума балів теле
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={500}
+                      value={settingsDraft.teleTotalPoints}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          teleTotalPoints: Number(e.target.value) || 60,
+                        })
+                      }
+                      className="min-input w-full px-3 py-2 text-sm font-tabular"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                      К-ть країн у голосі
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      value={settingsDraft.teleCountryCount}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          teleCountryCount: Math.max(1, Math.min(20, Number(e.target.value) || 8)),
+                        })
+                      }
+                      className="min-input w-full px-3 py-2 text-sm font-tabular"
+                    />
+                  </div>
                 </div>
                 <div className="space-y-1 sm:col-span-2">
                   <label className="text-xs font-medium text-[var(--ink-secondary)]">
@@ -1431,6 +1630,135 @@ export function AdminPanelView({
                     }
                     className="min-input w-full px-3 py-2 text-sm font-tabular"
                   />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                    Примітка сезону
+                  </label>
+                  <input
+                    type="text"
+                    value={settingsDraft.headerNote}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, headerNote: e.target.value })
+                    }
+                    maxLength={100}
+                    className="min-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                    Текст футера
+                  </label>
+                  <input
+                    type="text"
+                    value={settingsDraft.footerText}
+                    onChange={(e) =>
+                      setSettingsDraft({ ...settingsDraft, footerText: e.target.value })
+                    }
+                    maxLength={260}
+                    className="min-input w-full px-3 py-2 text-sm"
+                  />
+                </div>
+              </div>
+
+              {/* Event Countdown Timer Block */}
+              <div className="pt-4 border-t border-[var(--border)] space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Clock className="w-4 h-4 text-[var(--accent)]" />
+                    <h3 className="font-display text-sm font-bold text-[var(--ink)]">
+                      Таймер події над новинами на головній (в реальному часі)
+                    </h3>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ink)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={settingsDraft.countdownEnabled}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, countdownEnabled: e.target.checked })
+                      }
+                      className="accent-[var(--accent)]"
+                    />
+                    Показувати над блоком новин
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                      Назва події (що наближається)
+                    </label>
+                    <input
+                      type="text"
+                      value={settingsDraft.countdownTitle}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, countdownTitle: e.target.value })
+                      }
+                      placeholder="Напр. Фінал STAR VISION 09"
+                      maxLength={120}
+                      className="min-input w-full px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                      Дата та час події
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={settingsDraft.countdownTarget}
+                      onChange={(e) =>
+                        setSettingsDraft({ ...settingsDraft, countdownTarget: e.target.value })
+                      }
+                      className="min-input w-full px-3 py-2 text-sm font-tabular"
+                    />
+                  </div>
+                  <div className="space-y-1 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                        Текст після завершення відліку
+                      </label>
+                      <div className="flex flex-wrap gap-1.5 text-[11px]">
+                        {[
+                          { label: '+24 год', hours: 24 },
+                          { label: '+3 дні', hours: 72 },
+                          { label: '+7 днів', hours: 168 },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              const d = new Date(Date.now() + preset.hours * 3600 * 1000);
+                              const pad = (n: number) => String(n).padStart(2, '0');
+                              const localIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
+                                d.getDate()
+                              )}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                              setSettingsDraft((prev) => ({
+                                ...prev,
+                                countdownEnabled: true,
+                                countdownTarget: localIso,
+                              }));
+                            }}
+                            className="px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] text-[var(--ink-secondary)] cursor-pointer"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <input
+                      type="text"
+                      value={settingsDraft.countdownFinishedText}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          countdownFinishedText: e.target.value,
+                        })
+                      }
+                      placeholder="Подія вже триває або розпочалась!"
+                      maxLength={120}
+                      className="min-input w-full px-3 py-2 text-sm"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1503,7 +1831,7 @@ export function AdminPanelView({
             <div className="space-y-5">
               <form
                 onSubmit={handleGenerateCodes}
-                className="min-card p-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end"
+                className="min-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
               >
                 <div className="space-y-1">
                   <label className="text-xs text-[var(--ink-muted)]">Кількість</label>
@@ -1526,6 +1854,21 @@ export function AdminPanelView({
                     onChange={(e) => setCodeForm({ ...codeForm, label: e.target.value })}
                     className="min-input w-full px-3 py-2 text-sm"
                   />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs text-[var(--ink-muted)]">Країна глядача</label>
+                  <select
+                    value={codeForm.homeCountryId}
+                    onChange={(e) => setCodeForm({ ...codeForm, homeCountryId: e.target.value })}
+                    className="min-input w-full px-3 py-2 text-sm"
+                  >
+                    <option value="">Будь-яка (без блокування)</option>
+                    {countries.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.code} — {c.nameUk}
+                      </option>
+                    ))}
+                  </select>
                 </div>
                 <div className="space-y-1">
                   <label className="text-xs text-[var(--ink-muted)]">Свій код (опц.)</label>
@@ -1553,7 +1896,17 @@ export function AdminPanelView({
                   <span className="font-semibold text-[var(--ink)]">Коди ({codes.length})</span>
                   <button
                     type="button"
-                    onClick={() => fetchVotingCodesList().then(setCodes)}
+                    onClick={async () => {
+                      try {
+                        setCodes(await fetchVotingCodesList());
+                      } catch (err) {
+                        notify(
+                          'error',
+                          'Помилка',
+                          err instanceof Error ? err.message : 'Не вдалося оновити список кодів.'
+                        );
+                      }
+                    }}
                     className="inline-flex items-center gap-1 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" /> Оновити
@@ -1567,7 +1920,14 @@ export function AdminPanelView({
                           <td className="py-2.5 px-4 font-tabular font-semibold text-[var(--ink)]">
                             {c.code}
                           </td>
-                          <td className="py-2.5 px-4 text-[var(--ink-muted)]">{c.label}</td>
+                          <td className="py-2.5 px-4 text-[var(--ink-muted)]">
+                            {c.label}
+                            {c.homeCountryId && (
+                              <span className="ml-2 font-tabular text-[var(--ink-secondary)]">
+                                ({countries.find((x) => x.id === c.homeCountryId)?.code || c.homeCountryId.toUpperCase()})
+                              </span>
+                            )}
+                          </td>
                           <td className="py-2.5 px-4">
                             {c.used ? (
                               <span className="text-[var(--ink-muted)]">Використаний</span>
@@ -1598,8 +1958,16 @@ export function AdminPanelView({
                               <button
                                 type="button"
                                 onClick={async () => {
-                                  await toggleVotingCodeRevoked(c.code, !c.revoked);
-                                  setCodes(await fetchVotingCodesList());
+                                  try {
+                                    await toggleVotingCodeRevoked(c.code, !c.revoked);
+                                    setCodes(await fetchVotingCodesList());
+                                  } catch (err) {
+                                    notify(
+                                      'error',
+                                      'Помилка',
+                                      err instanceof Error ? err.message : 'Не вдалося оновити статус коду.'
+                                    );
+                                  }
                                 }}
                                 className="text-[var(--ink-secondary)] hover:text-[var(--ink)] cursor-pointer"
                               >
@@ -1609,8 +1977,16 @@ export function AdminPanelView({
                             <button
                               type="button"
                               onClick={async () => {
-                                await deleteVotingCode(c.code);
-                                setCodes(await fetchVotingCodesList());
+                                try {
+                                  await deleteVotingCode(c.code);
+                                  setCodes(await fetchVotingCodesList());
+                                } catch (err) {
+                                  notify(
+                                    'error',
+                                    'Помилка',
+                                    err instanceof Error ? err.message : 'Не вдалося видалити код.'
+                                  );
+                                }
                               }}
                               className="text-[var(--danger)] hover:underline cursor-pointer"
                             >
@@ -1660,8 +2036,16 @@ export function AdminPanelView({
                   <button
                     type="button"
                     onClick={async () => {
-                      await resetVotes('jury');
-                      notify('success', 'Скинуто', 'Голоси журі очищено.');
+                      try {
+                        await resetVotes('jury');
+                        notify('success', 'Скинуто', 'Голоси журі очищено.');
+                      } catch (err) {
+                        notify(
+                          'error',
+                          'Помилка',
+                          err instanceof Error ? err.message : 'Не вдалося скинути голоси журі.'
+                        );
+                      }
                     }}
                     className="min-btn-danger rounded-lg px-3.5 py-2 text-xs font-medium cursor-pointer"
                   >
@@ -1670,8 +2054,16 @@ export function AdminPanelView({
                   <button
                     type="button"
                     onClick={async () => {
-                      await resetVotes('tele');
-                      notify('success', 'Скинуто', 'Голоси глядачів очищено.');
+                      try {
+                        await resetVotes('tele');
+                        notify('success', 'Скинуто', 'Голоси глядачів очищено.');
+                      } catch (err) {
+                        notify(
+                          'error',
+                          'Помилка',
+                          err instanceof Error ? err.message : 'Не вдалося скинути телеголоси.'
+                        );
+                      }
                     }}
                     className="min-btn-danger rounded-lg px-3.5 py-2 text-xs font-medium cursor-pointer"
                   >
@@ -1680,8 +2072,16 @@ export function AdminPanelView({
                   <button
                     type="button"
                     onClick={async () => {
-                      await resetVotes('both');
-                      notify('success', 'Скинуто', 'Усі голоси очищено.');
+                      try {
+                        await resetVotes('both');
+                        notify('success', 'Скинуто', 'Усі голоси очищено.');
+                      } catch (err) {
+                        notify(
+                          'error',
+                          'Помилка',
+                          err instanceof Error ? err.message : 'Не вдалося очистити голоси.'
+                        );
+                      }
                     }}
                     className="min-btn-danger rounded-lg px-3.5 py-2 text-xs font-medium cursor-pointer"
                   >
@@ -1703,13 +2103,44 @@ export function AdminPanelView({
                           Переможець: {a.winnerNameUk} · {a.winnerTotalPoints} балів
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => deleteArchive(a.id)}
-                        className="text-xs text-[var(--danger)] hover:underline cursor-pointer"
-                      >
-                        Видалити
-                      </button>
+                      {confirmDeleteArchiveId === a.id ? (
+                        <span className="inline-flex items-center gap-2 text-xs">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await deleteArchive(a.id);
+                                setConfirmDeleteArchiveId(null);
+                                notify('success', 'Видалено', `Архів «${a.title}» видалено.`);
+                              } catch (err) {
+                                notify(
+                                  'error',
+                                  'Помилка',
+                                  err instanceof Error ? err.message : 'Не вдалося видалити архів.'
+                                );
+                              }
+                            }}
+                            className="text-[var(--danger)] font-bold hover:underline cursor-pointer"
+                          >
+                            Точно?
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteArchiveId(null)}
+                            className="text-[var(--ink-muted)] hover:underline cursor-pointer"
+                          >
+                            Ні
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteArchiveId(a.id)}
+                          className="text-xs text-[var(--danger)] hover:underline cursor-pointer"
+                        >
+                          Видалити
+                        </button>
+                      )}
                     </div>
                   ))}
                 </div>

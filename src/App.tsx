@@ -14,6 +14,7 @@ import { CountryHistoriesView } from './components/minimal/CountryHistoriesView'
 import { ExtrasSubTab, InteractiveExtrasView } from './components/minimal/InteractiveExtrasView';
 import { LeaderboardView } from './components/minimal/LeaderboardView';
 import { NavTab, OverviewView } from './components/minimal/OverviewView';
+import { ProfilesView } from './components/minimal/ProfilesView';
 import { RecordsStatsView } from './components/minimal/RecordsStatsView';
 import { TelegramFeedView } from './components/minimal/TelegramFeedView';
 import { VotingView } from './components/minimal/VotingView';
@@ -37,6 +38,7 @@ export default function App() {
   const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('duplicates');
   const [adminSection, setAdminSection] = useState<AdminSection>('users');
   const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(null);
+  const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const seq = useRef(0);
@@ -102,6 +104,11 @@ export default function App() {
     navigate('admin');
   };
 
+  const openProfile = (targetUid: string) => {
+    setSelectedProfileUid(targetUid);
+    navigate('profiles');
+  };
+
   const navLinks: Array<{
     key: string;
     id: NavTab;
@@ -112,6 +119,7 @@ export default function App() {
     { key: 'home', id: 'home', label: 'Головна' },
     { key: 'map', id: 'map', label: 'Мапа' },
     { key: 'countries', id: 'countries', label: 'Країни' },
+    { key: 'profiles', id: 'profiles', label: 'Люди' },
     { key: 'results', id: 'results', label: 'Результати' },
     { key: 'records', id: 'records', label: 'Рекорди' },
     { key: 'archive', id: 'archive', label: 'Архів' },
@@ -183,7 +191,7 @@ export default function App() {
 
       {/* Strict 3-zone single-row Liquid Glass header */}
       <header className="sticky top-0 z-40 sv-glass-bar">
-        <div className="max-w-[1380px] mx-auto px-3 sm:px-5 lg:px-6 h-16 flex items-center justify-between gap-2 xl:gap-3">
+        <div className="max-w-[1380px] mx-auto px-3 sm:px-5 lg:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 xl:gap-3">
           <button
             type="button"
             onClick={() => navigate('home')}
@@ -192,7 +200,7 @@ export default function App() {
             <StarVisionLogo size="md" />
           </button>
 
-          <nav className="hidden xl:flex items-center gap-2 2xl:gap-3.5 text-[11.5px] 2xl:text-[12px] font-bold min-w-0">
+          <nav className="hidden xl:flex items-center gap-1.5 xl:gap-2 2xl:gap-3 text-[11px] 2xl:text-[12px] font-bold min-w-0">
             {navLinks.map((link) => {
               const active = isNavLinkActive(link);
               return (
@@ -244,7 +252,12 @@ export default function App() {
 
             {user ? (
               <div className="flex items-center gap-2">
-                <div className="hidden sm:flex items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() => openProfile(user.uid)}
+                  className="hidden sm:flex items-center gap-2 text-xs hover:text-[var(--accent)] cursor-pointer rounded-xl px-1.5 py-1 transition-colors"
+                  title="Відкрити мій профіль"
+                >
                   {user.photoURL ? (
                     <img
                       src={user.photoURL}
@@ -256,7 +269,7 @@ export default function App() {
                   <span className="font-semibold text-[var(--ink)] max-w-[110px] truncate">
                     {profile?.nickname || user.displayName || 'Акаунт'}
                   </span>
-                </div>
+                </button>
                 <button
                   type="button"
                   onClick={handleSignOut}
@@ -355,6 +368,7 @@ export default function App() {
               onSignIn={handleSignIn}
               onOpenTheme={() => openAdminSection('theme')}
               onOpenTelegramAdmin={() => openAdminSection('telegram')}
+              onOpenCountdownSettings={() => openAdminSection('settings')}
             />
           )}
           {tab === 'telegram' && <TelegramFeedView notify={notify} />}
@@ -379,6 +393,15 @@ export default function App() {
           {tab === 'countries' && (
             <CountryHistoriesView
               onOpenArchive={openArchiveEdition}
+              onOpenProfile={openProfile}
+              onSignIn={handleSignIn}
+              notify={notify}
+            />
+          )}
+          {tab === 'profiles' && (
+            <ProfilesView
+              initialSelectedUid={selectedProfileUid}
+              onClearSelected={() => setSelectedProfileUid(null)}
               onSignIn={handleSignIn}
               notify={notify}
             />
@@ -386,7 +409,9 @@ export default function App() {
           {tab === 'contests' && (
             <ContestsNewsView initialSubTab={contestsSubTab} notify={notify} />
           )}
-          {tab === 'chats' && <ChatsView onSignIn={handleSignIn} notify={notify} />}
+          {tab === 'chats' && (
+            <ChatsView onSignIn={handleSignIn} onOpenProfile={openProfile} notify={notify} />
+          )}
           {tab === 'voting' && <VotingView onSignIn={handleSignIn} notify={notify} />}
           {tab === 'results' && <LeaderboardView notify={notify} />}
           {tab === 'complaints' && (
@@ -446,6 +471,13 @@ export default function App() {
               className="hover:text-[var(--ink)] cursor-pointer"
             >
               Країни
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('profiles')}
+              className="hover:text-[var(--ink)] cursor-pointer"
+            >
+              Люди
             </button>
             <button
               type="button"

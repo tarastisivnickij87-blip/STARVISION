@@ -1,4 +1,4 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowUpDown, Plus, Trash2, Trophy, X } from 'lucide-react';
 import { createManualArchive, updateArchiveDetails } from '../../lib/firestoreService';
@@ -49,6 +49,14 @@ export function ArchiveSeasonEditorModal({
     archive ? archive.standings.map((r) => ({ ...r })) : []
   );
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose, saving]);
 
   const updateRow = (idx: number, patch: Partial<EditableRow>) => {
     setRows((prev) =>

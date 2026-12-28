@@ -26,6 +26,7 @@ import { NotificationKind } from '../../shared/types';
 
 interface ChatsViewProps {
   onSignIn: () => void;
+  onOpenProfile?: (uid: string) => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -36,7 +37,7 @@ const ROLE_TEXT: Record<AppUserRole, string> = {
   participant: 'Учасник',
 };
 
-export function ChatsView({ onSignIn, notify }: ChatsViewProps) {
+export function ChatsView({ onSignIn, onOpenProfile, notify }: ChatsViewProps) {
   const { authReady, user, profile, isAdmin, isStaff } = useFirebase();
   const [rooms, setRooms] = useState<ChatRoom[]>([]);
   const [activeRoomId, setActiveRoomId] = useState<string>('');
@@ -279,8 +280,16 @@ export function ChatsView({ onSignIn, notify }: ChatsViewProps) {
                       <button
                         type="button"
                         onClick={async () => {
-                          await deleteChatRoom(room.id);
-                          notify('success', 'Видалено', `Чат «${room.name}» видалено.`);
+                          try {
+                            await deleteChatRoom(room.id);
+                            notify('success', 'Видалено', `Чат «${room.name}» видалено.`);
+                          } catch (err) {
+                            notify(
+                              'error',
+                              'Помилка',
+                              err instanceof Error ? err.message : 'Не вдалося видалити кімнату.'
+                            );
+                          }
                         }}
                         className="text-[var(--ink-muted)] hover:text-[var(--danger)] p-1 cursor-pointer shrink-0"
                         title="Видалити кімнату"
@@ -345,9 +354,19 @@ export function ChatsView({ onSignIn, notify }: ChatsViewProps) {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <div className="text-xs flex flex-wrap items-center gap-x-1.5">
-                              <span className="font-semibold text-[var(--ink)]">
-                                {msg.authorName}
-                              </span>
+                              {onOpenProfile ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenProfile(msg.authorId)}
+                                  className="font-semibold text-[var(--ink)] hover:text-[var(--accent)] hover:underline cursor-pointer"
+                                >
+                                  {msg.authorName}
+                                </button>
+                              ) : (
+                                <span className="font-semibold text-[var(--ink)]">
+                                  {msg.authorName}
+                                </span>
+                              )}
                               <span className="text-[var(--ink-muted)]">·</span>
                               <span
                                 className={
@@ -368,8 +387,20 @@ export function ChatsView({ onSignIn, notify }: ChatsViewProps) {
                             {canDelete && (
                               <button
                                 type="button"
-                                onClick={() => deleteChatMessage(activeRoom.id, msg.id)}
-                                className="opacity-0 group-hover:opacity-100 text-[var(--ink-muted)] hover:text-[var(--danger)] transition-opacity p-0.5 cursor-pointer"
+                                onClick={async () => {
+                                  try {
+                                    await deleteChatMessage(activeRoom.id, msg.id);
+                                  } catch (err) {
+                                    notify(
+                                      'error',
+                                      'Помилка',
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Не вдалося видалити повідомлення.'
+                                    );
+                                  }
+                                }}
+                                className="opacity-75 sm:opacity-0 sm:group-hover:opacity-100 text-[var(--ink-muted)] hover:text-[var(--danger)] transition-opacity p-0.5 cursor-pointer"
                                 title="Видалити"
                               >
                                 <Trash2 className="w-3 h-3" />

@@ -36,6 +36,10 @@
         "snowEnabled": { "type": "boolean" },
         "lightsEnabled": { "type": "boolean" },
         "ornamentsEnabled": { "type": "boolean" },
+        "countdownEnabled": { "type": "boolean" },
+        "countdownTitle": { "type": "string", "maxLength": 120 },
+        "countdownTarget": { "type": "string", "maxLength": 40 },
+        "countdownFinishedText": { "type": "string", "maxLength": 120 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["contestName", "mainTitle", "juryOpen", "teleOpen", "resultsPublic", "updatedAt"]
@@ -54,6 +58,9 @@
         "blockedCountryIds": { "type": "array" },
         "active": { "type": "boolean" },
         "notes": { "type": "string", "maxLength": 300 },
+        "bio": { "type": "string", "maxLength": 300 },
+        "favoriteCountryCode": { "type": "string", "maxLength": 4, "pattern": "^[A-Z]{0,4}$" },
+        "telegramHandle": { "type": "string", "maxLength": 64 },
         "joinedAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

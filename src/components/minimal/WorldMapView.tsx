@@ -1,10 +1,10 @@
-import { PointerEvent as ReactPointerEvent, useMemo, useRef, useState } from 'react';
+import { PointerEvent as ReactPointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { geoNaturalEarth1, geoPath } from 'd3-geo';
+import { geoGraticule10, geoNaturalEarth1, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import worldAtlasData from 'world-atlas/countries-110m.json';
-import { Check, Globe2, Medal, Pencil, RotateCcw, Trophy, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { Check, Globe2, Medal, Pencil, RotateCcw, Search, Trophy, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { ISO_NUM_TO_ALPHA2, normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
 import { updateArchiveStandingRow } from '../../lib/firestoreService';
@@ -50,12 +50,66 @@ interface MapCountryStats {
   }>;
 }
 
+type RegionKey = 'world' | 'europe' | 'asia' | 'americas';
+
 const MAP_WIDTH = 960;
 const MAP_HEIGHT = 480;
+
+// Microstates, small islands & home-nations missing or sub-pixel in 110m Natural Earth
+const MICROSTATE_COORDS: Record<string, [number, number]> = {
+  AD: [1.5218, 42.5063],
+  MC: [7.4246, 43.7384],
+  SM: [12.4578, 43.9424],
+  VA: [12.4534, 41.9029],
+  LI: [9.5554, 47.166],
+  MT: [14.5146, 35.8989],
+  LU: [6.1296, 49.8153],
+  CY: [33.4299, 35.1264],
+  SG: [103.8198, 1.3521],
+  HK: [114.1694, 22.3193],
+  MO: [113.5439, 22.1987],
+  BH: [50.5577, 26.0667],
+  MV: [73.2207, 3.2028],
+  MU: [57.5522, -20.3484],
+  SC: [55.492, -4.6796],
+  BB: [-59.5432, 13.1939],
+  LC: [-60.9789, 13.9094],
+  CV: [-23.5133, 14.933],
+  ENG: [-1.5, 52.5],
+  SCT: [-4.2, 56.8],
+  WLS: [-3.7, 52.2],
+  GG: [-2.58, 49.45],
+  JE: [-2.13, 49.21],
+};
+
+const REGION_PRESETS: Array<{
+  key: RegionKey;
+  label: string;
+  lon: number;
+  lat: number;
+  zoom: number;
+}> = [
+  { key: 'world', label: 'Весь світ', lon: 0, lat: 15, zoom: 1 },
+  { key: 'europe', label: 'Європа', lon: 14, lat: 51, zoom: 3.1 },
+  { key: 'asia', label: 'Азія та Океанія', lon: 92, lat: 24, zoom: 2.0 },
+  { key: 'americas', label: 'Америка', lon: -78, lat: 18, zoom: 2.0 },
+];
+
+function clampPan(nextPan: { x: number; y: number }, targetZoom: number) {
+  if (targetZoom <= 1) return { x: 0, y: 0 };
+  const maxX = ((targetZoom - 1) * MAP_WIDTH) / 2;
+  const maxY = ((targetZoom - 1) * MAP_HEIGHT) / 2;
+  return {
+    x: Math.max(-maxX, Math.min(maxX, nextPan.x)),
+    y: Math.max(-maxY, Math.min(maxY, nextPan.y)),
+  };
+}
 
 export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewProps) {
   const { isAdmin, config, countries, archives, juryVotes, teleVotes } = useFirebase();
   const [seasonFilter, setSeasonFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeRegion, setActiveRegion] = useState<RegionKey>('world');
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<{
@@ -74,25 +128,52 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
     totalPoints: 0,
   });
   const [savingRow, setSavingRow] = useState(false);
-  const [hovered, setHovered] = useState<{ code: string; x: number; y: number; w: number } | null>(null);
+  const [hovered, setHovered] = useState<{
+    code: string;
+    label: string;
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+  } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
+  const dragRef = useRef<{
+    active: boolean;
+    moved: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  }>({
     active: false,
+    moved: false,
     startX: 0,
     startY: 0,
     origX: 0,
     origY: 0,
   });
 
+  useEffect(() => {
+    if (!selectedCode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setEditingKey(null);
+        setSelectedCode(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedCode]);
+
   const liveStanding = useMemo(
     () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
     [countries, juryVotes, teleVotes, config.juryPoints]
   );
 
-  // Build country geometry paths once
-  const geoFeatures = useMemo(() => {
+  // Build map projection, ocean sphere, graticule, and country geometries once
+  const mapGeometry = useMemo(() => {
     const topo = worldAtlasData as unknown as Topology<{
       countries: GeometryCollection<{ name?: string }>;
     }>;
@@ -105,14 +186,31 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
       fc
     );
     const pathGen = geoPath(projection);
-    return fc.features
-      .map((f) => {
-        const rawId = String(f.id ?? '').padStart(3, '0');
-        const alpha2 = ISO_NUM_TO_ALPHA2[rawId] || '';
+    const spherePath = pathGen({ type: 'Sphere' }) || '';
+    const graticulePath = pathGen(geoGraticule10()) || '';
+
+    const features = fc.features
+      .map((f, idx) => {
+        const rawId = f.id != null ? String(f.id).padStart(3, '0') : '';
+        const propsName = f.properties?.name || '';
+        let alpha2 = rawId ? ISO_NUM_TO_ALPHA2[rawId] || '' : '';
+        if (!alpha2 && propsName === 'Kosovo') alpha2 = 'XK';
+        const resolved = alpha2
+          ? resolveCountryEntry({ code: alpha2, nameEn: propsName })
+          : { code: 'XX', uk: propsName, en: propsName };
+        const displayName = resolved.code !== 'XX' ? resolved.uk : propsName || alpha2 || 'Територія';
         const d = pathGen(f) || '';
-        return { id: rawId, alpha2, name: f.properties?.name || alpha2, d };
+        return {
+          key: rawId || `feat_${idx}`,
+          id: rawId,
+          alpha2,
+          name: displayName,
+          d,
+        };
       })
-      .filter((f) => Boolean(f.d) && f.id !== '010'); // exclude Antarctica for cleaner aspect
+      .filter((f) => Boolean(f.d) && f.id !== '010');
+
+    return { projection, spherePath, graticulePath, features };
   }, []);
 
   // Aggregate participation stats according to active season filter
@@ -121,7 +219,7 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
 
     const ensure = (rawCode: string, countryId: string, nameUk: string, nameEn: string) => {
       const resolved = resolveCountryEntry({ code: rawCode, nameUk, nameEn });
-      const code = resolved.code !== 'XX' ? resolved.code : normalizeIsoAlpha2(rawCode);
+      const code = resolved.code !== 'XX' ? resolved.code : normalizeIsoAlpha2(rawCode) || 'XX';
       let item = map.get(code);
       if (!item) {
         item = {
@@ -198,6 +296,19 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
     return map;
   }, [seasonFilter, countries, archives, liveStanding.leaderboard, config.resultsPublic]);
 
+  // Projected pin markers for microstates & small European/island territories present in countryMap
+  const microPins = useMemo(() => {
+    const pins: Array<{ code: string; x: number; y: number; stats: MapCountryStats }> = [];
+    for (const [code, coords] of Object.entries(MICROSTATE_COORDS)) {
+      const stats = countryMap.get(code);
+      if (!stats) continue;
+      const pt = mapGeometry.projection(coords);
+      if (!pt) continue;
+      pins.push({ code, x: pt[0], y: pt[1], stats });
+    }
+    return pins;
+  }, [countryMap, mapGeometry.projection]);
+
   const sortedParticipants = useMemo(
     () =>
       Array.from(countryMap.values()).sort((a, b) => {
@@ -208,25 +319,82 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
     [countryMap]
   );
 
+  const filteredParticipants = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return sortedParticipants;
+    return sortedParticipants.filter(
+      (c) =>
+        c.nameUk.toLowerCase().includes(q) ||
+        c.nameEn.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(q) ||
+        (c.currentArtist && c.currentArtist.toLowerCase().includes(q)) ||
+        (c.currentSong && c.currentSong.toLowerCase().includes(q)) ||
+        c.entries.some(
+          (e) =>
+            e.artist.toLowerCase().includes(q) || e.songTitle.toLowerCase().includes(q)
+        )
+    );
+  }, [sortedParticipants, searchQuery]);
+
   const selected = selectedCode ? countryMap.get(selectedCode) || null : null;
-  const hoveredStats = hovered ? countryMap.get(hovered.code) || null : null;
+  const hoveredStats = hovered && hovered.code ? countryMap.get(hovered.code) || null : null;
 
   const sortedArchives = useMemo(
     () => [...archives].sort((a, b) => a.title.localeCompare(b.title, 'uk')),
     [archives]
   );
 
+  const focusRegion = (presetKey: RegionKey) => {
+    const preset = REGION_PRESETS.find((r) => r.key === presetKey);
+    if (!preset) return;
+    setActiveRegion(presetKey);
+    if (preset.zoom <= 1) {
+      setZoom(1);
+      setPan({ x: 0, y: 0 });
+      return;
+    }
+    const pt = mapGeometry.projection([preset.lon, preset.lat]);
+    if (!pt) return;
+    const nextPan = {
+      x: preset.zoom * (MAP_WIDTH / 2 - pt[0]),
+      y: preset.zoom * (MAP_HEIGHT / 2 - pt[1]),
+    };
+    setZoom(preset.zoom);
+    setPan(clampPan(nextPan, preset.zoom));
+  };
+
+  const stepZoom = (delta: number) => {
+    setZoom((prevZoom) => {
+      const nextZoom = Math.max(1, Math.min(5, +(prevZoom + delta).toFixed(1)));
+      if (nextZoom <= 1) {
+        setPan({ x: 0, y: 0 });
+        setActiveRegion('world');
+      } else {
+        setPan((prevPan) =>
+          clampPan(
+            {
+              x: prevPan.x * (nextZoom / prevZoom),
+              y: prevPan.y * (nextZoom / prevZoom),
+            },
+            nextZoom
+          )
+        );
+      }
+      return nextZoom;
+    });
+  };
+
   const handlePointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     if (zoom <= 1) return;
     setIsDragging(true);
     dragRef.current = {
       active: true,
+      moved: false,
       startX: e.clientX,
       startY: e.clientY,
       origX: pan.x,
       origY: pan.y,
     };
-    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
   const handlePointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -237,30 +405,40 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
         x: e.clientX - rect.left,
         y: e.clientY - rect.top,
         w: rect.width,
+        h: rect.height,
       });
     }
-    if (dragRef.current.active) {
+    if (dragRef.current.active && rect.width > 0 && rect.height > 0) {
       const dx = e.clientX - dragRef.current.startX;
       const dy = e.clientY - dragRef.current.startY;
-      setPan({
-        x: Math.max(-420, Math.min(420, dragRef.current.origX + dx)),
-        y: Math.max(-240, Math.min(240, dragRef.current.origY + dy)),
-      });
+      if (Math.hypot(dx, dy) > 5) {
+        dragRef.current.moved = true;
+      }
+      const scaleX = MAP_WIDTH / rect.width;
+      const scaleY = MAP_HEIGHT / rect.height;
+      setPan(
+        clampPan(
+          {
+            x: dragRef.current.origX + dx * scaleX,
+            y: dragRef.current.origY + dy * scaleY,
+          },
+          zoom
+        )
+      );
     }
   };
 
   const handlePointerUp = () => {
     dragRef.current.active = false;
     setIsDragging(false);
-  };
-
-  const handleResetView = () => {
-    setZoom(1);
-    setPan({ x: 0, y: 0 });
+    window.setTimeout(() => {
+      dragRef.current.moved = false;
+    }, 50);
   };
 
   const totalCountries = countryMap.size;
   const totalWins = sortedParticipants.reduce((acc, c) => acc + c.wins, 0);
+  const unmappedCount = countryMap.has('XX') ? 1 : 0;
 
   return (
     <div className="space-y-6 pb-16">
@@ -272,7 +450,7 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
             <span>Мапа учасників</span>
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
-            Клікніть по країні на карті світу, щоб відкрити її заявку, результати й історію виступів.
+            Наводьте на будь-яку країну або наближайте Європу й світ, щоб відкрити заявку й історію виступів.
           </p>
         </div>
 
@@ -295,30 +473,28 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
           <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--glass-bg-strong)] p-1">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(4, +(z + 0.5).toFixed(1)))}
+              onClick={() => stepZoom(0.6)}
               className="p-1.5 rounded-lg hover:bg-[var(--surface-muted)] cursor-pointer text-[var(--ink)]"
+              title="Наблизити"
               aria-label="Збільшити"
             >
               <ZoomIn className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={() =>
-                setZoom((z) => {
-                  const next = Math.max(1, +(z - 0.5).toFixed(1));
-                  if (next === 1) setPan({ x: 0, y: 0 });
-                  return next;
-                })
-              }
-              className="p-1.5 rounded-lg hover:bg-[var(--surface-muted)] cursor-pointer text-[var(--ink)]"
+              onClick={() => stepZoom(-0.6)}
+              disabled={zoom <= 1}
+              className="p-1.5 rounded-lg hover:bg-[var(--surface-muted)] cursor-pointer text-[var(--ink)] disabled:opacity-40"
+              title="Віддалити"
               aria-label="Зменшити"
             >
               <ZoomOut className="w-4 h-4" />
             </button>
             <button
               type="button"
-              onClick={handleResetView}
+              onClick={() => focusRegion('world')}
               className="p-1.5 rounded-lg hover:bg-[var(--surface-muted)] cursor-pointer text-[var(--ink)]"
+              title="Показати весь світ"
               aria-label="Скинути масштаб"
             >
               <RotateCcw className="w-4 h-4" />
@@ -329,9 +505,10 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
 
       {/* Map Card */}
       <ScrollReveal>
-        <div className="min-card p-3 sm:p-5 space-y-4">
+        <div className="min-card p-3 sm:p-5 space-y-3.5">
+          {/* Legend & Region Quick-Focus */}
           <div className="flex flex-wrap items-center justify-between gap-3 text-xs font-semibold text-[var(--ink-secondary)]">
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3.5">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-3 rounded-sm bg-[var(--gold)] border border-black/15" />
                 <span>Переможці</span>
@@ -342,153 +519,316 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span
-                  className="w-3 h-3 rounded-sm"
-                  style={{ background: 'color-mix(in srgb, var(--accent) 48%, transparent)' }}
+                  className="w-3 h-3 rounded-sm border border-black/10"
+                  style={{ background: 'color-mix(in srgb, var(--accent) 52%, var(--surface))' }}
                 />
                 <span>Минулі сезони</span>
               </span>
+              <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)]">
+                <span
+                  className="w-3 h-3 rounded-sm border border-[var(--border)]"
+                  style={{ background: 'color-mix(in srgb, var(--ink) 14%, var(--surface))' }}
+                />
+                <span>Не брали участі</span>
+              </span>
             </div>
-            <div className="font-tabular text-[var(--ink-muted)]">
-              Країн: <strong className="text-[var(--ink)]">{totalCountries}</strong>
-              {totalWins > 0 && (
-                <>
-                  {' '}· Перемог: <strong className="text-[var(--ink)]">{totalWins}</strong>
-                </>
-              )}
-              {' '}· Масштаб: <strong className="text-[var(--ink)]">{zoom.toFixed(1)}×</strong>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {REGION_PRESETS.map((preset) => (
+                <button
+                  key={preset.key}
+                  type="button"
+                  onClick={() => focusRegion(preset.key)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    activeRegion === preset.key
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                      : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:text-[var(--ink)] border border-[var(--border)]'
+                  }`}
+                >
+                  {preset.label}
+                </button>
+              ))}
             </div>
           </div>
 
+          {/* Interactive SVG Map */}
           <div
-            className="relative w-full overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]"
-            style={{ aspectRatio: '2 / 1' }}
+            className="relative w-full overflow-hidden rounded-2xl border border-[var(--border)]"
+            style={{
+              aspectRatio: '2 / 1',
+              background: 'color-mix(in srgb, var(--accent) 5%, var(--surface-muted))',
+            }}
           >
             <svg
               viewBox={`0 0 ${MAP_WIDTH} ${MAP_HEIGHT}`}
-              className={`w-full h-full select-none ${zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}
+              className={`w-full h-full select-none touch-none ${
+                zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'
+              }`}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
+              onPointerCancel={handlePointerUp}
               onPointerLeave={() => {
                 handlePointerUp();
                 setHovered(null);
               }}
             >
               <g
+                transform={`translate(${MAP_WIDTH / 2 + pan.x} ${MAP_HEIGHT / 2 + pan.y}) scale(${zoom}) translate(${-MAP_WIDTH / 2} ${-MAP_HEIGHT / 2})`}
                 style={{
-                  transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-                  transformOrigin: 'center center',
                   transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
                 }}
               >
-                {geoFeatures.map((geo) => {
+                {/* Ocean sphere backdrop */}
+                {mapGeometry.spherePath && (
+                  <path
+                    d={mapGeometry.spherePath}
+                    fill="color-mix(in srgb, var(--accent) 7%, var(--bg))"
+                    stroke="color-mix(in srgb, var(--ink) 16%, transparent)"
+                    strokeWidth={0.9 / zoom}
+                  />
+                )}
+
+                {/* Subtle cartographic graticule */}
+                {mapGeometry.graticulePath && (
+                  <path
+                    d={mapGeometry.graticulePath}
+                    fill="none"
+                    stroke="color-mix(in srgb, var(--ink) 8%, transparent)"
+                    strokeWidth={0.45 / zoom}
+                  />
+                )}
+
+                {/* Country polygons */}
+                {mapGeometry.features.map((geo) => {
                   const stats = geo.alpha2 ? countryMap.get(geo.alpha2) : undefined;
                   const isSelected = Boolean(geo.alpha2 && geo.alpha2 === selectedCode);
+                  const isHovered = Boolean(
+                    hovered &&
+                      ((geo.alpha2 && hovered.code === geo.alpha2) ||
+                        (!geo.alpha2 && hovered.label === geo.name))
+                  );
                   const isWinner = Boolean(stats && stats.wins > 0);
                   const isCurrent = Boolean(stats?.isCurrent);
 
-                  let fill = 'color-mix(in srgb, var(--ink) 10%, transparent)';
+                  let fill = 'color-mix(in srgb, var(--ink) 14%, var(--surface))';
                   if (isWinner) fill = 'var(--gold)';
                   else if (isCurrent) fill = 'var(--accent)';
-                  else if (stats) fill = 'color-mix(in srgb, var(--accent) 50%, transparent)';
+                  else if (stats) fill = 'color-mix(in srgb, var(--accent) 52%, var(--surface))';
 
                   return (
                     <path
-                      key={geo.id}
+                      key={geo.key}
                       d={geo.d}
                       fill={fill}
-                      stroke={isSelected ? 'var(--ink)' : 'color-mix(in srgb, var(--bg) 75%, transparent)'}
-                      strokeWidth={isSelected ? 1.8 / zoom : 0.65 / zoom}
+                      fillOpacity={isHovered && !stats ? 0.8 : 1}
+                      stroke={
+                        isSelected
+                          ? 'var(--ink)'
+                          : isHovered
+                            ? 'var(--ink)'
+                            : 'color-mix(in srgb, var(--bg) 82%, transparent)'
+                      }
+                      strokeWidth={isSelected ? 1.8 / zoom : isHovered ? 1.2 / zoom : 0.65 / zoom}
                       className={
                         stats
-                          ? 'cursor-pointer transition-[opacity,filter] duration-150 hover:brightness-110'
-                          : 'transition-opacity duration-150 hover:opacity-75'
+                          ? 'cursor-pointer transition-[filter] duration-150 hover:brightness-110'
+                          : 'cursor-default transition-opacity duration-150'
                       }
                       onMouseEnter={(e) => {
-                        if (!stats || !geo.alpha2) return;
                         const rect = e.currentTarget.ownerSVGElement?.getBoundingClientRect();
                         setHovered({
-                          code: geo.alpha2,
+                          code: geo.alpha2 || '',
+                          label: geo.name,
                           x: rect ? e.clientX - rect.left : 0,
                           y: rect ? e.clientY - rect.top : 0,
                           w: rect ? rect.width : 600,
+                          h: rect ? rect.height : 300,
                         });
                       }}
                       onMouseLeave={() => setHovered(null)}
                       onClick={() => {
+                        if (dragRef.current.moved) return;
                         if (stats && geo.alpha2) setSelectedCode(geo.alpha2);
                       }}
                     />
                   );
                 })}
+
+                {/* Microstates & small territory markers (Malta, San Marino, Andorra, Monaco, Singapore, etc.) */}
+                {microPins.map((pin) => {
+                  const isSelected = pin.code === selectedCode;
+                  const isWinner = pin.stats.wins > 0;
+                  const isCurrent = pin.stats.isCurrent;
+                  const pinFill = isWinner
+                    ? 'var(--gold)'
+                    : isCurrent
+                      ? 'var(--accent)'
+                      : 'color-mix(in srgb, var(--accent) 68%, var(--surface))';
+                  const r = (isSelected ? 5.2 : 4.1) / Math.sqrt(zoom);
+
+                  return (
+                    <g
+                      key={`pin_${pin.code}`}
+                      className="cursor-pointer"
+                      onMouseEnter={(e) => {
+                        const rect = e.currentTarget.ownerSVGElement?.getBoundingClientRect();
+                        setHovered({
+                          code: pin.code,
+                          label: pin.stats.nameUk,
+                          x: rect ? e.clientX - rect.left : 0,
+                          y: rect ? e.clientY - rect.top : 0,
+                          w: rect ? rect.width : 600,
+                          h: rect ? rect.height : 300,
+                        });
+                      }}
+                      onMouseLeave={() => setHovered(null)}
+                      onClick={() => {
+                        if (dragRef.current.moved) return;
+                        setSelectedCode(pin.code);
+                      }}
+                    >
+                      <circle cx={pin.x} cy={pin.y} r={9 / Math.sqrt(zoom)} fill="transparent" />
+                      <circle
+                        cx={pin.x}
+                        cy={pin.y}
+                        r={r}
+                        fill={pinFill}
+                        stroke={isSelected ? 'var(--ink)' : 'var(--bg)'}
+                        strokeWidth={1.3 / Math.sqrt(zoom)}
+                      />
+                    </g>
+                  );
+                })}
               </g>
             </svg>
 
-            {hoveredStats && hovered && (
+            {/* Unified Smart Hover Tooltip */}
+            {hovered && (
               <div
-                className="pointer-events-none absolute z-20 max-w-[220px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 shadow-lg text-xs"
+                className="pointer-events-none absolute z-20 max-w-[240px] rounded-xl border border-[var(--border-strong)] bg-[var(--surface)]/95 backdrop-blur-md px-3 py-2 shadow-lg text-xs"
                 style={{
-                  left: Math.max(8, Math.min(hovered.x + 14, Math.max(8, hovered.w - 232))),
-                  top: Math.max(8, hovered.y - 54),
+                  left: Math.max(8, Math.min(hovered.x + 14, Math.max(8, hovered.w - 248))),
+                  top:
+                    hovered.y < 76
+                      ? Math.min(Math.max(8, hovered.h - 68), hovered.y + 18)
+                      : Math.max(8, hovered.y - 62),
                 }}
               >
                 <div className="flex items-center gap-2 font-bold text-[var(--ink)]">
-                  <CountryFlag code={hoveredStats.code} size="sm" />
-                  <span>{hoveredStats.nameUk}</span>
+                  {hovered.code && <CountryFlag code={hovered.code} size="sm" />}
+                  <span className="truncate">{hoveredStats?.nameUk || hovered.label}</span>
                 </div>
-                <div className="mt-0.5 text-[11px] font-tabular text-[var(--ink-muted)]">
-                  {hoveredStats.isCurrent && hoveredStats.currentArtist
-                    ? `${hoveredStats.currentArtist} — «${hoveredStats.currentSong}»`
-                    : `Участей: ${hoveredStats.appearances} · Балів: ${hoveredStats.totalPoints}`}
-                  {hoveredStats.wins > 0 ? ` · 🏆 ${hoveredStats.wins}` : ''}
-                </div>
+                {hoveredStats ? (
+                  <div className="mt-0.5 text-[11px] font-tabular text-[var(--ink-secondary)]">
+                    {hoveredStats.isCurrent && hoveredStats.currentArtist ? (
+                      <div className="truncate">
+                        {hoveredStats.currentArtist} — «{hoveredStats.currentSong}»
+                      </div>
+                    ) : (
+                      <div>
+                        Участей: {hoveredStats.appearances} · Балів: {hoveredStats.totalPoints}
+                        {hoveredStats.wins > 0 ? ` · 🏆 ${hoveredStats.wins}` : ''}
+                      </div>
+                    )}
+                    <div className="text-[10px] text-[var(--accent)] mt-0.5">
+                      Натисніть для деталей
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                    Не брала участі у цьому фільтрі
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] font-tabular">
+            <div>
+              Країн на мапі: <strong className="text-[var(--ink)]">{totalCountries}</strong>
+              {totalWins > 0 && (
+                <>
+                  {' '}· Перемог: <strong className="text-[var(--ink)]">{totalWins}</strong>
+                </>
+              )}
+              {' '}· Масштаб: <strong className="text-[var(--ink)]">{zoom.toFixed(1)}×</strong>
+              {zoom > 1 && <span className="ml-2 text-[11px]">· Тягніть карту мишею або пальцем</span>}
+            </div>
+            {unmappedCount > 0 && (
+              <div className="text-[11px] text-[var(--warn)]">
+                У списку є записи без ISO-коду — уточніть код країни у редакторі сезону.
               </div>
             )}
           </div>
         </div>
       </ScrollReveal>
 
-      {/* Participating Countries Grid */}
+      {/* Participating Countries Grid with Quick Search */}
       <ScrollReveal>
-        <div className="space-y-3">
-          <h2 className="font-display text-lg font-extrabold text-[var(--ink)]">
-            Країни у вибраному сезоні ({sortedParticipants.length})
-          </h2>
+        <div className="space-y-3.5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-extrabold text-[var(--ink)]">
+              Країни у вибраному сезоні ({filteredParticipants.length}
+              {searchQuery.trim() ? ` з ${sortedParticipants.length}` : ''})
+            </h2>
+            {sortedParticipants.length > 0 && (
+              <div className="relative w-full sm:w-64">
+                <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Пошук країни або артиста..."
+                  className="min-input w-full pl-8 pr-3 py-1.5 text-xs"
+                />
+              </div>
+            )}
+          </div>
+
           {sortedParticipants.length === 0 ? (
             <div className="min-card p-6 text-sm text-[var(--ink-muted)]">
               Поки що немає учасників для цього фільтра. Імпортуйте сезони STARVISION у розділі «Адмін → Telegram і сезони».
             </div>
+          ) : filteredParticipants.length === 0 ? (
+            <div className="min-card p-6 text-sm text-[var(--ink-muted)]">
+              За запитом «{searchQuery}» країн не знайдено.
+            </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {sortedParticipants.map((c) => (
-                <button
-                  key={c.code}
-                  type="button"
-                  onClick={() => setSelectedCode(c.code)}
-                  className="min-card sv-glass-hover p-4 text-left flex items-center justify-between gap-3 cursor-pointer"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <CountryFlag code={c.code} size="md" />
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-[var(--ink)] truncate flex items-center gap-1.5">
-                        <span className="truncate">{c.nameUk}</span>
-                        {c.wins > 0 && <Trophy className="w-3.5 h-3.5 text-[var(--gold)] shrink-0" />}
+              {filteredParticipants.map((c) => {
+                const displayPoints =
+                  c.totalPoints > 0 ? c.totalPoints : c.currentPoints || 0;
+                return (
+                  <button
+                    key={c.code}
+                    type="button"
+                    onClick={() => setSelectedCode(c.code)}
+                    className="min-card sv-glass-hover p-4 text-left flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <CountryFlag code={c.code} size="md" />
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold text-[var(--ink)] truncate flex items-center gap-1.5">
+                          <span className="truncate">{c.nameUk}</span>
+                          {c.wins > 0 && <Trophy className="w-3.5 h-3.5 text-[var(--gold)] shrink-0" />}
+                        </div>
+                        <div className="text-xs text-[var(--ink-muted)] truncate">
+                          {c.currentArtist || c.entries[0]?.artist || '—'}
+                        </div>
                       </div>
-                      <div className="text-xs text-[var(--ink-muted)] truncate">
-                        {c.currentArtist || c.entries[0]?.artist || '—'}
+                    </div>
+                    <div className="text-right shrink-0 font-tabular">
+                      <div className="text-sm font-extrabold text-[var(--ink)]">
+                        {displayPoints}
+                      </div>
+                      <div className="text-[10px] text-[var(--ink-muted)]">
+                        {c.appearances > 0 ? `${c.appearances} сез.` : 'поточн.'}
                       </div>
                     </div>
-                  </div>
-                  <div className="text-right shrink-0 font-tabular">
-                    <div className="text-sm font-extrabold text-[var(--ink)]">
-                      {c.totalPoints || c.currentPoints || 0}
-                    </div>
-                    <div className="text-[10px] text-[var(--ink-muted)]">
-                      {c.appearances > 0 ? `${c.appearances} сез.` : 'поточн.'}
-                    </div>
-                  </div>
-                </button>
-              ))}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
@@ -504,6 +844,8 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
               setEditingKey(null);
               setSelectedCode(null);
             }}
+            role="dialog"
+            aria-modal="true"
           >
             <div
               className="sv-modal-card w-full max-w-xl max-h-[88vh] overflow-y-auto min-scroll p-6 space-y-5 sv-view-enter"
@@ -537,7 +879,7 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
               <div className="grid grid-cols-4 gap-2 text-center">
                 <div className="rounded-xl bg-[var(--surface-muted)] p-3">
                   <div className="font-tabular text-lg font-black text-[var(--ink)]">
-                    {selected.appearances + (selected.isCurrent ? 1 : 0)}
+                    {selected.entries.length + (selected.isCurrent ? 1 : 0)}
                   </div>
                   <div className="text-[10px] font-semibold text-[var(--ink-muted)]">Участей</div>
                 </div>
@@ -555,7 +897,7 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
                 </div>
                 <div className="rounded-xl bg-[var(--surface-muted)] p-3">
                   <div className="font-tabular text-lg font-black text-[var(--ink)]">
-                    {selected.totalPoints}
+                    {selected.totalPoints > 0 ? selected.totalPoints : selected.currentPoints || 0}
                   </div>
                   <div className="text-[10px] font-semibold text-[var(--ink-muted)]">Балів</div>
                 </div>
@@ -563,8 +905,13 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
 
               {selected.isCurrent && selected.currentArtist && (
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-3">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
-                    Заявка поточного сезону
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                    <span>Заявка поточного сезону</span>
+                    {selected.currentRank && (
+                      <span className="font-tabular text-[var(--ink)]">
+                        #{selected.currentRank} · {selected.currentPoints || 0} б.
+                      </span>
+                    )}
                   </div>
                   <div>
                     <div className="text-base font-extrabold text-[var(--ink)]">
@@ -592,10 +939,7 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
                       const rowKey = `${entry.archiveId}_${entry.standingIndex}_${idx}`;
                       const isEditing = isAdmin && editingKey === rowKey;
                       return (
-                        <div
-                          key={rowKey}
-                          className="p-3.5 flex flex-col gap-2"
-                        >
+                        <div key={rowKey} className="p-3.5 flex flex-col gap-2">
                           <div className="flex items-center justify-between gap-3">
                             <div className="min-w-0">
                               <button

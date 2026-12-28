@@ -590,8 +590,16 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
                       <button
                         type="button"
                         onClick={async () => {
-                          await deleteContestHistory(ed.history!.id);
-                          notify('success', 'Видалено', 'Запис історії видалено.');
+                          try {
+                            await deleteContestHistory(ed.history!.id);
+                            notify('success', 'Видалено', 'Запис історії видалено.');
+                          } catch (err) {
+                            notify(
+                              'error',
+                              'Помилка',
+                              err instanceof Error ? err.message : 'Не вдалося видалити запис історії.'
+                            );
+                          }
                         }}
                         className="min-btn-danger inline-flex items-center gap-1 px-2.5 py-2 text-xs cursor-pointer"
                         title="Видалити метадані"
@@ -958,23 +966,31 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
           onCreated={async (newArchiveId) => {
             const hist = creatingArchiveMeta.linkHistory;
             if (!hist) return;
-            await saveContestHistory({
-              id: hist.id,
-              archiveId: newArchiveId,
-              contestName: hist.contestName,
-              edition: hist.edition,
-              year: hist.year,
-              slogan: hist.slogan,
-              hostCity: hist.hostCity,
-              hostCountry: hist.hostCountry,
-              hostCountryCode: hist.hostCountryCode,
-              stages: hist.stages,
-              brandingNotes: hist.brandingNotes,
-              trophyTitle: hist.trophyTitle,
-              keyMoments: hist.keyMoments,
-              participantsSummary: hist.participantsSummary,
-              public: hist.public,
-            });
+            try {
+              await saveContestHistory({
+                id: hist.id,
+                archiveId: newArchiveId,
+                contestName: hist.contestName,
+                edition: hist.edition,
+                year: hist.year,
+                slogan: hist.slogan,
+                hostCity: hist.hostCity,
+                hostCountry: hist.hostCountry,
+                hostCountryCode: hist.hostCountryCode,
+                stages: hist.stages,
+                brandingNotes: hist.brandingNotes,
+                trophyTitle: hist.trophyTitle,
+                keyMoments: hist.keyMoments,
+                participantsSummary: hist.participantsSummary,
+                public: hist.public,
+              });
+            } catch (err) {
+              notify(
+                'error',
+                'Помилка прив’язки',
+                err instanceof Error ? err.message : 'Не вдалося прив’язати таблицю до історії.'
+              );
+            }
           }}
           onClose={() => setCreatingArchiveMeta(null)}
           notify={notify}

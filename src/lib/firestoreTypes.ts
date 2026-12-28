@@ -53,6 +53,10 @@ export interface PersistentContestConfig {
   snowEnabled: boolean;
   lightsEnabled: boolean;
   ornamentsEnabled: boolean;
+  countdownEnabled?: boolean;
+  countdownTitle?: string;
+  countdownTarget?: string;
+  countdownFinishedText?: string;
   updatedAt?: Timestamp;
 }
 
@@ -73,6 +77,9 @@ export interface UserPublicProfile {
   blockedCountryIds?: string[];
   active: boolean;
   notes: string;
+  bio?: string;
+  favoriteCountryCode?: string;
+  telegramHandle?: string;
   joinedAt?: Timestamp;
   updatedAt?: Timestamp;
 }

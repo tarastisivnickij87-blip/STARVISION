@@ -81,6 +81,10 @@ export function makeDefaultConfig(): PersistentContestConfig {
     teleRestrictOwnCountry: true,
     resultsPublic: true,
     seeded: false,
+    countdownEnabled: false,
+    countdownTitle: 'Фінал конкурсу',
+    countdownTarget: '',
+    countdownFinishedText: 'Подія вже триває або розпочалась!',
     ...DEFAULT_THEME_SETTINGS,
   };
 }
@@ -176,6 +180,38 @@ export async function updateOwnNickname(uid: string, displayName: string, nickna
   }
 }
 
+export async function updateOwnProfile(
+  uid: string,
+  payload: {
+    displayName: string;
+    nickname: string;
+    bio: string;
+    favoriteCountryCode: string;
+    telegramHandle: string;
+  }
+) {
+  const ref = doc(db, 'usersPublic', uid);
+  const cleanFav = clampStr(payload.favoriteCountryCode, 4)
+    .toUpperCase()
+    .replace(/[^A-Z]/g, '');
+  const cleanTg = clampStr(payload.telegramHandle.replace(/^@+/, ''), 60).replace(
+    /[^a-zA-Z0-9_]/g,
+    ''
+  );
+  try {
+    await updateDoc(ref, {
+      displayName: clampStr(payload.displayName, 80) || 'Учасник',
+      nickname: clampStr(payload.nickname, 50) || 'Учасник',
+      bio: clampStr(payload.bio, 300),
+      favoriteCountryCode: cleanFav,
+      telegramHandle: cleanTg,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `usersPublic/${uid}`);
+  }
+}
+
 // ---------- Admin: Manage Users & Curators ----------
 export async function adminUpdateUserRole(
   uid: string,
@@ -223,7 +259,10 @@ export async function saveContestConfig(next: Omit<PersistentContestConfig, 'upd
       slogan: clampStr(next.slogan, 200),
       hostCity: clampStr(next.hostCity, 80),
       hostCountry: clampStr(next.hostCountry, 80),
-      hostCountryCode: clampStr(next.hostCountryCode, 4).toUpperCase().replace(/[^A-Z]/g, '') || 'TR',
+      hostCountryCode: (() => {
+        const cleaned = clampStr(next.hostCountryCode, 4).toUpperCase().replace(/[^A-Z]/g, '');
+        return cleaned.length >= 2 ? cleaned : 'TR';
+      })(),
       contestYear: clampStr(next.contestYear, 12),
       headerNote: clampStr(next.headerNote, 100),
       footerText: clampStr(next.footerText, 260),
@@ -254,6 +293,10 @@ export async function saveContestConfig(next: Omit<PersistentContestConfig, 'upd
       snowEnabled: Boolean(next.snowEnabled),
       lightsEnabled: Boolean(next.lightsEnabled),
       ornamentsEnabled: Boolean(next.ornamentsEnabled),
+      countdownEnabled: Boolean(next.countdownEnabled),
+      countdownTitle: clampStr(next.countdownTitle || '', 120),
+      countdownTarget: clampStr(next.countdownTarget || '', 40),
+      countdownFinishedText: clampStr(next.countdownFinishedText || '', 120),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -412,13 +455,14 @@ export async function saveCountry(
     nameUk: input.nameUk,
     nameEn: input.nameEn,
   });
-  const cleanCode = resolved.code !== 'XX'
+  const cleanCodeRaw = resolved.code !== 'XX'
     ? resolved.code
-    : normalizeIsoAlpha2(input.code).replace(/[^A-Z]/g, '').slice(0, 4) || 'XX';
+    : normalizeIsoAlpha2(input.code).replace(/[^A-Z]/g, '').slice(0, 4);
+  const cleanCode = cleanCodeRaw.length >= 2 ? cleanCodeRaw : 'XX';
   const id = input.existingId ? safeId(input.existingId) : safeId(input.id || cleanCode);
   const ref = doc(db, 'countries', id);
-  const finalNameUk = resolved.code !== 'XX' ? resolved.uk : clampStr(input.nameUk || input.nameEn, 60);
-  const finalNameEn = resolved.code !== 'XX' ? resolved.en : clampStr(input.nameEn || input.nameUk, 60);
+  const finalNameUk = (resolved.code !== 'XX' ? resolved.uk : clampStr(input.nameUk || input.nameEn, 60)) || cleanCode;
+  const finalNameEn = (resolved.code !== 'XX' ? resolved.en : clampStr(input.nameEn || input.nameUk, 60)) || cleanCode;
   try {
     await setDoc(ref, {
       id,

@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Award,
@@ -99,6 +99,18 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
   const [creatingArchive, setCreatingArchive] = useState(false);
   const [countryPickerCode, setCountryPickerCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!recordForm && !countryPickerCode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (recordForm) setRecordForm(null);
+        else if (countryPickerCode) setCountryPickerCode(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [recordForm, countryPickerCode]);
 
   const analytics = useMemo(() => {
     const map = new Map<
@@ -367,8 +379,10 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
         isPublic: r.public,
       }));
 
-    return [...builtins, ...customs].sort((a, b) => a.order - b.order);
-  }, [analytics, hallRecords]);
+    return [...builtins, ...customs]
+      .filter((c) => isAdmin || c.isPublic)
+      .sort((a, b) => a.order - b.order);
+  }, [analytics, hallRecords, isAdmin]);
 
   const openEditCard = (card: HighlightCardData) => {
     setRecordForm({
@@ -456,7 +470,11 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
     if (!countryPickerCode) return [];
     const target = normalizeIsoAlpha2(countryPickerCode);
     return archives.filter((arch) =>
-      arch.standings.some((s) => normalizeIsoAlpha2(s.code) === target)
+      arch.standings.some((s) => {
+        const resolved = resolveCountryEntry({ code: s.code, nameUk: s.nameUk, nameEn: s.nameEn });
+        const code = resolved.code !== 'XX' ? resolved.code : normalizeIsoAlpha2(s.code);
+        return code === target;
+      })
     );
   }, [archives, countryPickerCode]);
 
@@ -956,9 +974,11 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
               </div>
               <div className="space-y-2 max-h-80 overflow-y-auto min-scroll">
                 {matchingArchivesForCountry.map((arch) => {
-                  const row = arch.standings.find(
-                    (s) => normalizeIsoAlpha2(s.code) === normalizeIsoAlpha2(countryPickerCode)
-                  );
+                  const row = arch.standings.find((s) => {
+                    const resolved = resolveCountryEntry({ code: s.code, nameUk: s.nameUk, nameEn: s.nameEn });
+                    const code = resolved.code !== 'XX' ? resolved.code : normalizeIsoAlpha2(s.code);
+                    return code === normalizeIsoAlpha2(countryPickerCode);
+                  });
                   return (
                     <button
                       key={arch.id}

@@ -30,8 +30,23 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
 
   const sortedRows = useMemo(() => {
     const copy = [...leaderboard];
-    if (tab === 'jury') copy.sort((a, b) => b.juryPoints - a.juryPoints);
-    if (tab === 'tele') copy.sort((a, b) => b.telePoints - a.telePoints);
+    if (tab === 'jury') {
+      copy.sort(
+        (a, b) =>
+          b.juryPoints - a.juryPoints ||
+          b.topScoreCount - a.topScoreCount ||
+          b.totalPoints - a.totalPoints ||
+          a.country.runningOrder - b.country.runningOrder
+      );
+    }
+    if (tab === 'tele') {
+      copy.sort(
+        (a, b) =>
+          b.telePoints - a.telePoints ||
+          b.totalPoints - a.totalPoints ||
+          a.country.runningOrder - b.country.runningOrder
+      );
+    }
     return copy.map((row, idx) => ({ ...row, displayRank: idx + 1 }));
   }, [leaderboard, tab]);
 
@@ -182,10 +197,10 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--border)]">
-                          {selectedArchive.standings.map((s) => {
+                          {selectedArchive.standings.map((s, idx) => {
                             const widthPct = Math.round((s.totalPoints / archiveMaxScore) * 100);
                             return (
-                              <tr key={s.countryId} className="hover:bg-[var(--surface-hover)]">
+                              <tr key={`${s.countryId}_${s.rank}_${idx}`} className="hover:bg-[var(--surface-hover)]">
                                 <td className="py-3 px-4 font-tabular text-xs font-semibold text-[var(--ink-muted)]">
                                   {String(s.rank).padStart(2, '0')}
                                 </td>

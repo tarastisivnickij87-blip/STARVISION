@@ -35,6 +35,7 @@ import { ReactionWall } from './ReactionWall';
 
 interface CountryHistoriesViewProps {
   onOpenArchive: (archiveId: string) => void;
+  onOpenProfile?: (uid: string) => void;
   onSignIn?: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
@@ -110,7 +111,7 @@ interface ParticipationDraft {
 type SortKey = 'name' | 'points' | 'wins' | 'appearances';
 type FilterMode = 'all' | 'current' | 'winners' | 'profiled';
 
-export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: CountryHistoriesViewProps) {
+export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, notify }: CountryHistoriesViewProps) {
   const {
     isAdmin,
     config,
@@ -688,7 +689,17 @@ export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: Countr
                           />
                         </td>
                         <td className="py-3 px-4 hidden md:table-cell text-xs text-[var(--ink-muted)]">
-                          {curatorName || '—'}
+                          {curatorName && c.curatorUid && onOpenProfile ? (
+                            <button
+                              type="button"
+                              onClick={() => onOpenProfile(c.curatorUid)}
+                              className="hover:text-[var(--accent)] hover:underline cursor-pointer"
+                            >
+                              {curatorName}
+                            </button>
+                          ) : (
+                            curatorName || '—'
+                          )}
                         </td>
                         <td className="py-3 px-4 text-right text-xs">
                           <span
@@ -723,9 +734,17 @@ export function CountryHistoriesView({ onOpenArchive, onSignIn, notify }: Countr
                                   <button
                                     type="button"
                                     onClick={async () => {
-                                      await removeCountry(c.id);
-                                      setConfirmDeleteCountryId(null);
-                                      notify('success', 'Видалено', `Країну «${c.nameUk}» видалено з сезону.`);
+                                      try {
+                                        await removeCountry(c.id);
+                                        setConfirmDeleteCountryId(null);
+                                        notify('success', 'Видалено', `Країну «${c.nameUk}» видалено з сезону.`);
+                                      } catch (err) {
+                                        notify(
+                                          'error',
+                                          'Помилка',
+                                          err instanceof Error ? err.message : 'Не вдалося видалити країну.'
+                                        );
+                                      }
                                     }}
                                     className="px-2 py-1 rounded-lg bg-[var(--danger)] text-white text-[11px] font-semibold cursor-pointer"
                                   >

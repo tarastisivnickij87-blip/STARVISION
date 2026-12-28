@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
   CalendarClock,
   CheckCircle2,
@@ -242,6 +242,10 @@ export function InteractiveExtrasView({
 }: InteractiveExtrasViewProps) {
   const { isAdmin, config, countries, archives, scheduleEvents, activeTheme } = useFirebase();
   const [subTab, setSubTab] = useState<ExtrasSubTab>(initialSubTab);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
 
   // Build unified entry pool (current + all archived seasons)
   const allEntries = useMemo<UnifiedEntry[]>(() => {
@@ -980,7 +984,18 @@ export function InteractiveExtrasView({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => deleteScheduleEvent(evt.id)}
+                                onClick={async () => {
+                                  try {
+                                    await deleteScheduleEvent(evt.id);
+                                    notify('success', 'Видалено', 'Етап розкладу видалено.');
+                                  } catch (err) {
+                                    notify(
+                                      'error',
+                                      'Помилка',
+                                      err instanceof Error ? err.message : 'Не вдалося видалити етап.'
+                                    );
+                                  }
+                                }}
                                 className="p-1 text-[var(--danger)] cursor-pointer"
                                 aria-label="Видалити"
                               >

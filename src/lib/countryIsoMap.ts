@@ -30,7 +30,8 @@ export const ISO_NUM_TO_ALPHA2: Record<string, string> = {
   '800': 'UG', '804': 'UA', '807': 'MK', '818': 'EG', '826': 'GB', '834': 'TZ',
   '840': 'US', '854': 'BF', '858': 'UY', '860': 'UZ', '862': 'VE', '887': 'YE',
   '894': 'ZM', '438': 'LI', '446': 'MO', '344': 'HK', '662': 'LC', '670': 'VC',
-  '308': 'GD', '212': 'DM', '028': 'AG', '052': 'BB', '659': 'KN',
+  '308': 'GD', '212': 'DM', '028': 'AG', '052': 'BB', '659': 'KN', '702': 'SG',
+  '336': 'VA', '132': 'CV', '234': 'FO', '831': 'GG', '832': 'JE', '833': 'IM',
 };
 
 export const ALPHA2_TO_ISO_NUM: Record<string, string> = Object.fromEntries(

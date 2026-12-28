@@ -2,6 +2,7 @@ import { ArrowRight, Globe, Globe2, Newspaper, Palette, Pin, Radio, Sparkles, Tr
 import { useFirebase } from '../../lib/FirebaseContext';
 import { formatTimestamp } from '../../lib/firestoreTypes';
 import { ScrollReveal } from '../ScrollReveal';
+import { EventCountdownCard } from './EventCountdownCard';
 import type { ExtrasSubTab } from './InteractiveExtrasView';
 
 export type NavTab =
@@ -9,6 +10,7 @@ export type NavTab =
   | 'map'
   | 'archive'
   | 'countries'
+  | 'profiles'
   | 'contests'
   | 'records'
   | 'extras'
@@ -24,6 +26,7 @@ interface OverviewViewProps {
   onSignIn: () => void;
   onOpenTheme: () => void;
   onOpenTelegramAdmin?: () => void;
+  onOpenCountdownSettings?: () => void;
 }
 
 export function OverviewView({
@@ -31,6 +34,7 @@ export function OverviewView({
   onSignIn,
   onOpenTheme,
   onOpenTelegramAdmin,
+  onOpenCountdownSettings,
 }: OverviewViewProps) {
   const {
     user,
@@ -114,8 +118,9 @@ export function OverviewView({
           </div>
         </div>
 
-        {/* Integrated News Card inside transparent hero */}
-        <div className="lg:col-span-5 sv-stagger-4 flex flex-col">
+        {/* Event countdown card + News card inside transparent hero */}
+        <div className="lg:col-span-5 sv-stagger-4 flex flex-col gap-3.5">
+          <EventCountdownCard onOpenSettings={onOpenCountdownSettings} />
           <div className="flex-1 rounded-2xl border border-[var(--glass-outer-border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl p-5 flex flex-col justify-between gap-4 shadow-sm">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download,
   ExternalLink,
@@ -206,6 +207,15 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
   const [filter, setFilter] = useState<FeedFilter>('all');
   const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null);
 
+  useEffect(() => {
+    if (!lightbox) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightbox(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightbox]);
+
   const songByMessageId = useMemo(() => {
     const map = new Map<number, (typeof telegramSongs)[number]>();
     telegramSongs.forEach((s) => map.set(s.messageId, s));
@@ -235,11 +245,19 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
   }, [telegramPosts, search, filter]);
 
   const handleManualSync = async () => {
-    const res = await refreshTelegramFeed(true);
-    if (res.ok) {
-      notify('success', 'Стрічку оновлено', res.message || 'Дані синхронізовано з Telegram.');
-    } else {
-      notify('info', 'Стан синхронізації', res.message || 'Перевірте налаштування Telegram-бота.');
+    try {
+      const res = await refreshTelegramFeed(true);
+      if (res.ok) {
+        notify('success', 'Стрічку оновлено', res.message || 'Дані синхронізовано з Telegram.');
+      } else {
+        notify('info', 'Стан синхронізації', res.message || 'Перевірте налаштування Telegram-бота.');
+      }
+    } catch (err) {
+      notify(
+        'error',
+        'Помилка синхронізації',
+        err instanceof Error ? err.message : 'Не вдалося оновити стрічку Telegram.'
+      );
     }
   };
 
@@ -545,30 +563,33 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
       )}
 
       {/* Lightbox for Telegram photos */}
-      {lightbox && (
-        <div
-          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setLightbox(null)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Перегляд зображення"
-        >
-          <button
-            type="button"
+      {lightbox &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={() => setLightbox(null)}
-            className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
-            aria-label="Закрити"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Перегляд зображення"
           >
-            <X className="w-5 h-5" />
-          </button>
-          <img
-            src={lightbox.url}
-            alt={lightbox.alt}
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
-          />
-        </div>
-      )}
+            <button
+              type="button"
+              onClick={() => setLightbox(null)}
+              className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+              aria-label="Закрити"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <img
+              src={lightbox.url}
+              alt={lightbox.alt}
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
+            />
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

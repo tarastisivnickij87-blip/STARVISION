@@ -14,6 +14,7 @@ import {
   NewsCategory,
   NewsPost,
 } from '../../lib/firestoreTypes';
+import { resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { ScrollReveal } from '../ScrollReveal';
 
@@ -113,9 +114,16 @@ export function ContestsNewsView({
     if (!user) return;
     setSaving(true);
     try {
+      const resolvedHost = resolveCountryEntry({
+        code: contestForm.hostCountryCode,
+        nameUk: contestForm.hostCountry,
+        nameEn: contestForm.hostCountry,
+      });
       await saveContestEdition({
         id: editingContestId || undefined,
         ...contestForm,
+        hostCountryCode:
+          resolvedHost.code !== 'XX' ? resolvedHost.code : contestForm.hostCountryCode || 'UA',
         createdBy: user.uid,
       });
       notify(
@@ -392,8 +400,16 @@ export function ContestsNewsView({
                         <button
                           type="button"
                           onClick={async () => {
-                            await deleteContestEdition(c.id);
-                            notify('success', 'Видалено', `Запис «${c.title}» видалено.`);
+                            try {
+                              await deleteContestEdition(c.id);
+                              notify('success', 'Видалено', `Запис «${c.title}» видалено.`);
+                            } catch (err) {
+                              notify(
+                                'error',
+                                'Помилка',
+                                err instanceof Error ? err.message : 'Не вдалося видалити запис.'
+                              );
+                            }
                           }}
                           className="text-[var(--danger)] hover:underline font-medium cursor-pointer inline-flex items-center gap-1"
                         >
@@ -540,8 +556,16 @@ export function ContestsNewsView({
                           <button
                             type="button"
                             onClick={async () => {
-                              await deleteNewsPost(post.id);
-                              notify('success', 'Видалено', 'Новину видалено.');
+                              try {
+                                await deleteNewsPost(post.id);
+                                notify('success', 'Видалено', 'Новину видалено.');
+                              } catch (err) {
+                                notify(
+                                  'error',
+                                  'Помилка',
+                                  err instanceof Error ? err.message : 'Не вдалося видалити новину.'
+                                );
+                              }
                             }}
                             className="text-[var(--danger)] hover:underline font-medium cursor-pointer"
                           >

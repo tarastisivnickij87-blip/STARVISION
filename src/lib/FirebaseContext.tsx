@@ -902,8 +902,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authReady) return;
     const q = isAdmin
-      ? query(collection(db, 'archives'), limit(30))
-      : query(collection(db, 'archives'), where('public', '==', true), limit(30));
+      ? query(collection(db, 'archives'), limit(60))
+      : query(collection(db, 'archives'), where('public', '==', true), limit(60));
     return onSnapshot(
       q,
       (snap) => {

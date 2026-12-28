@@ -139,7 +139,9 @@ service cloud.firestore {
           'teleFixedDistribution', 'teleRestrictOwnCountry', 'resultsPublic',
           'seeded', 'festiveMode', 'themeSurfaceMode', 'themePreset',
           'themeAccent', 'themeBg', 'themeSurface', 'themeInk',
-          'snowEnabled', 'lightsEnabled', 'ornamentsEnabled', 'updatedAt'
+          'snowEnabled', 'lightsEnabled', 'ornamentsEnabled',
+          'countdownEnabled', 'countdownTitle', 'countdownTarget', 'countdownFinishedText',
+          'updatedAt'
         ])
         && data.contestName is string && data.contestName.size() > 0 && data.contestName.size() <= 80
         && data.mainTitle is string && data.mainTitle.size() > 0 && data.mainTitle.size() <= 120
@@ -172,6 +174,10 @@ service cloud.firestore {
         && data.snowEnabled is bool
         && data.lightsEnabled is bool
         && data.ornamentsEnabled is bool
+        && (!('countdownEnabled' in data) || data.countdownEnabled is bool)
+        && isOptString(data, 'countdownTitle', 120)
+        && isOptString(data, 'countdownTarget', 40)
+        && isOptString(data, 'countdownFinishedText', 120)
         && data.updatedAt is timestamp;
     }
 
@@ -189,7 +195,9 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'displayName', 'nickname', 'photoURL', 'role',
-          'assignedCountryIds', 'blockedCountryIds', 'active', 'notes', 'joinedAt', 'updatedAt'
+          'assignedCountryIds', 'blockedCountryIds', 'active', 'notes',
+          'bio', 'favoriteCountryCode', 'telegramHandle',
+          'joinedAt', 'updatedAt'
         ])
         && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 80
@@ -200,6 +208,9 @@ service cloud.firestore {
         && (!('blockedCountryIds' in data) || isValidStrList(data.blockedCountryIds, 30))
         && data.active is bool
         && data.notes is string && data.notes.size() <= 300
+        && isOptString(data, 'bio', 300)
+        && (!('favoriteCountryCode' in data) || (data.favoriteCountryCode is string && data.favoriteCountryCode.size() <= 4 && data.favoriteCountryCode.matches('^[A-Z]{0,4}$')))
+        && isOptString(data, 'telegramHandle', 64)
         && data.joinedAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -662,7 +673,8 @@ service cloud.firestore {
             isAdmin()
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'nickname', 'photoURL', 'role',
-              'assignedCountryIds', 'blockedCountryIds', 'active', 'notes', 'updatedAt'
+              'assignedCountryIds', 'blockedCountryIds', 'active', 'notes',
+              'bio', 'favoriteCountryCode', 'telegramHandle', 'updatedAt'
             ])
             && (
               (uid == request.auth.uid && incoming().role == 'admin')
@@ -672,7 +684,8 @@ service cloud.firestore {
           || (
             isOwner(uid)
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'nickname', 'photoURL', 'updatedAt'
+              'displayName', 'nickname', 'photoURL',
+              'bio', 'favoriteCountryCode', 'telegramHandle', 'updatedAt'
             ])
           )
         );
