@@ -1,14 +1,19 @@
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowDown,
+  ArrowUp,
   ArrowUpRight,
   ChevronDown,
   ChevronUp,
+  ExternalLink,
   Globe,
+  ListOrdered,
   Medal,
   Pencil,
   Plus,
   Search,
+  Shuffle,
   Trash2,
   Trophy,
   Users,
@@ -16,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { applyCountryFlagGlow, getFreshnessBadge } from '../../lib/contestAwards';
 import { normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
 import {
   createManualArchive,
@@ -23,6 +29,7 @@ import {
   repairAllArchivesAndCountries,
   saveCountry,
   saveCountryHistory,
+  saveRunningOrdersBatch,
   updateArchiveDetails,
   updateArchiveStandingRow,
 } from '../../lib/firestoreService';
@@ -31,6 +38,7 @@ import { COUNTRY_LOOKUP, resolveCountryEntry } from '../../lib/telegramSongParse
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
+import { EntryReviewsPanel } from './EntryReviewsPanel';
 import { ReactionWall } from './ReactionWall';
 
 interface CountryHistoriesViewProps {
@@ -84,6 +92,7 @@ interface CurrentCountryDraft {
   nameEn: string;
   artist: string;
   songTitle: string;
+  songUrl: string;
   duration: string;
   runningOrder: number;
   performanceInfoUk: string;
@@ -119,15 +128,24 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
     archives,
     countryHistories,
     juryVotes,
+    juryStatuses,
     teleVotes,
     directoryUsers,
   } = useFirebase();
 
-  const [viewTab, setViewTab] = useState<'participants' | 'history'>('participants');
+  const [viewTab, setViewTab] = useState<'participants' | 'order' | 'history'>('participants');
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('points');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [orderBusy, setOrderBusy] = useState(false);
+
+  useEffect(() => {
+    applyCountryFlagGlow(expandedKey);
+    return () => {
+      applyCountryFlagGlow(null);
+    };
+  }, [expandedKey]);
   const [editing, setEditing] = useState<{
     countryId: string;
     code: string;
@@ -162,10 +180,54 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
     [directoryUsers]
   );
 
-  const submittedJuryIds = useMemo(
-    () => new Set(juryVotes.map((v) => v.fromCountryId)),
-    [juryVotes]
+  const submittedJuryIds = useMemo(() => {
+    const s = new Set(juryVotes.map((v) => v.fromCountryId));
+    Object.values(juryStatuses).forEach((st) => {
+      if (st.submitted) s.add(st.countryId);
+    });
+    return s;
+  }, [juryVotes, juryStatuses]);
+
+  const orderedCountries = useMemo(
+    () => [...countries].sort((a, b) => a.runningOrder - b.runningOrder),
+    [countries]
   );
+
+  const handleMoveOrder = async (idx: number, dir: -1 | 1) => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= orderedCountries.length) return;
+    const swapped = [...orderedCountries];
+    [swapped[idx], swapped[targetIdx]] = [swapped[targetIdx], swapped[idx]];
+    const updates = swapped.map((c, i) => ({ id: c.id, runningOrder: i + 1 }));
+    setOrderBusy(true);
+    try {
+      await saveRunningOrdersBatch(updates);
+      notify('success', 'Порядок оновлено', 'Позиції країн збережено.');
+    } catch (err) {
+      notify('error', 'Помилка', err instanceof Error ? err.message : 'Не вдалося оновити порядок.');
+    } finally {
+      setOrderBusy(false);
+    }
+  };
+
+  const handleRandomDraw = async () => {
+    if (orderedCountries.length < 2) return;
+    const pool = [...orderedCountries];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    const updates = pool.map((c, i) => ({ id: c.id, runningOrder: i + 1 }));
+    setOrderBusy(true);
+    try {
+      await saveRunningOrdersBatch(updates);
+      notify('success', 'Жеребкування завершено', 'Новий випадковий порядок виступів збережено для всіх!');
+    } catch (err) {
+      notify('error', 'Помилка жеребкування', err instanceof Error ? err.message : 'Спробуйте ще раз.');
+    } finally {
+      setOrderBusy(false);
+    }
+  };
 
   const filteredCurrentCountries = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -326,6 +388,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
       nameEn: found.nameEn,
       artist: found.artist,
       songTitle: found.songTitle,
+      songUrl: found.songUrl || '',
       duration: found.duration || '03:00',
       runningOrder: found.runningOrder,
       performanceInfoUk: found.performanceInfoUk || '',
@@ -373,6 +436,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
         artist: editingCurrentCountry.artist.trim(),
         nickname: editingCurrentCountry.artist.trim().slice(0, 50),
         songTitle: editingCurrentCountry.songTitle.trim(),
+        songUrl: editingCurrentCountry.songUrl.trim(),
         duration: editingCurrentCountry.duration.trim() || '03:00',
         runningOrder: editingCurrentCountry.runningOrder,
         performanceInfoUk: editingCurrentCountry.performanceInfoUk.trim(),
@@ -501,14 +565,32 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
             <span>Окрема вкладка учасників та історії</span>
           </div>
           <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
-            {viewTab === 'participants' ? 'Країни-учасниці' : 'Історія країн'}
+            {viewTab === 'participants'
+              ? 'Країни-учасниці'
+              : viewTab === 'order'
+                ? 'Порядок виступів'
+                : 'Історія країн'}
           </h1>
           <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
             {viewTab === 'participants'
               ? `Учасники сезону ${config.contestName} (${config.contestYear}), пісні, закріплені куратори та статус голосування.`
-              : 'Усі виступи, результати, перемоги, подіуми, дебюти та профілі кожної країни-учасниці — напряму пов’язані з архівом конкурсу.'}
+              : viewTab === 'order'
+                ? 'Стартова сітка фіналу, тривалість треків, посилання на пісні та нотатки постановки.'
+                : 'Усі виступи, результати, перемоги, подіуми, дебюти та профілі кожної країни-учасниці — напряму пов’язані з архівом конкурсу.'}
           </p>
         </div>
+
+        {isAdmin && viewTab === 'order' && orderedCountries.length >= 2 && (
+          <button
+            type="button"
+            disabled={orderBusy}
+            onClick={handleRandomDraw}
+            className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer shrink-0 whitespace-nowrap"
+          >
+            <Shuffle className="w-4 h-4" />
+            <span>{orderBusy ? 'Збереження...' : 'Жеребкування (випадковий порядок)'}</span>
+          </button>
+        )}
 
         {isAdmin && viewTab === 'participants' && (
           <button
@@ -520,6 +602,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                 nameEn: '',
                 artist: '',
                 songTitle: '',
+                songUrl: '',
                 duration: '03:00',
                 runningOrder: countries.reduce((m, c) => Math.max(m, c.runningOrder), 0) + 1,
                 performanceInfoUk: '',
@@ -609,8 +692,18 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
           </button>
           <button
             type="button"
+            onClick={() => setViewTab('order')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-2xl cursor-pointer transition-all whitespace-nowrap ${
+              viewTab === 'order' ? 'min-btn-primary' : 'min-btn-secondary'
+            }`}
+          >
+            <ListOrdered className="w-3.5 h-3.5" />
+            <span>Порядок виступів ({orderedCountries.length})</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setViewTab('history')}
-            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-2xl cursor-pointer transition-all ${
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-2xl cursor-pointer transition-all whitespace-nowrap ${
               viewTab === 'history' ? 'min-btn-primary' : 'min-btn-secondary'
             }`}
           >
@@ -661,6 +754,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                     const row = liveStanding.leaderboard.find((r) => r.country.id === c.id);
                     const curatorName = c.curatorUid ? curatorsMap.get(c.curatorUid) : undefined;
                     const voted = submittedJuryIds.has(c.id);
+                    const freshness = getFreshnessBadge(undefined, c.updatedAt);
                     return (
                       <tr key={c.id} className="hover:bg-[var(--surface-hover)] transition-colors">
                         <td className="py-3 px-4 font-tabular text-xs text-[var(--ink-muted)]">
@@ -673,20 +767,53 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                             <span className="text-xs font-normal text-[var(--ink-muted)] font-tabular">
                               {c.code}
                             </span>
+                            {freshness && (
+                              <span
+                                className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md ${
+                                  freshness === 'new'
+                                    ? 'bg-[var(--ok)]/15 text-[var(--ok)]'
+                                    : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                                }`}
+                              >
+                                {freshness === 'new' ? 'Нове' : 'Оновлено'}
+                              </span>
+                            )}
                           </div>
                         </td>
                         <td className="py-3 px-4 text-[var(--ink-secondary)]">
                           <span className="font-semibold text-[var(--ink)]">{c.artist}</span>
                           <span className="text-[var(--ink-muted)]"> · </span>
                           <span>«{c.songTitle}»</span>
+                          {c.songUrl && /^https:\/\//i.test(c.songUrl) && (
+                            <a
+                              href={c.songUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-0.5 ml-2 text-[11px] font-semibold text-[var(--accent)] hover:underline"
+                              title="Слухати заявку"
+                            >
+                              <ExternalLink className="w-3 h-3" />
+                              <span>Слухати</span>
+                            </a>
+                          )}
                         </td>
                         <td className="py-3 px-4 hidden lg:table-cell">
-                          <ReactionWall
-                            entryKey={`cur_${c.id}`}
-                            compact
-                            onSignIn={onSignIn}
-                            notify={notify}
-                          />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <ReactionWall
+                              entryKey={`cur_${c.id}`}
+                              compact
+                              onSignIn={onSignIn}
+                              notify={notify}
+                            />
+                            <EntryReviewsPanel
+                              entryKey={`cur_${c.id}`}
+                              title={`${c.artist} — «${c.songTitle}»`}
+                              subtitle={c.nameUk}
+                              compact
+                              onSignIn={onSignIn}
+                              notify={notify}
+                            />
+                          </div>
                         </td>
                         <td className="py-3 px-4 hidden md:table-cell text-xs text-[var(--ink-muted)]">
                           {curatorName && c.curatorUid && onOpenProfile ? (
@@ -781,6 +908,121 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                   })}
                 </tbody>
               </table>
+            </div>
+          )}
+        </div>
+      ) : viewTab === 'order' ? (
+        <div className="space-y-3 sv-enter">
+          {orderedCountries.length === 0 ? (
+            <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
+              Поки що немає учасників для формування порядку виступів.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {orderedCountries.map((c, idx) => {
+                const freshness = getFreshnessBadge(undefined, c.updatedAt);
+                const voted = submittedJuryIds.has(c.id);
+                return (
+                  <div
+                    key={c.id}
+                    onMouseEnter={() => applyCountryFlagGlow(c.code)}
+                    onMouseLeave={() => applyCountryFlagGlow(expandedKey)}
+                    className="min-card sv-card-hover p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="w-10 h-10 rounded-xl bg-[var(--accent-soft)] text-[var(--accent)] font-display font-black text-base flex items-center justify-center shrink-0 tabular-nums">
+                        {String(idx + 1).padStart(2, '0')}
+                      </div>
+                      <CountryFlag code={c.code} size="md" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-display text-sm sm:text-base font-extrabold text-[var(--ink)] truncate">
+                            {c.nameUk}
+                          </span>
+                          <span className="text-xs font-mono text-[var(--ink-muted)]">{c.code}</span>
+                          {freshness && (
+                            <span
+                              className={`text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md ${
+                                freshness === 'new'
+                                  ? 'bg-[var(--ok)]/15 text-[var(--ok)]'
+                                  : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                              }`}
+                            >
+                              {freshness === 'new' ? 'Нове' : 'Оновлено'}
+                            </span>
+                          )}
+                          <span
+                            className={`text-[11px] font-semibold ${
+                              voted ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            · {voted ? 'Отримано' : 'Не отримано'}
+                          </span>
+                        </div>
+                        <div className="text-xs text-[var(--ink-secondary)] truncate">
+                          <strong className="text-[var(--ink)]">{c.artist}</strong> — «{c.songTitle}»
+                          {c.duration ? (
+                            <span className="ml-2 font-tabular text-[var(--ink-muted)]">
+                              ({c.duration})
+                            </span>
+                          ) : null}
+                        </div>
+                        {c.performanceInfoUk && (
+                          <div className="text-[11px] text-[var(--ink-muted)] mt-0.5 line-clamp-1">
+                            {c.performanceInfoUk}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                      <EntryReviewsPanel
+                        entryKey={`cur_${c.id}`}
+                        title={`${c.artist} — «${c.songTitle}»`}
+                        subtitle={c.nameUk}
+                        compact
+                        onSignIn={onSignIn}
+                        notify={notify}
+                      />
+                      {c.songUrl && /^https:\/\//i.test(c.songUrl) && (
+                        <a
+                          href={c.songUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs whitespace-nowrap"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Слухати</span>
+                        </a>
+                      )}
+                      {isAdmin && (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={idx === 0 || orderBusy}
+                            onClick={() => handleMoveOrder(idx, -1)}
+                            className="p-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] disabled:opacity-35 cursor-pointer"
+                            title="Підняти вище"
+                            aria-label={`Підняти ${c.nameUk}`}
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === orderedCountries.length - 1 || orderBusy}
+                            onClick={() => handleMoveOrder(idx, 1)}
+                            className="p-2 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] disabled:opacity-35 cursor-pointer"
+                            title="Опустити нижче"
+                            aria-label={`Опустити ${c.nameUk}`}
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -1258,6 +1500,61 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                   </select>
                 </label>
               </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                <label className="space-y-1 sm:col-span-2">
+                  <span className="font-semibold text-[var(--ink-secondary)]">
+                    Посилання на пісню (https://...)
+                  </span>
+                  <input
+                    type="url"
+                    value={editingCurrentCountry.songUrl}
+                    onChange={(e) =>
+                      setEditingCurrentCountry({
+                        ...editingCurrentCountry,
+                        songUrl: e.target.value,
+                      })
+                    }
+                    placeholder="https://youtube.com/watch?v=..."
+                    className="min-input w-full px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="font-semibold text-[var(--ink-secondary)]">Тривалість</span>
+                  <input
+                    type="text"
+                    maxLength={12}
+                    value={editingCurrentCountry.duration}
+                    onChange={(e) =>
+                      setEditingCurrentCountry({
+                        ...editingCurrentCountry,
+                        duration: e.target.value,
+                      })
+                    }
+                    placeholder="03:00"
+                    className="min-input w-full px-3 py-2 text-sm font-tabular"
+                  />
+                </label>
+              </div>
+
+              <label className="block space-y-1 text-xs">
+                <span className="font-semibold text-[var(--ink-secondary)]">
+                  Опис номера / постановка
+                </span>
+                <input
+                  type="text"
+                  maxLength={360}
+                  value={editingCurrentCountry.performanceInfoUk}
+                  onChange={(e) =>
+                    setEditingCurrentCountry({
+                      ...editingCurrentCountry,
+                      performanceInfoUk: e.target.value,
+                    })
+                  }
+                  placeholder="Напр. Неонові проекції та живий бек-вокал"
+                  className="min-input w-full px-3 py-2 text-sm"
+                />
+              </label>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border)]">
                 <button

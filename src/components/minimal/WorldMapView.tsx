@@ -11,8 +11,10 @@ import { updateArchiveStandingRow } from '../../lib/firestoreService';
 import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
 import { resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
+import { applyCountryFlagGlow } from '../../lib/contestAwards';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
+import { EntryReviewsPanel } from './EntryReviewsPanel';
 import { ReactionWall } from './ReactionWall';
 
 interface WorldMapViewProps {
@@ -154,6 +156,13 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
     origX: 0,
     origY: 0,
   });
+
+  useEffect(() => {
+    applyCountryFlagGlow(selectedCode);
+    return () => {
+      applyCountryFlagGlow(null);
+    };
+  }, [selectedCode]);
 
   useEffect(() => {
     if (!selectedCode) return;
@@ -921,11 +930,20 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
                       «{selected.currentSong}»
                     </div>
                   </div>
-                  <ReactionWall
-                    entryKey={`cur_${selected.countryId}`}
-                    onSignIn={onSignIn}
-                    notify={notify}
-                  />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <ReactionWall
+                      entryKey={`cur_${selected.countryId}`}
+                      onSignIn={onSignIn}
+                      notify={notify}
+                    />
+                    <EntryReviewsPanel
+                      entryKey={`cur_${selected.countryId}`}
+                      title={`${selected.currentArtist || '—'} — «${selected.currentSong || '—'}»`}
+                      subtitle={selected.nameUk}
+                      onSignIn={onSignIn}
+                      notify={notify}
+                    />
+                  </div>
                 </div>
               )}
 
@@ -1132,12 +1150,22 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
                             </div>
                           )}
 
-                          <ReactionWall
-                            entryKey={`arch_${entry.archiveId}_${selected.code}`}
-                            compact
-                            onSignIn={onSignIn}
-                            notify={notify}
-                          />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <ReactionWall
+                              entryKey={`arch_${entry.archiveId}_${selected.code}`}
+                              compact
+                              onSignIn={onSignIn}
+                              notify={notify}
+                            />
+                            <EntryReviewsPanel
+                              entryKey={`arch_${entry.archiveId}_${selected.code}`}
+                              title={`${entry.artist || '—'} — «${entry.songTitle || '—'}»`}
+                              subtitle={`${selected.nameUk} · ${entry.title || entry.year}`}
+                              compact
+                              onSignIn={onSignIn}
+                              notify={notify}
+                            />
+                          </div>
                         </div>
                       );
                     })}

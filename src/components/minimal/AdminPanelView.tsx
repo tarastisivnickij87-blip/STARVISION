@@ -5,6 +5,7 @@ import {
   Clock,
   Copy,
   Flag,
+  HelpCircle,
   Lock,
   Palette,
   Plus,
@@ -56,6 +57,7 @@ import {
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { AdminTelegramTab } from './AdminTelegramTab';
+import { AdminQuizzesTab } from './AdminQuizzesTab';
 import { ThemeStudio } from './ThemeStudio';
 
 export type AdminSection =
@@ -64,6 +66,7 @@ export type AdminSection =
   | 'countries'
   | 'theme'
   | 'telegram'
+  | 'quizzes'
   | 'settings'
   | 'codes'
   | 'archive';
@@ -142,11 +145,13 @@ export function AdminPanelView({
     configExists,
     countries,
     juryVotes,
+    juryStatuses,
     teleVotes,
     complaints,
     newComplaintsCount,
     directoryUsers,
     archives,
+    quizzes,
     activeTheme,
   } = useFirebase();
 
@@ -186,6 +191,7 @@ export function AdminPanelView({
     artist: '',
     nickname: '',
     songTitle: '',
+    songUrl: '',
     duration: '03:00',
     runningOrder: 1,
     performanceInfoUk: '',
@@ -195,6 +201,7 @@ export function AdminPanelView({
   const [confirmDeleteUserUid, setConfirmDeleteUserUid] = useState<string | null>(null);
   const [confirmDeleteCountryId, setConfirmDeleteCountryId] = useState<string | null>(null);
   const [confirmDeleteArchiveId, setConfirmDeleteArchiveId] = useState<string | null>(null);
+  const [confirmResetScope, setConfirmResetScope] = useState<'jury' | 'tele' | 'both' | null>(null);
 
   const [settingsDraft, setSettingsDraft] = useState({
     contestName: config.contestName,
@@ -217,6 +224,8 @@ export function AdminPanelView({
     teleFixedStr: config.teleFixedDistribution.join(', '),
     teleRestrictOwnCountry: config.teleRestrictOwnCountry,
     resultsPublic: config.resultsPublic,
+    predictionsOpen: config.predictionsOpen !== false,
+    predictionsDeadline: config.predictionsDeadline || '',
     countdownEnabled: Boolean(config.countdownEnabled),
     countdownTitle: config.countdownTitle || 'Фінал конкурсу',
     countdownTarget: config.countdownTarget || '',
@@ -245,6 +254,8 @@ export function AdminPanelView({
       teleFixedStr: config.teleFixedDistribution.join(', '),
       teleRestrictOwnCountry: config.teleRestrictOwnCountry,
       resultsPublic: config.resultsPublic,
+      predictionsOpen: config.predictionsOpen !== false,
+      predictionsDeadline: config.predictionsDeadline || '',
       countdownEnabled: Boolean(config.countdownEnabled),
       countdownTitle: config.countdownTitle || 'Фінал конкурсу',
       countdownTarget: config.countdownTarget || '',
@@ -421,6 +432,8 @@ export function AdminPanelView({
         teleFixedDistribution: parsedTele.length > 0 ? parsedTele : config.teleFixedDistribution,
         teleRestrictOwnCountry: settingsDraft.teleRestrictOwnCountry,
         resultsPublic: settingsDraft.resultsPublic,
+        predictionsOpen: settingsDraft.predictionsOpen,
+        predictionsDeadline: settingsDraft.predictionsDeadline,
         countdownEnabled: settingsDraft.countdownEnabled,
         countdownTitle: settingsDraft.countdownTitle,
         countdownTarget: settingsDraft.countdownTarget,
@@ -478,6 +491,7 @@ export function AdminPanelView({
         artist: countryForm.artist,
         nickname: countryForm.nickname || countryForm.artist,
         songTitle: countryForm.songTitle,
+        songUrl: countryForm.songUrl,
         duration: countryForm.duration,
         runningOrder: countryForm.runningOrder,
         performanceInfoUk: countryForm.performanceInfoUk,
@@ -494,6 +508,7 @@ export function AdminPanelView({
         artist: '',
         nickname: '',
         songTitle: '',
+        songUrl: '',
         duration: '03:00',
         runningOrder: countries.length + 1,
         performanceInfoUk: '',
@@ -519,6 +534,7 @@ export function AdminPanelView({
       artist: '',
       nickname: '',
       songTitle: '',
+      songUrl: '',
       duration: '03:00',
       runningOrder: countries.length + 1,
       performanceInfoUk: '',
@@ -535,6 +551,7 @@ export function AdminPanelView({
       artist: c.artist,
       nickname: c.nickname,
       songTitle: c.songTitle,
+      songUrl: c.songUrl || '',
       duration: c.duration,
       runningOrder: c.runningOrder,
       performanceInfoUk: c.performanceInfoUk,
@@ -623,6 +640,7 @@ export function AdminPanelView({
     { id: 'codes', label: 'Коди глядачів', Icon: Ticket },
     { id: 'theme', label: 'Дизайн і фон', Icon: Palette },
     { id: 'telegram', label: 'Жива стрічка і TG', Icon: Radio },
+    { id: 'quizzes', label: 'Вікторини', Icon: HelpCircle, badge: quizzes.length },
     {
       id: 'complaints',
       label: 'Скарги',
@@ -776,6 +794,9 @@ export function AdminPanelView({
 
         {/* LIVE FEED & SEASONS IMPORT */}
         {section === 'telegram' && <AdminTelegramTab notify={notify} />}
+
+        {/* QUIZ EDITOR */}
+        {section === 'quizzes' && <AdminQuizzesTab />}
 
         {/* USERS & JURY */}
         {section === 'users' && (
@@ -1393,6 +1414,21 @@ export function AdminPanelView({
                   <Plus className="w-4 h-4" />
                   {editingCountryId ? 'Оновити' : 'Додати'}
                 </button>
+                <input
+                  type="url"
+                  placeholder="Посилання на пісню (https://youtube.com/...)"
+                  value={countryForm.songUrl}
+                  onChange={(e) => setCountryForm({ ...countryForm, songUrl: e.target.value })}
+                  className="min-input px-3 py-2 text-sm sm:col-span-2 lg:col-span-3"
+                />
+                <input
+                  type="text"
+                  placeholder="Тривалість (03:00)"
+                  value={countryForm.duration}
+                  onChange={(e) => setCountryForm({ ...countryForm, duration: e.target.value })}
+                  className="min-input px-3 py-2 text-sm font-tabular"
+                  maxLength={12}
+                />
               </div>
             </form>
 
@@ -1473,8 +1509,10 @@ export function AdminPanelView({
                                 )}
                                 {ballot.locked ? 'Подано' : 'Розблок.'}
                               </button>
+                            ) : juryStatuses[c.id]?.submitted ? (
+                              <span className="text-[var(--ok)] font-semibold">Отримано</span>
                             ) : (
-                              <span className="text-[var(--ink-muted)]">—</span>
+                              <span className="text-[var(--ink-muted)]">Не отримано</span>
                             )}
                           </td>
                           <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
@@ -1577,6 +1615,30 @@ export function AdminPanelView({
                     label="Без голосу за себе"
                     hint="Блок власної країни теле"
                   />
+                  <ToggleSwitch
+                    checked={settingsDraft.predictionsOpen}
+                    onChange={(v) =>
+                      setSettingsDraft({ ...settingsDraft, predictionsOpen: v })
+                    }
+                    label="Турнір прогнозів"
+                    hint="Прийом ставок до дедлайну"
+                  />
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 flex flex-col justify-center gap-1">
+                    <label className="text-[11px] font-bold text-[var(--ink)]">
+                      Дедлайн прогнозів
+                    </label>
+                    <input
+                      type="datetime-local"
+                      value={settingsDraft.predictionsDeadline}
+                      onChange={(e) =>
+                        setSettingsDraft({
+                          ...settingsDraft,
+                          predictionsDeadline: e.target.value,
+                        })
+                      }
+                      className="min-input w-full px-2 py-1 text-xs font-tabular"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -2224,62 +2286,80 @@ export function AdminPanelView({
                 <h2 className="font-display text-base font-bold text-[var(--ink)]">
                   Скидання голосів
                 </h2>
-                <div className="flex flex-wrap gap-2.5">
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await resetVotes('jury');
-                        notify('success', 'Скинуто', 'Голоси журі очищено.');
-                      } catch (err) {
-                        notify(
-                          'error',
-                          'Помилка',
-                          err instanceof Error ? err.message : 'Не вдалося скинути голоси журі.'
-                        );
-                      }
-                    }}
-                    className="min-btn-danger px-3.5 py-2 text-xs cursor-pointer"
-                  >
-                    Очистити журі
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await resetVotes('tele');
-                        notify('success', 'Скинуто', 'Голоси глядачів очищено.');
-                      } catch (err) {
-                        notify(
-                          'error',
-                          'Помилка',
-                          err instanceof Error ? err.message : 'Не вдалося скинути телеголоси.'
-                        );
-                      }
-                    }}
-                    className="min-btn-danger px-3.5 py-2 text-xs cursor-pointer"
-                  >
-                    Очистити телеголоси
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        await resetVotes('both');
-                        notify('success', 'Скинуто', 'Усі голоси очищено.');
-                      } catch (err) {
-                        notify(
-                          'error',
-                          'Помилка',
-                          err instanceof Error ? err.message : 'Не вдалося очистити голоси.'
-                        );
-                      }
-                    }}
-                    className="min-btn-danger px-3.5 py-2 text-xs cursor-pointer"
-                  >
-                    Очистити все
-                  </button>
-                </div>
+                {confirmResetScope ? (
+                  <div className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-3.5 space-y-2.5">
+                    <p className="text-xs font-bold text-[var(--danger)]">
+                      Точно видалити всі оцінки (
+                      {confirmResetScope === 'jury'
+                        ? 'голоси журі'
+                        : confirmResetScope === 'tele'
+                          ? 'телеголоси'
+                          : 'усі голоси журі та глядачів'}
+                      )? Цю дію не можна скасувати.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const scope = confirmResetScope;
+                          setConfirmResetScope(null);
+                          try {
+                            await resetVotes(scope);
+                            notify(
+                              'success',
+                              'Скинуто',
+                              scope === 'jury'
+                                ? 'Голоси журі очищено.'
+                                : scope === 'tele'
+                                  ? 'Голоси глядачів очищено.'
+                                  : 'Усі голоси очищено.'
+                            );
+                          } catch (err) {
+                            notify(
+                              'error',
+                              'Помилка',
+                              err instanceof Error ? err.message : 'Не вдалося очистити голоси.'
+                            );
+                          }
+                        }}
+                        className="min-btn-danger px-3.5 py-1.5 text-xs font-bold cursor-pointer"
+                      >
+                        Так, видалити
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmResetScope(null)}
+                        className="min-btn-secondary px-3.5 py-1.5 text-xs cursor-pointer"
+                      >
+                        Скасувати
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetScope('jury')}
+                      className="min-btn-danger px-3.5 py-2 text-xs cursor-pointer"
+                    >
+                      Очистити журі
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetScope('tele')}
+                      className="min-btn-danger px-3.5 py-2 text-xs cursor-pointer"
+                    >
+                      Очистити телеголоси
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmResetScope('both')}
+                      className="min-btn-danger px-3.5 py-2 text-xs cursor-pointer"
+                    >
+                      Очистити все
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 

@@ -1,7 +1,9 @@
-import { useCallback, useRef, useState } from 'react';
-import { LogOut, Menu, Palette, Radio, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { LogOut, Maximize2, Menu, Moon, Palette, Radio, Sun, X } from 'lucide-react';
 import { useFirebase } from './lib/FirebaseContext';
 import { signInWithGoogle, signOutAccount } from './lib/firebase';
+import { applyCountryFlagGlow } from './lib/contestAwards';
+import { useI18n } from './lib/i18n';
 import { NotificationItem, NotificationKind } from './shared/types';
 import { Notifications } from './components/Notifications';
 import { StarVisionLogo } from './components/StarVisionLogo';
@@ -11,8 +13,10 @@ import { ChatsView } from './components/minimal/ChatsView';
 import { ComplaintsView } from './components/minimal/ComplaintsView';
 import { ContestsNewsView } from './components/minimal/ContestsNewsView';
 import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
+import { FloatingControls } from './components/minimal/FloatingControls';
 import { ExtrasSubTab, InteractiveExtrasView } from './components/minimal/InteractiveExtrasView';
 import { LeaderboardView } from './components/minimal/LeaderboardView';
+import { NotFoundView } from './components/minimal/NotFoundView';
 import { NavTab, OverviewView } from './components/minimal/OverviewView';
 import { ProfilesView } from './components/minimal/ProfilesView';
 import { RecordsStatsView } from './components/minimal/RecordsStatsView';
@@ -32,7 +36,16 @@ export default function App() {
     appearance,
     previewAppearance,
     hasLocalThemeOverride,
+    userSurfaceMode,
+    toggleSurfaceMode,
   } = useFirebase();
+  const { t } = useI18n();
+  const [is404, setIs404] = useState<boolean>(() => {
+    const p = window.location.pathname || '/';
+    const h = window.location.hash || '';
+    return (p !== '/' && p !== '/index.html') || h === '#/404';
+  });
+  const [presentationMode, setPresentationMode] = useState(false);
   const [tab, setTab] = useState<NavTab>('home');
   const [contestsSubTab, setContestsSubTab] = useState<'contests' | 'news'>('contests');
   const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('duplicates');
@@ -42,6 +55,73 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const seq = useRef(0);
+
+  // Fix double-scrolling when mobile menu ("3 риски") is open
+  useEffect(() => {
+    if (!mobileMenu) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevOverscroll = document.body.style.overscrollBehavior;
+    document.body.style.overflow = 'hidden';
+    document.body.style.overscrollBehavior = 'contain';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      document.body.style.overscrollBehavior = prevOverscroll;
+    };
+  }, [mobileMenu]);
+
+  const enteredFullscreenRef = useRef(false);
+
+  // Escape key & browser fullscreenchange exit Presentation Mode cleanly
+  useEffect(() => {
+    if (!presentationMode) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPresentationMode(false);
+        enteredFullscreenRef.current = false;
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => undefined);
+        }
+      }
+    };
+    const onFullscreenChange = () => {
+      if (document.fullscreenElement) {
+        enteredFullscreenRef.current = true;
+      } else if (enteredFullscreenRef.current) {
+        enteredFullscreenRef.current = false;
+        setPresentationMode(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.removeEventListener('fullscreenchange', onFullscreenChange);
+    };
+  }, [presentationMode]);
+
+  const togglePresentation = useCallback(() => {
+    setPresentationMode((prev) => {
+      const next = !prev;
+      if (next) {
+        setMobileMenu(false);
+        enteredFullscreenRef.current = false;
+        if (document.documentElement.requestFullscreen) {
+          document.documentElement
+            .requestFullscreen()
+            .then(() => {
+              enteredFullscreenRef.current = true;
+            })
+            .catch(() => undefined);
+        }
+      } else {
+        enteredFullscreenRef.current = false;
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => undefined);
+        }
+      }
+      return next;
+    });
+  }, []);
 
   const dismissNotification = useCallback((id: string) => {
     setNotifications((prev) => prev.filter((item) => item.id !== id));
@@ -78,6 +158,7 @@ export default function App() {
     subTab?: 'contests' | 'news',
     nextExtrasSub?: ExtrasSubTab
   ) => {
+    setIs404(false);
     setTab(next);
     if (next === 'contests') {
       setContestsSubTab(subTab ?? 'contests');
@@ -88,8 +169,21 @@ export default function App() {
       setExtrasSubTab(nextExtrasSub);
     }
     if (next !== 'archive') setLinkedArchiveId(null);
+    if (next !== 'countries' && next !== 'map') {
+      applyCountryFlagGlow(null);
+    }
     setMobileMenu(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const recoverFrom404 = () => {
+    setIs404(false);
+    try {
+      window.history.replaceState({}, '', '/');
+    } catch {
+      // ignore history errors
+    }
+    navigate('home');
   };
 
   const openArchiveEdition = (archiveId: string) => {
@@ -116,22 +210,22 @@ export default function App() {
     subTab?: 'contests' | 'news';
     dot?: boolean;
   }> = [
-    { key: 'home', id: 'home', label: 'Головна' },
-    { key: 'map', id: 'map', label: 'Мапа' },
+    { key: 'home', id: 'home', label: t('nav.home') },
+    { key: 'map', id: 'map', label: t('nav.map') },
     { key: 'countries', id: 'countries', label: 'Країни' },
-    { key: 'profiles', id: 'profiles', label: 'Люди' },
-    { key: 'results', id: 'results', label: 'Результати' },
-    { key: 'records', id: 'records', label: 'Рекорди' },
-    { key: 'archive', id: 'archive', label: 'Архів' },
+    { key: 'profiles', id: 'profiles', label: t('nav.profiles') },
+    { key: 'results', id: 'results', label: t('nav.results') },
+    { key: 'records', id: 'records', label: t('nav.records') },
+    { key: 'archive', id: 'archive', label: t('nav.archive') },
     { key: 'contests', id: 'contests', label: 'Конкурси', subTab: 'contests' },
     { key: 'news', id: 'contests', label: 'Новини', subTab: 'news' },
-    { key: 'extras', id: 'extras', label: 'Інтерактив' },
-    { key: 'telegram', id: 'telegram', label: 'Жива стрічка' },
-    { key: 'voting', id: 'voting', label: 'Голосування' },
-    { key: 'chats', id: 'chats', label: 'Чати' },
-    { key: 'complaints', id: 'complaints', label: 'Скарги' },
+    { key: 'extras', id: 'extras', label: t('nav.extras') },
+    { key: 'telegram', id: 'telegram', label: t('nav.telegram') },
+    { key: 'voting', id: 'voting', label: t('nav.voting') },
+    { key: 'chats', id: 'chats', label: t('nav.chats') },
+    { key: 'complaints', id: 'complaints', label: t('nav.complaints') },
     ...(isAdmin
-      ? [{ key: 'admin', id: 'admin' as NavTab, label: 'Адмін', dot: newComplaintsCount > 0 }]
+      ? [{ key: 'admin', id: 'admin' as NavTab, label: t('nav.admin'), dot: newComplaintsCount > 0 }]
       : []),
   ];
 
@@ -191,7 +285,8 @@ export default function App() {
         <span className="sv-ambient-stream" />
       </div>
 
-      {/* Strict 3-zone single-row Liquid Glass header */}
+      {/* Strict 3-zone single-row Liquid Glass header (hidden in Presentation Mode) */}
+      {!presentationMode && (
       <header className="sticky top-0 z-40 sv-glass-bar">
         <div className="max-w-[1380px] mx-auto px-3 sm:px-5 lg:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 xl:gap-3">
           <button
@@ -227,7 +322,33 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {/* Light / Dark surface toggle */}
+            <button
+              type="button"
+              onClick={toggleSurfaceMode}
+              className="p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
+              title={userSurfaceMode === 'dark' ? t('action.themeLight') : t('action.themeDark')}
+              aria-label={userSurfaceMode === 'dark' ? t('action.themeLight') : t('action.themeDark')}
+            >
+              {userSurfaceMode === 'dark' ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+
+            {/* Presentation / Fullscreen mode */}
+            <button
+              type="button"
+              onClick={togglePresentation}
+              className="hidden sm:inline-flex p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
+              title={t('action.presentation')}
+              aria-label={t('action.presentation')}
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+
             {/* Admin shortcuts: Telegram connection & Design switcher */}
             {isAdmin && (
               <>
@@ -293,7 +414,17 @@ export default function App() {
         </div>
 
         {mobileMenu && (
-          <div className="xl:hidden border-t border-[var(--border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 py-3 space-y-1">
+          <div className="xl:hidden border-t border-[var(--border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 py-3 space-y-1 max-h-[calc(100dvh-3.75rem)] overflow-y-auto overscroll-contain">
+            <div className="flex items-center justify-end gap-2 pb-2 mb-2 border-b border-[var(--border)]">
+              <button
+                type="button"
+                onClick={togglePresentation}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border)] text-xs font-semibold text-[var(--ink)] cursor-pointer"
+              >
+                <Maximize2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                {t('action.presentation')}
+              </button>
+            </div>
             {navLinks.map((link) => {
               const active = isNavLinkActive(link);
               return (
@@ -356,18 +487,25 @@ export default function App() {
           </div>
         )}
       </header>
+      )}
 
-      <main className="relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8">
+      <main className={`relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 ${presentationMode ? 'pt-4 pb-10' : 'pt-6 sm:pt-8'}`}>
         <div
           key={
-            tab === 'contests'
-              ? `${tab}-${contestsSubTab}`
-              : tab === 'extras'
-                ? `${tab}-${extrasSubTab}`
-                : tab
+            is404
+              ? 'not-found'
+              : tab === 'contests'
+                ? `${tab}-${contestsSubTab}`
+                : tab === 'extras'
+                  ? `${tab}-${extrasSubTab}`
+                  : tab
           }
           className="sv-view-enter"
         >
+          {is404 ? (
+            <NotFoundView contestName={config.contestName} onGoHome={recoverFrom404} />
+          ) : (
+            <>
           {tab === 'home' && (
             <OverviewView
               onNavigate={navigate}
@@ -434,9 +572,12 @@ export default function App() {
               notify={notify}
             />
           )}
+            </>
+          )}
         </div>
       </main>
 
+      {!presentationMode && (
       <footer className="relative z-20 sv-glass-footer mt-auto">
         <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--ink-muted)]">
           <div className="flex items-center gap-3">
@@ -506,6 +647,18 @@ export default function App() {
           </div>
         </div>
       </footer>
+      )}
+
+      <FloatingControls
+        items={navLinks.map((l) => ({ id: l.key, label: l.label }))}
+        activeTab={tab === 'contests' ? contestsSubTab : tab}
+        onSelectTab={(key) => {
+          const found = navLinks.find((l) => l.key === key);
+          if (found) navigate(found.id, found.subTab);
+        }}
+        presentationMode={presentationMode}
+        onTogglePresentation={togglePresentation}
+      />
 
       <Notifications items={notifications} onDismiss={dismissNotification} />
     </div>

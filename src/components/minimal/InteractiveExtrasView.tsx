@@ -12,16 +12,50 @@ import {
   Trash2,
   Trophy,
   AlertTriangle,
+  HelpCircle,
+  IdCard,
+  Image as ImageIcon,
+  Lock,
+  RotateCcw,
+  Save,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
-import { deleteScheduleEvent, saveScheduleEvent } from '../../lib/firestoreService';
-import { ScheduleStatus } from '../../lib/firestoreTypes';
+import {
+  deleteScheduleEvent,
+  deleteUserPrediction,
+  saveScheduleEvent,
+  saveUserPrediction,
+} from '../../lib/firestoreService';
+import { computeFirestoreLeaderboard, ScheduleStatus } from '../../lib/firestoreTypes';
+import { scorePredictionsTournament } from '../../lib/contestAwards';
+import {
+  pickRandomVibeQuestions,
+  resolveVibeArchetype,
+  VIBE_ARCHETYPES,
+  VIBE_CATEGORY_META,
+  VIBE_QUESTIONS,
+  VibeCategory,
+  VibeQuestion,
+} from '../../lib/contestVibeTexts';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
+import { EntryReviewsPanel } from './EntryReviewsPanel';
+import { PassportCardPanel } from './PassportCardPanel';
+import { PosterGeneratorPanel } from './PosterGeneratorPanel';
+import { QuizzesPlayPanel } from './QuizzesPlayPanel';
 import { ReactionWall } from './ReactionWall';
 
-export type ExtrasSubTab = 'predict' | 'top5' | 'timeline' | 'duplicates' | 'random' | 'vibe';
+export type ExtrasSubTab =
+  | 'predict'
+  | 'top5'
+  | 'timeline'
+  | 'duplicates'
+  | 'random'
+  | 'vibe'
+  | 'posters'
+  | 'passport'
+  | 'quizzes';
 
 interface InteractiveExtrasViewProps {
   initialSubTab?: ExtrasSubTab;
@@ -202,32 +236,7 @@ function renderShareCardPng(opts: {
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
 
-const VIBE_QUESTIONS = [
-  {
-    q: 'Який настрій тебе найбільше заряджає сьогодні?',
-    options: [
-      { label: 'Драйв і сцена', mood: 'energy' },
-      { label: 'Емоції та балади', mood: 'emotion' },
-      { label: 'Експеримент і сюрприз', mood: 'bold' },
-    ],
-  },
-  {
-    q: 'Який сезон STARVISION тобі ближчий?',
-    options: [
-      { label: 'Свіжі заявки поточного сезону', era: 'current' },
-      { label: 'Легенди минулих сезонів', era: 'archive' },
-      { label: 'Усе одразу — не має значення', era: 'any' },
-    ],
-  },
-  {
-    q: 'Що для тебе головне у пісні-переможці?',
-    options: [
-      { label: 'Харизма та перформанс', focus: 'top' },
-      { label: 'Щирий текст і вокал', focus: 'vocal' },
-      { label: 'Несподівана знахідка', focus: 'gem' },
-    ],
-  },
-];
+const VIBE_QUESTION_COUNT = 5;
 
 const STATUS_LABELS: Record<ScheduleStatus, string> = {
   completed: 'Завершено',
@@ -240,12 +249,65 @@ export function InteractiveExtrasView({
   onSignIn,
   notify,
 }: InteractiveExtrasViewProps) {
-  const { isAdmin, config, countries, archives, scheduleEvents, activeTheme } = useFirebase();
+  const {
+    user,
+    profile,
+    isAdmin,
+    config,
+    countries,
+    archives,
+    scheduleEvents,
+    juryVotes,
+    teleVotes,
+    predictions,
+    quizzes,
+    activeTheme,
+  } = useFirebase();
   const [subTab, setSubTab] = useState<ExtrasSubTab>(initialSubTab);
 
   useEffect(() => {
     setSubTab(initialSubTab);
   }, [initialSubTab]);
+
+  const liveStanding = useMemo(
+    () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
+    [countries, juryVotes, teleVotes, config.juryPoints]
+  );
+
+  const myPrediction = useMemo(
+    () => (user ? predictions.find((p) => p.uid === user.uid) || null : null),
+    [predictions, user]
+  );
+
+  const predictionsLocked = useMemo(() => {
+    if (config.predictionsOpen === false) return true;
+    if (config.predictionsDeadline) {
+      const ms = Date.parse(config.predictionsDeadline);
+      if (Number.isFinite(ms) && Date.now() >= ms) return true;
+    }
+    return false;
+  }, [config.predictionsOpen, config.predictionsDeadline]);
+
+  const predictionLeaderboard = useMemo(
+    () => scorePredictionsTournament(predictions, liveStanding.leaderboard),
+    [predictions, liveStanding.leaderboard]
+  );
+
+  const [predNote, setPredNote] = useState('');
+  const [predSaving, setPredSaving] = useState(false);
+  const [confirmClearRanking, setConfirmClearRanking] = useState<'predict' | 'top5' | null>(null);
+
+  useEffect(() => {
+    if (!myPrediction) return;
+    setPredNote(myPrediction.note || '');
+    const mapped = Array.from({ length: 3 }, (_, i) => {
+      const cid = myPrediction.countryIds[i];
+      return cid ? `cur::${cid}` : '';
+    });
+    if (mapped.some(Boolean)) {
+      setTop3(mapped);
+    }
+  }, [myPrediction]);
 
   // Build unified entry pool (current + all archived seasons)
   const allEntries = useMemo<UnifiedEntry[]>(() => {
@@ -405,37 +467,43 @@ export function InteractiveExtrasView({
     setSpinNonce((n) => n + 1);
   };
 
-  // --- My Vibe Quiz (3 questions) ---
+  // --- My Vibe Quiz (5 random questions from 50 + 108 archetypes = 158 texts) ---
+  const [vibeQuestions, setVibeQuestions] = useState<VibeQuestion[]>(() =>
+    pickRandomVibeQuestions(VIBE_QUESTION_COUNT)
+  );
   const [vibeStep, setVibeStep] = useState(0);
-  const [vibeAnswers, setVibeAnswers] = useState<number[]>([]);
+  const [vibeCounts, setVibeCounts] = useState<Record<VibeCategory, number>>({
+    drama: 0,
+    energy: 0,
+    art: 0,
+    chaos: 0,
+  });
+  const [vibeDone, setVibeDone] = useState(false);
+  const [vibeSalt, setVibeSalt] = useState(0);
+
+  const vibeArchetype = useMemo(() => {
+    if (!vibeDone) return null;
+    return resolveVibeArchetype(vibeCounts, vibeSalt);
+  }, [vibeDone, vibeCounts, vibeSalt]);
 
   const vibeResult = useMemo(() => {
-    if (vibeAnswers.length < 3 || allEntries.length === 0) return null;
-    const [a0, a1, a2] = vibeAnswers;
-    let pool =
-      a1 === 0 && countries.length > 0
-        ? allEntries.filter((e) => e.isCurrent)
-        : a1 === 1 && allEntries.some((e) => !e.isCurrent)
-          ? allEntries.filter((e) => !e.isCurrent)
-          : allEntries;
-    if (pool.length === 0) pool = allEntries;
+    if (!vibeDone || !vibeArchetype || allEntries.length === 0) return null;
+    const pool = countries.length > 0 ? allEntries.filter((e) => e.isCurrent) : allEntries;
+    const targetPool = pool.length > 0 ? pool : allEntries;
+    const seed =
+      vibeArchetype.title.length * 7 +
+      vibeArchetype.signatureScore * 13 +
+      vibeSalt * 11;
+    return targetPool[Math.abs(seed) % targetPool.length] || null;
+  }, [vibeDone, vibeArchetype, allEntries, countries.length, vibeSalt]);
 
-    // Deterministic weighted scoring based on chosen answers
-    const scored = pool.map((e, idx) => {
-      let score = 0;
-      const hash = (e.artist.length * 7 + e.songTitle.length * 13 + idx * 3) % 19;
-      score += (hash + a0 * 5) % 17;
-      if (a2 === 0 && e.rank && e.rank <= 5) score += 20;
-      if (a2 === 1 && e.songTitle.length >= 8) score += 12;
-      if (a2 === 2 && (!e.rank || e.rank > 5)) score += 14;
-      if (a0 === 0 && (e.points || 0) >= 120) score += 10;
-      if (a0 === 1 && e.artist.toLowerCase().includes('a')) score += 8;
-      if (a0 === 2 && e.code !== 'UA') score += 6;
-      return { entry: e, score };
-    });
-    scored.sort((a, b) => b.score - a.score);
-    return scored[0]?.entry || null;
-  }, [vibeAnswers, allEntries, countries.length]);
+  const restartVibeQuiz = () => {
+    setVibeQuestions(pickRandomVibeQuestions(VIBE_QUESTION_COUNT));
+    setVibeStep(0);
+    setVibeCounts({ drama: 0, energy: 0, art: 0, chaos: 0 });
+    setVibeDone(false);
+    setVibeSalt((s) => s + 1);
+  };
 
   // --- Schedule & Timeline ---
   const [editingEvtId, setEditingEvtId] = useState<string | null>(null);
@@ -545,11 +613,14 @@ export function InteractiveExtrasView({
   };
 
   const tabs: Array<{ id: ExtrasSubTab; label: string; Icon: typeof Search }> = [
+    { id: 'predict', label: 'Турнір прогнозів', Icon: Trophy },
+    { id: 'passport', label: 'Паспорт PNG', Icon: IdCard },
+    { id: 'posters', label: 'Афіші 9:16', Icon: ImageIcon },
+    { id: 'quizzes', label: `Вікторини (${quizzes.filter((q) => q.published).length})`, Icon: HelpCircle },
+    { id: 'vibe', label: 'Мій «вайб»', Icon: Sparkles },
+    { id: 'top5', label: 'Мій Топ-5', Icon: ListOrdered },
     { id: 'duplicates', label: 'Дублікати', Icon: Search },
     { id: 'random', label: 'Випадкова пісня', Icon: Shuffle },
-    { id: 'vibe', label: 'Мій «вайб»', Icon: Sparkles },
-    { id: 'predict', label: 'Прогноз Топ-3', Icon: Trophy },
-    { id: 'top5', label: 'Мій Топ-5', Icon: ListOrdered },
     { id: 'timeline', label: 'Розклад', Icon: CalendarClock },
   ];
 
@@ -587,6 +658,27 @@ export function InteractiveExtrasView({
           })}
         </div>
       </div>
+
+      {/* PASSPORT & VOTE BADGE PNG */}
+      {subTab === 'passport' && (
+        <ScrollReveal>
+          <PassportCardPanel />
+        </ScrollReveal>
+      )}
+
+      {/* POSTERS 9:16 GENERATOR */}
+      {subTab === 'posters' && (
+        <ScrollReveal>
+          <PosterGeneratorPanel />
+        </ScrollReveal>
+      )}
+
+      {/* ADMIN QUIZZES PLAYER */}
+      {subTab === 'quizzes' && (
+        <ScrollReveal>
+          <QuizzesPlayPanel />
+        </ScrollReveal>
+      )}
 
       {/* 1. DUPLICATE CHECKER */}
       {subTab === 'duplicates' && (
@@ -640,7 +732,17 @@ export function InteractiveExtrasView({
                             </div>
                           </div>
                         </div>
-                        <ReactionWall entryKey={m.reactionKey} compact onSignIn={onSignIn} notify={notify} />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <ReactionWall entryKey={m.reactionKey} compact onSignIn={onSignIn} notify={notify} />
+                          <EntryReviewsPanel
+                            entryKey={m.reactionKey}
+                            title={`${m.artist} — «${m.songTitle}»`}
+                            subtitle={`${m.nameUk} · ${m.seasonLabel}`}
+                            compact
+                            onSignIn={onSignIn}
+                            notify={notify}
+                          />
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -724,197 +826,515 @@ export function InteractiveExtrasView({
                     {randomPick.points ? `Бали: ${randomPick.points}` : ''}
                   </div>
                 )}
-                <ReactionWall entryKey={randomPick.reactionKey} onSignIn={onSignIn} notify={notify} />
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <ReactionWall entryKey={randomPick.reactionKey} onSignIn={onSignIn} notify={notify} />
+                  <EntryReviewsPanel
+                    entryKey={randomPick.reactionKey}
+                    title={`${randomPick.artist} — «${randomPick.songTitle}»`}
+                    subtitle={`${randomPick.nameUk} · ${randomPick.seasonLabel}`}
+                    onSignIn={onSignIn}
+                    notify={notify}
+                  />
+                </div>
               </div>
             )}
           </div>
         </ScrollReveal>
       )}
 
-      {/* 3. MY VIBE QUIZ */}
+      {/* 3. MY VIBE QUIZ (158 UNIQUE TEXTS) */}
       {subTab === 'vibe' && (
         <ScrollReveal>
           <div className="min-card p-6 sm:p-8 max-w-2xl mx-auto space-y-6">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-lg font-extrabold text-[var(--ink)]">
-                Мій «вайб» конкурсу
-              </h2>
-              <span className="font-tabular text-xs font-bold text-[var(--ink-muted)]">
-                {vibeAnswers.length < 3 ? `Питання ${vibeStep + 1} / 3` : 'Результат'}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-display text-lg font-extrabold text-[var(--ink)]">
+                  Мій «вайб» конкурсу
+                </h2>
+                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
+                  База з {VIBE_QUESTIONS.length} питань та {VIBE_ARCHETYPES.length} унікальних архетипів
+                </p>
+              </div>
+              <span className="font-tabular text-xs font-bold text-[var(--accent)]">
+                {!vibeDone ? `Питання ${vibeStep + 1} / ${vibeQuestions.length}` : 'Твій архетип'}
               </span>
             </div>
 
-            {vibeAnswers.length < 3 ? (
-              <div key={vibeStep} className="sv-view-enter space-y-4">
-                <p className="text-base font-bold text-[var(--ink)]">
-                  {VIBE_QUESTIONS[vibeStep].q}
+            {!vibeDone && vibeQuestions[vibeStep] ? (
+              <div key={vibeStep} className="sv-enter space-y-4">
+                <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                  <div
+                    className="h-full bg-[var(--accent)] transition-all duration-300"
+                    style={{
+                      width: `${Math.round((vibeStep / Math.max(1, vibeQuestions.length)) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <p className="text-base sm:text-lg font-bold text-[var(--ink)] leading-snug">
+                  {vibeQuestions[vibeStep].question}
                 </p>
                 <div className="grid grid-cols-1 gap-2.5">
-                  {VIBE_QUESTIONS[vibeStep].options.map((opt, idx) => (
+                  {vibeQuestions[vibeStep].options.map((opt) => (
                     <button
                       key={opt.label}
                       type="button"
                       onClick={() => {
-                        const next = [...vibeAnswers, idx];
-                        setVibeAnswers(next);
-                        if (vibeStep < 2) setVibeStep(vibeStep + 1);
+                        setVibeCounts((prev) => ({
+                          ...prev,
+                          [opt.category]: prev[opt.category] + 1,
+                        }));
+                        if (vibeStep + 1 >= vibeQuestions.length) {
+                          setVibeDone(true);
+                        } else {
+                          setVibeStep((s) => s + 1);
+                        }
                       }}
-                      className="min-btn-secondary w-full text-left px-5 py-3.5 text-sm font-bold cursor-pointer hover:border-[var(--accent)]"
+                      className="min-btn-secondary w-full text-left px-5 py-3.5 text-sm font-semibold cursor-pointer hover:border-[var(--accent)] transition-all"
                     >
                       {opt.label}
                     </button>
                   ))}
                 </div>
               </div>
-            ) : vibeResult ? (
-              <div className="sv-view-enter space-y-5">
-                <div className="rounded-3xl border border-[var(--accent)]/40 bg-[var(--accent-soft)] p-6 space-y-4">
-                  <div className="text-xs font-bold uppercase tracking-wider text-[var(--accent)]">
-                    Твій ідеальний метч у STARVISION
-                  </div>
-                  <div className="flex items-center gap-4">
-                    <CountryFlag code={vibeResult.code} size="lg" />
-                    <div className="min-w-0">
-                      <div className="font-display text-xl font-black text-[var(--ink)]">
-                        {vibeResult.artist}
+            ) : vibeArchetype ? (
+              <div className="sv-enter space-y-5">
+                {(() => {
+                  const meta = VIBE_CATEGORY_META[vibeArchetype.category];
+                  return (
+                    <div
+                      className="rounded-3xl border p-6 space-y-4"
+                      style={{
+                        borderColor: `${meta.color}66`,
+                        background: `linear-gradient(135deg, ${meta.color}18 0%, transparent 70%)`,
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className="text-xs font-extrabold uppercase tracking-wider"
+                          style={{ color: meta.color }}
+                        >
+                          {meta.label}
+                        </span>
+                        <span className="font-tabular text-xs font-bold text-[var(--ink-muted)]">
+                          Вайб-бал: {vibeArchetype.signatureScore} / 25
+                        </span>
                       </div>
-                      <div className="text-sm font-bold text-[var(--ink-secondary)]">
-                        «{vibeResult.songTitle}» · {vibeResult.nameUk}
+                      <div>
+                        <h3 className="font-display text-2xl font-black text-[var(--ink)]">
+                          {vibeArchetype.title}
+                        </h3>
+                        <p className="text-sm font-semibold text-[var(--ink-secondary)] mt-1">
+                          {vibeArchetype.subtitle}
+                        </p>
                       </div>
-                      <div className="text-xs font-semibold text-[var(--ink-muted)] mt-0.5">
-                        {vibeResult.seasonLabel}
-                        {vibeResult.rank ? ` · #${vibeResult.rank}` : ''}
+                      <p className="text-sm text-[var(--ink)] leading-relaxed">
+                        {vibeArchetype.description}
+                      </p>
+                      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-xs space-y-1">
+                        <div className="font-bold text-[var(--ink)]">Порада для сцени:</div>
+                        <div className="text-[var(--ink-secondary)]">{vibeArchetype.stageTip}</div>
+                        <div className="italic text-[var(--accent)] pt-1 font-semibold">
+                          «{vibeArchetype.motto}»
+                        </div>
                       </div>
+
+                      {vibeResult && (
+                        <div className="pt-3 border-t border-[var(--border)] space-y-3">
+                          <div className="text-xs font-bold text-[var(--ink-muted)] uppercase tracking-wider">
+                            Музичний метч сезону
+                          </div>
+                          <div className="flex items-center gap-3.5">
+                            <CountryFlag code={vibeResult.code} size="md" />
+                            <div className="min-w-0">
+                              <div className="font-display text-base font-extrabold text-[var(--ink)] truncate">
+                                {vibeResult.artist}
+                              </div>
+                              <div className="text-xs font-semibold text-[var(--ink-secondary)] truncate">
+                                «{vibeResult.songTitle}» · {vibeResult.nameUk}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <ReactionWall
+                              entryKey={vibeResult.reactionKey}
+                              onSignIn={onSignIn}
+                              notify={notify}
+                            />
+                            <EntryReviewsPanel
+                              entryKey={vibeResult.reactionKey}
+                              title={`${vibeResult.artist} — «${vibeResult.songTitle}»`}
+                              subtitle={`${vibeResult.nameUk} · ${vibeResult.seasonLabel}`}
+                              onSignIn={onSignIn}
+                              notify={notify}
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                  <ReactionWall entryKey={vibeResult.reactionKey} onSignIn={onSignIn} notify={notify} />
+                  );
+                })()}
+
+                <div className="flex flex-wrap gap-2.5">
+                  <button
+                    type="button"
+                    onClick={restartVibeQuiz}
+                    className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Інші 5 питань і новий результат</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVibeSalt((s) => s + 1)}
+                    className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold cursor-pointer"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>Ще один архетип</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVibeAnswers([]);
-                    setVibeStep(0);
-                  }}
-                  className="min-btn-secondary px-5 py-2.5 text-xs font-bold cursor-pointer"
-                >
-                  Пройти тест ще раз
-                </button>
               </div>
-            ) : (
-              <p className="text-sm text-[var(--ink-muted)]">
-                Щоб підібрати учасника, спершу додайте країни або імпортуйте сезони STARVISION.
-              </p>
-            )}
+            ) : null}
           </div>
         </ScrollReveal>
       )}
 
-      {/* 4. PREDICTION CARD (TOP-3) & 5. MY TOP-5 */}
+      {/* 4. PREDICTION TOURNAMENT (TOP-3 FIRESTORE) & 5. MY TOP-5 */}
       {(subTab === 'predict' || subTab === 'top5') && (
         <ScrollReveal>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-6 min-card p-6 space-y-4">
-              <div>
-                <h2 className="font-display text-lg font-extrabold text-[var(--ink)]">
-                  {subTab === 'predict' ? 'Картка прогнозу (Топ-3)' : 'Опитування «мій топ-5»'}
-                </h2>
-                <p className="text-xs text-[var(--ink-muted)] mt-1">
-                  Вибір зберігається локально у твоєму браузері. Картку можна завантажити PNG-файлом для репосту або зробити скріншот.
-                </p>
-              </div>
-
-              <div className="space-y-3">
-                {(subTab === 'predict' ? top3 : top5).map((val, idx) => (
-                  <div key={idx} className="flex items-center gap-3">
-                    <div
-                      className={`w-10 h-10 rounded-xl font-display font-black text-sm flex items-center justify-center shrink-0 ${
-                        idx === 0
-                          ? 'bg-[var(--gold)] text-slate-900'
-                          : 'bg-[var(--accent)] text-[var(--accent-ink)]'
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              <div className="lg:col-span-6 min-card p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <h2 className="font-display text-lg font-extrabold text-[var(--ink)]">
+                      {subTab === 'predict'
+                        ? 'Турнір прогнозів (Топ-3)'
+                        : 'Опитування «Мій Топ-5»'}
+                    </h2>
+                    <p className="text-xs text-[var(--ink-muted)] mt-1">
+                      {subTab === 'predict'
+                        ? 'Збережи прогноз у хмарній базі й змагайся з іншими глядачами. Точне 1-ше місце: 12 б., 2–3 місце: 8 б., похибка ±1: 5 б., потрапляння в Топ-3: +4 б.'
+                        : 'Вибір зберігається локально у твоєму браузері. Картку можна завантажити PNG-файлом для репосту.'}
+                    </p>
+                  </div>
+                  {subTab === 'predict' && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg ${
+                        predictionsLocked
+                          ? 'bg-[var(--danger-bg)] text-[var(--danger)]'
+                          : 'bg-[var(--ok)]/15 text-[var(--ok)]'
                       }`}
                     >
-                      #{idx + 1}
-                    </div>
-                    <select
-                      value={val}
-                      onChange={(e) =>
-                        subTab === 'predict' ? updateTop3(idx, e.target.value) : updateTop5(idx, e.target.value)
-                      }
-                      className="min-input flex-1 min-w-0 px-3 py-2.5 text-xs font-semibold"
-                    >
-                      <option value="">Оберіть учасника...</option>
-                      {selectablePool.map((e) => (
-                        <option key={e.key} value={e.key}>
-                          {e.code} — {e.nameUk}: {e.artist} — «{e.songTitle}»
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                disabled={exporting}
-                onClick={() => downloadRankingCard(subTab === 'predict' ? 'top3' : 'top5')}
-                className="min-btn-primary w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-xs cursor-pointer"
-              >
-                <Download className="w-4 h-4" />
-                <span>{exporting ? 'Генерація...' : 'Зберегти картку PNG для репосту'}</span>
-              </button>
-            </div>
-
-            {/* Live screenshot-ready preview card */}
-            <div className="lg:col-span-6">
-              <div
-                className="rounded-3xl p-6 sm:p-8 text-white space-y-5 border border-white/20 shadow-2xl"
-                style={{
-                  background: `radial-gradient(circle at 12% 14%, ${activeTheme.themeAccent}88, transparent 58%), linear-gradient(145deg, #0B1020 0%, #151E38 60%, #0A0E1A 100%)`,
-                }}
-              >
-                <div className="space-y-1">
-                  <div className="text-[11px] font-extrabold tracking-[0.18em] text-[#E2BD5D] uppercase">
-                    {config.contestName} · {config.contestYear}
-                  </div>
-                  <div className="font-display text-2xl font-black tracking-tight">
-                    {subTab === 'predict' ? 'МІЙ ПРОГНОЗ ТОП-3' : 'МІЙ ТОП-5'}
-                  </div>
+                      {predictionsLocked && <Lock className="w-3 h-3" />}
+                      {predictionsLocked ? 'Закрито' : 'Відкрито'}
+                    </span>
+                  )}
                 </div>
 
-                <div className="space-y-2.5">
-                  {(subTab === 'predict' ? top3 : top5).map((val, idx) => {
-                    const entry = allEntries.find((e) => e.key === val);
-                    return (
+                {subTab === 'predict' && config.predictionsDeadline && (
+                  <div className="text-[11px] font-semibold text-[var(--ink-muted)] font-tabular">
+                    Дедлайн ставок: {new Date(config.predictionsDeadline).toLocaleString('uk-UA')}
+                  </div>
+                )}
+
+                <div className="space-y-3">
+                  {(subTab === 'predict' ? top3 : top5).map((val, idx) => (
+                    <div key={idx} className="flex items-center gap-3">
                       <div
-                        key={idx}
-                        className={`rounded-2xl px-4 py-3 flex items-center gap-3.5 border ${
+                        className={`w-10 h-10 rounded-xl font-display font-black text-sm flex items-center justify-center shrink-0 ${
                           idx === 0
-                            ? 'bg-[#E2BD5D]/15 border-[#E2BD5D]/45'
-                            : 'bg-white/10 border-white/15'
+                            ? 'bg-[var(--gold)] text-slate-900'
+                            : 'bg-[var(--accent)] text-[var(--accent-ink)]'
                         }`}
                       >
-                        <div className="font-display text-lg font-black w-7 text-center text-[#E2BD5D]">
-                          {idx + 1}
-                        </div>
-                        {entry ? (
-                          <div className="flex items-center gap-3 min-w-0">
-                            <CountryFlag code={entry.code} size="sm" />
-                            <div className="min-w-0">
-                              <div className="text-sm font-extrabold truncate">{entry.nameUk}</div>
-                              <div className="text-xs text-white/75 truncate">
-                                {entry.artist} — «{entry.songTitle}»
+                        #{idx + 1}
+                      </div>
+                      <select
+                        disabled={subTab === 'predict' && predictionsLocked && !isAdmin}
+                        value={val}
+                        onChange={(e) =>
+                          subTab === 'predict'
+                            ? updateTop3(idx, e.target.value)
+                            : updateTop5(idx, e.target.value)
+                        }
+                        className="min-input flex-1 min-w-0 px-3 py-2.5 text-xs font-semibold disabled:opacity-60"
+                      >
+                        <option value="">Оберіть учасника...</option>
+                        {selectablePool.map((e) => (
+                          <option key={e.key} value={e.key}>
+                            {e.code} — {e.nameUk}: {e.artist} — «{e.songTitle}»
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  ))}
+                </div>
+
+                {subTab === 'predict' && (
+                  <div className="space-y-2.5 pt-2 border-t border-[var(--border)]">
+                    <input
+                      type="text"
+                      maxLength={160}
+                      disabled={predictionsLocked && !isAdmin}
+                      value={predNote}
+                      onChange={(e) => setPredNote(e.target.value)}
+                      placeholder="Короткий коментар до прогнозу (необов’язково)..."
+                      className="min-input w-full px-3 py-2 text-xs disabled:opacity-60"
+                    />
+                    {user ? (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={predSaving || (predictionsLocked && !isAdmin)}
+                          onClick={async () => {
+                            const cids = top3
+                              .map((k) => (k.startsWith('cur::') ? k.slice(5) : ''))
+                              .filter(Boolean);
+                            if (cids.length === 0) {
+                              notify(
+                                'validation',
+                                'Оберіть країни',
+                                'Виберіть хоча б одну країну поточного сезону для турніру прогнозів.'
+                              );
+                              return;
+                            }
+                            setPredSaving(true);
+                            try {
+                              await saveUserPrediction(user.uid, {
+                                displayName: profile?.displayName || user.displayName || 'Учасник',
+                                photoURL: profile?.photoURL || user.photoURL || '',
+                                countryIds: cids,
+                                note: predNote,
+                              });
+                              notify(
+                                'success',
+                                'Прогноз збережено',
+                                'Ваш прогноз додано до турнірної таблиці!'
+                              );
+                            } catch (err) {
+                              notify(
+                                'error',
+                                'Помилка збереження',
+                                err instanceof Error
+                                  ? err.message
+                                  : 'Не вдалося зберегти прогноз.'
+                              );
+                            } finally {
+                              setPredSaving(false);
+                            }
+                          }}
+                          className="min-btn-primary flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs cursor-pointer disabled:opacity-50"
+                        >
+                          <Save className="w-3.5 h-3.5" />
+                          <span>
+                            {predSaving
+                              ? 'Збереження...'
+                              : myPrediction
+                                ? 'Оновити мій прогноз'
+                                : 'Надіслати у турнір'}
+                          </span>
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={onSignIn}
+                        className="min-btn-primary w-full px-4 py-2.5 text-xs cursor-pointer"
+                      >
+                        Увійти через Google, щоб зберегти прогноз
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                  {confirmClearRanking === subTab ? (
+                    <div className="w-full flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs">
+                      <span className="font-bold text-[var(--danger)]">
+                        Точно видалити всі оцінки?
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (subTab === 'predict') {
+                              setTop3(['', '', '']);
+                              writeStoredList(PREDICT_STORAGE_KEY, ['', '', '']);
+                              if (user && myPrediction && (!predictionsLocked || isAdmin)) {
+                                try {
+                                  await deleteUserPrediction(user.uid);
+                                  notify('info', 'Видалено', 'Ваш прогноз прибрано з турніру.');
+                                } catch (err) {
+                                  notify(
+                                    'error',
+                                    'Помилка',
+                                    err instanceof Error ? err.message : 'Не вдалося видалити.'
+                                  );
+                                }
+                              }
+                            } else {
+                              const empty = ['', '', '', '', ''];
+                              setTop5(empty);
+                              writeStoredList(TOP5_STORAGE_KEY, empty);
+                            }
+                            setConfirmClearRanking(null);
+                          }}
+                          className="font-bold text-[var(--danger)] hover:underline cursor-pointer"
+                        >
+                          Так, очистити
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearRanking(null)}
+                          className="font-medium text-[var(--ink-secondary)] hover:underline cursor-pointer"
+                        >
+                          Скасувати
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmClearRanking(subTab)}
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Очистити мій топ</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exporting}
+                        onClick={() => downloadRankingCard(subTab === 'predict' ? 'top3' : 'top5')}
+                        className="min-btn-secondary inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs cursor-pointer flex-1"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>{exporting ? 'Генерація...' : 'Зберегти картку PNG'}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Live screenshot-ready preview card */}
+              <div className="lg:col-span-6">
+                <div
+                  className="rounded-3xl p-6 sm:p-8 text-white space-y-5 border border-white/20 shadow-2xl"
+                  style={{
+                    background: `radial-gradient(circle at 12% 14%, ${activeTheme.themeAccent}88, transparent 58%), linear-gradient(145deg, #0B1020 0%, #151E38 60%, #0A0E1A 100%)`,
+                  }}
+                >
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-extrabold tracking-[0.18em] text-[#E2BD5D] uppercase">
+                      {config.contestName} · {config.contestYear}
+                    </div>
+                    <div className="font-display text-2xl font-black tracking-tight">
+                      {subTab === 'predict' ? 'МІЙ ПРОГНОЗ ТОП-3' : 'МІЙ ТОП-5'}
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {(subTab === 'predict' ? top3 : top5).map((val, idx) => {
+                      const entry = allEntries.find((e) => e.key === val);
+                      return (
+                        <div
+                          key={idx}
+                          className={`rounded-2xl px-4 py-3 flex items-center gap-3.5 border ${
+                            idx === 0
+                              ? 'bg-[#E2BD5D]/15 border-[#E2BD5D]/45'
+                              : 'bg-white/10 border-white/15'
+                          }`}
+                        >
+                          <div className="font-display text-lg font-black w-7 text-center text-[#E2BD5D]">
+                            {idx + 1}
+                          </div>
+                          {entry ? (
+                            <div className="flex items-center gap-3 min-w-0">
+                              <CountryFlag code={entry.code} size="sm" />
+                              <div className="min-w-0">
+                                <div className="text-sm font-extrabold truncate">{entry.nameUk}</div>
+                                <div className="text-xs text-white/75 truncate">
+                                  {entry.artist} — «{entry.songTitle}»
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        ) : (
-                          <span className="text-xs text-white/45 font-semibold">Ще не обрано</span>
-                        )}
-                      </div>
-                    );
-                  })}
+                          ) : (
+                            <span className="text-xs text-white/45 font-semibold">Ще не обрано</span>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             </div>
+
+            {/* Live Predictions Tournament Table */}
+            {subTab === 'predict' && (
+              <div className="min-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
+                  <h3 className="font-display text-base font-extrabold text-[var(--ink)] flex items-center gap-2">
+                    <Trophy className="w-4 h-4 text-[var(--gold)]" />
+                    <span>Таблиця лідерів турніру ({predictionLeaderboard.length})</span>
+                  </h3>
+                  <span className="text-xs text-[var(--ink-muted)]">
+                    {config.resultsPublic
+                      ? 'Оновлюється наживо за поточним рейтингом'
+                      : 'Бали відкриються після публікації результатів'}
+                  </span>
+                </div>
+
+                {predictionLeaderboard.length === 0 ? (
+                  <p className="text-sm text-[var(--ink-muted)] py-4 text-center">
+                    Поки що немає збережених прогнозів. Стань першим учасником турніру!
+                  </p>
+                ) : (
+                  <div className="divide-y divide-[var(--border)] rounded-2xl border border-[var(--border)] overflow-hidden">
+                    {predictionLeaderboard.map((row, idx) => (
+                      <div
+                        key={row.uid}
+                        className="p-3.5 flex flex-wrap items-center justify-between gap-3 bg-[var(--glass-bg)]"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <span className="w-7 font-tabular font-black text-sm text-[var(--accent)] text-center shrink-0">
+                            #{idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[var(--ink)] truncate">
+                              {row.displayName}
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-[var(--ink-muted)]">
+                              {row.countryIds.slice(0, 3).map((cid, cIdx) => {
+                                const c = countries.find((x) => x.id === cid);
+                                return (
+                                  <span key={`${row.uid}_${cid}_${cIdx}`} className="inline-flex items-center gap-1">
+                                    {c && <CountryFlag code={c.code} size="sm" />}
+                                    <span className="font-semibold text-[var(--ink-secondary)]">
+                                      {c ? c.code : cid.toUpperCase()}
+                                    </span>
+                                  </span>
+                                );
+                              })}
+                              {row.note && <span className="italic truncate max-w-[200px]">«{row.note}»</span>}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="text-right font-tabular shrink-0">
+                          <div className="text-base font-black text-[var(--ink)]">
+                            {config.resultsPublic ? `${row.score} б.` : '—'}
+                          </div>
+                          {config.resultsPublic && (
+                            <div className="text-[11px] text-[var(--ink-muted)]">
+                              Точних: {row.exactHits} · Топ-3: {row.top3Hits}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </ScrollReveal>
       )}

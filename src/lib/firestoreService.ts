@@ -35,12 +35,14 @@ import {
   ComplaintStatus,
   ContestStatus,
   CountryHistoryRecord,
+  EntryReview,
   FirestoreArchive,
   FirestoreCountry,
   FirestoreVotingCode,
   HallRecordTone,
   NewsCategory,
   PersistentContestConfig,
+  QuizQuestion,
   ReactionKey,
   ScheduleStatus,
   UserPublicProfile,
@@ -772,10 +774,12 @@ export async function submitJuryBallot(input: {
   allocations: VoteAllocation[];
 }) {
   const ref = doc(db, 'juryVotes', input.fromCountryId);
+  const statusRef = doc(db, 'juryStatuses', input.fromCountryId);
   try {
     const existingSnap = await getDoc(ref);
+    const batch = writeBatch(db);
     if (existingSnap.exists()) {
-      await updateDoc(ref, {
+      batch.update(ref, {
         memberId: input.memberId,
         voterName: clampStr(input.voterName, 80),
         allocations: input.allocations,
@@ -783,7 +787,7 @@ export async function submitJuryBallot(input: {
         updatedAt: serverTimestamp(),
       });
     } else {
-      await setDoc(ref, {
+      batch.set(ref, {
         fromCountryId: input.fromCountryId,
         memberId: input.memberId,
         voterName: clampStr(input.voterName, 80),
@@ -793,6 +797,12 @@ export async function submitJuryBallot(input: {
         updatedAt: serverTimestamp(),
       });
     }
+    batch.set(statusRef, {
+      countryId: input.fromCountryId,
+      submitted: true,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `juryVotes/${input.fromCountryId}`);
   }
@@ -800,11 +810,19 @@ export async function submitJuryBallot(input: {
 
 export async function toggleJuryBallotLock(fromCountryId: string, locked: boolean) {
   const ref = doc(db, 'juryVotes', fromCountryId);
+  const statusRef = doc(db, 'juryStatuses', fromCountryId);
   try {
-    await updateDoc(ref, {
+    const batch = writeBatch(db);
+    batch.update(ref, {
       locked,
       updatedAt: serverTimestamp(),
     });
+    batch.set(statusRef, {
+      countryId: fromCountryId,
+      submitted: locked,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `juryVotes/${fromCountryId}`);
   }
@@ -1282,6 +1300,8 @@ export async function resetVotes(scope: 'jury' | 'tele' | 'both') {
     if (scope === 'jury' || scope === 'both') {
       const snaps = await getDocs(query(collection(db, 'juryVotes'), limit(450)));
       snaps.forEach((d) => refs.push(d.ref));
+      const statusSnaps = await getDocs(query(collection(db, 'juryStatuses'), limit(450)));
+      statusSnaps.forEach((d) => refs.push(d.ref));
     }
     if (scope === 'tele' || scope === 'both') {
       const snaps = await getDocs(query(collection(db, 'teleVotes'), limit(450)));
@@ -1692,5 +1712,159 @@ export async function deleteUserPrediction(uid: string) {
     await deleteDoc(doc(db, 'predictions', safeId(uid)));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `predictions/${uid}`);
+  }
+}
+
+// ---------- Admin-Authored Quizzes ----------
+export async function saveQuiz(input: {
+  id?: string;
+  title: string;
+  description: string;
+  questions: QuizQuestion[];
+  published: boolean;
+  createdBy: string;
+}): Promise<string> {
+  const id = input.id ? safeId(input.id) : `quiz_${Date.now().toString(36)}`;
+  const cleanQuestions = input.questions
+    .slice(0, 20)
+    .map((q) => {
+      const options = q.options
+        .map((o) => clampStr(o, 160))
+        .filter(Boolean)
+        .slice(0, 6);
+      const validOptions = options.length >= 2 ? options : ['Варіант A', 'Варіант B'];
+      const correctIndex = Math.max(0, Math.min(validOptions.length - 1, Math.floor(Number(q.correctIndex) || 0)));
+      return {
+        text: clampStr(q.text, 260) || 'Питання вікторини',
+        options: validOptions,
+        correctIndex,
+        explanation: clampStr(q.explanation || '', 300),
+      };
+    })
+    .filter((q) => q.text.length > 0);
+
+  if (cleanQuestions.length === 0) {
+    throw new Error('Додайте хоча б одне питання до вікторини.');
+  }
+
+  const ref = doc(db, 'quizzes', id);
+  try {
+    const existing = input.id ? await getDoc(ref) : null;
+    if (existing && existing.exists()) {
+      await updateDoc(ref, {
+        title: clampStr(input.title, 100) || 'Нова вікторина',
+        description: clampStr(input.description, 300),
+        questions: cleanQuestions,
+        published: Boolean(input.published),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        id,
+        title: clampStr(input.title, 100) || 'Нова вікторина',
+        description: clampStr(input.description, 300),
+        questions: cleanQuestions,
+        published: Boolean(input.published),
+        createdBy: clampStr(input.createdBy, 128),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `quizzes/${id}`);
+  }
+}
+
+export async function deleteQuiz(id: string) {
+  const safe = safeId(id);
+  try {
+    await deleteDoc(doc(db, 'quizzes', safe));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `quizzes/${safe}`);
+  }
+}
+
+// ---------- Entry Ratings (1-10) & Mini-Reviews (<=200 chars) ----------
+export async function fetchEntryReviews(entryKey: string): Promise<EntryReview[]> {
+  const safeKey = safeId(entryKey);
+  try {
+    const q = query(
+      collection(db, 'entryReviews', safeKey, 'reviews'),
+      orderBy('updatedAt', 'desc'),
+      limit(50)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        entryKey: String(data.entryKey || safeKey),
+        authorId: String(data.authorId || d.id),
+        authorName: String(data.authorName || 'Учасник'),
+        authorPhoto: String(data.authorPhoto || ''),
+        rating: Math.max(1, Math.min(10, Math.round(Number(data.rating) || 1))),
+        comment: String(data.comment || ''),
+        createdAt: data.createdAt,
+        updatedAt: data.updatedAt,
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, `entryReviews/${safeKey}/reviews`);
+  }
+}
+
+export async function saveEntryReview(
+  entryKey: string,
+  uid: string,
+  payload: {
+    authorName: string;
+    authorPhoto: string;
+    rating: number;
+    comment: string;
+  }
+): Promise<void> {
+  const safeKey = safeId(entryKey);
+  const safeUid = safeId(uid);
+  const rating = Math.max(1, Math.min(10, Math.round(Number(payload.rating) || 1)));
+  const comment = clampStr(payload.comment, 200);
+  const authorName = clampStr(payload.authorName, 80) || 'Учасник';
+  const authorPhoto = clampStr(payload.authorPhoto, 400);
+  const ref = doc(db, 'entryReviews', safeKey, 'reviews', safeUid);
+
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, {
+        authorName,
+        authorPhoto,
+        rating,
+        comment,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(ref, {
+        entryKey: safeKey,
+        authorId: safeUid,
+        authorName,
+        authorPhoto,
+        rating,
+        comment,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `entryReviews/${safeKey}/reviews/${safeUid}`);
+  }
+}
+
+export async function deleteEntryReview(entryKey: string, uid: string): Promise<void> {
+  const safeKey = safeId(entryKey);
+  const safeUid = safeId(uid);
+  try {
+    await deleteDoc(doc(db, 'entryReviews', safeKey, 'reviews', safeUid));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `entryReviews/${safeKey}/reviews/${safeUid}`);
   }
 }

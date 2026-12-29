@@ -34,8 +34,10 @@ import {
   EntryReaction,
   FirestoreArchive,
   FirestoreCountry,
+  FirestoreJuryStatus,
   FirestoreJuryVote,
   FirestorePrediction,
+  FirestoreQuiz,
   FirestoreTelegramPost,
   FirestoreTeleVote,
   HallRecord,
@@ -87,7 +89,11 @@ interface FirebaseContextValue {
   newComplaintsCount: number;
   directoryUsers: UserPublicProfile[];
   predictions: FirestorePrediction[];
+  juryStatuses: Record<string, FirestoreJuryStatus>;
+  quizzes: FirestoreQuiz[];
   activeTheme: ThemeSettings;
+  userSurfaceMode: 'light' | 'dark';
+  toggleSurfaceMode: () => void;
   appearance: Omit<AppearanceConfig, 'updatedAt'>;
   previewAppearance: Omit<AppearanceConfig, 'updatedAt'> | null;
   setPreviewAppearance: (next: Omit<AppearanceConfig, 'updatedAt'> | null) => void;
@@ -143,8 +149,19 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
   const [directoryUsers, setDirectoryUsers] = useState<UserPublicProfile[]>([]);
   const [predictions, setPredictions] = useState<FirestorePrediction[]>([]);
+  const [juryStatuses, setJuryStatuses] = useState<Record<string, FirestoreJuryStatus>>({});
+  const [quizzes, setQuizzes] = useState<FirestoreQuiz[]>([]);
   // Strictly admin-only live design preview (never saved to visitor localStorage)
   const [adminPreviewTheme, setAdminPreviewTheme] = useState<ThemeSettings | null>(null);
+  // Visitor-only Light/Dark surface preference (preserves admin accent color)
+  const [surfaceOverride, setSurfaceOverride] = useState<'light' | 'dark' | null>(() => {
+    try {
+      const saved = window.localStorage.getItem('sv09_surface_mode');
+      return saved === 'light' || saved === 'dark' ? saved : null;
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     // Wipe any old local user overrides so everyone sees only the admin's global design
@@ -467,8 +484,40 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     [telegramStatus, telegramPosts.length]
   );
 
-  const activeTheme: ThemeSettings =
+  const baseTheme: ThemeSettings =
     isAdmin && adminPreviewTheme ? adminPreviewTheme : designTheme || serverTheme;
+
+  const activeTheme: ThemeSettings =
+    surfaceOverride && surfaceOverride !== baseTheme.themeSurfaceMode
+      ? surfaceOverride === 'dark'
+        ? {
+            ...baseTheme,
+            themeSurfaceMode: 'dark',
+            themeBg: '#070B14',
+            themeSurface: '#0F172A',
+            themeInk: '#F1F5F9',
+          }
+        : {
+            ...baseTheme,
+            themeSurfaceMode: 'light',
+            themeBg: '#F4F6FA',
+            themeSurface: '#FFFFFF',
+            themeInk: '#0F172A',
+          }
+      : baseTheme;
+
+  const toggleSurfaceMode = useCallback(() => {
+    setSurfaceOverride((prev) => {
+      const current = prev || baseTheme.themeSurfaceMode;
+      const next: 'light' | 'dark' = current === 'dark' ? 'light' : 'dark';
+      try {
+        window.localStorage.setItem('sv09_surface_mode', next);
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, [baseTheme.themeSurfaceMode]);
 
   const setLocalTheme = (next: ThemeSettings) => {
     // Only the authenticated administrator may preview or change the design
@@ -1120,6 +1169,42 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, uid, isAdmin, configExists, config.predictionsOpen, config.resultsPublic]);
 
+  // Public Jury Ballot Submission Status (Received / Pending checklist without exposing scores)
+  useEffect(() => {
+    if (!authReady) return;
+    const q = query(collection(db, 'juryStatuses'), where('submitted', 'in', [true, false]), limit(150));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const map: Record<string, FirestoreJuryStatus> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data() as FirestoreJuryStatus;
+          map[data.countryId || d.id] = { ...data, countryId: data.countryId || d.id };
+        });
+        setJuryStatuses(map);
+      },
+      (err) => console.error('Jury statuses listener error:', err)
+    );
+  }, [authReady]);
+
+  // Admin-authored Quizzes (public sees published, admin sees all)
+  useEffect(() => {
+    if (!authReady) return;
+    const q = isAdmin
+      ? query(collection(db, 'quizzes'), limit(100))
+      : query(collection(db, 'quizzes'), where('published', '==', true), limit(100));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreQuiz, 'id'>) }))
+          .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
+        setQuizzes(list);
+      },
+      (err) => console.error('Quizzes listener error:', err)
+    );
+  }, [authReady, isAdmin]);
+
   const newComplaintsCount = isAdmin
     ? complaints.filter((c) => c.status === 'new').length
     : 0;
@@ -1150,7 +1235,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         newComplaintsCount,
         directoryUsers,
         predictions,
+        juryStatuses,
+        quizzes,
         activeTheme,
+        userSurfaceMode: activeTheme.themeSurfaceMode,
+        toggleSurfaceMode,
         appearance,
         previewAppearance: isAdmin ? previewAppearance : null,
         setPreviewAppearance,

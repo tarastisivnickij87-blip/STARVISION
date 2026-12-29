@@ -296,6 +296,42 @@ html.dark .sv-design-photo {
     box-shadow: inset 0 1px 0 var(--glass-highlight);
   }
 
+  .sv-glass {
+    background: color-mix(in srgb, var(--surface) 84%, transparent);
+    backdrop-filter: blur(22px) saturate(155%);
+    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    border: 1px solid var(--border-strong);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 color-mix(in srgb, var(--surface) 60%, rgba(255, 255, 255, 0.25));
+  }
+
+  .sv-glass-matte {
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    backdrop-filter: blur(28px) saturate(165%);
+    -webkit-backdrop-filter: blur(28px) saturate(165%);
+    border: 1px solid var(--border-strong);
+    box-shadow:
+      0 20px 44px -16px rgba(2, 6, 23, 0.36),
+      0 6px 16px -8px rgba(2, 6, 23, 0.18),
+      inset 0 1px 0 color-mix(in srgb, var(--surface) 80%, rgba(255, 255, 255, 0.35));
+  }
+
+  html.dark .sv-glass {
+    background: color-mix(in srgb, var(--surface) 82%, transparent);
+    border-color: rgba(255, 255, 255, 0.14);
+    box-shadow:
+      0 22px 48px -20px rgba(0, 0, 0, 0.65),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  html.dark .sv-glass-matte {
+    background: color-mix(in srgb, var(--surface) 91%, transparent);
+    border-color: rgba(255, 255, 255, 0.18);
+    box-shadow:
+      0 24px 54px -18px rgba(0, 0, 0, 0.78),
+      0 8px 20px -10px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+
   .min-btn-primary {
     background: linear-gradient(135deg, var(--btn-primary-bg) 0%, color-mix(in srgb, var(--btn-primary-bg) 82%, var(--tg-highlight-b)) 100%);
     color: var(--btn-primary-ink);
@@ -546,6 +582,101 @@ html.dark .sv-design-photo {
   will-change: opacity;
 }
 
+/* Additional micro-interactions and contest stage animations */
+@keyframes sv-pop-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes sv-float-gentle {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+@keyframes sv-shimmer-sweep {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.sv-enter {
+  animation: sv-view-fade-up 380ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sv-pop {
+  animation: sv-pop-in 240ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.sv-float-slow {
+  animation: sv-float-gentle 4.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.sv-card-hover {
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1), border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.sv-card-hover:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+}
+
+.sv-shimmer-winner {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--accent) 16%, transparent) 50%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: sv-shimmer-sweep 4.8s ease-in-out infinite;
+}
+
+/* Smooth flag-driven ambient glow when inspecting a country */
+html[data-flag-glow='on'] .sv-ambient-canvas::before {
+  background: radial-gradient(
+    circle at 25% 25%,
+    color-mix(in srgb, var(--flag-glow-a, var(--accent)) 45%, transparent),
+    transparent 65%
+  );
+  transition: background 600ms ease;
+}
+
+html[data-flag-glow='on'] .sv-ambient-canvas::after {
+  background: radial-gradient(
+    circle at 75% 70%,
+    color-mix(in srgb, var(--flag-glow-b, var(--accent)) 40%, transparent),
+    transparent 65%
+  );
+  transition: background 600ms ease;
+}
+
+.sv-input {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  color: var(--ink);
+  transition: border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.sv-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .sv-snowflake,
   .sv-bulb,
@@ -557,6 +688,10 @@ html.dark .sv-design-photo {
   .sv-stagger-2,
   .sv-stagger-3,
   .sv-stagger-4,
+  .sv-enter,
+  .sv-pop,
+  .sv-float-slow,
+  .sv-shimmer-winner,
   .sv-ambient-canvas::before,
   .sv-ambient-canvas::after,
   .sv-ambient-stream,
@@ -572,6 +707,7 @@ html.dark .sv-design-photo {
     transition: none !important;
   }
   .sv-glass-hover:hover,
+  .sv-card-hover:hover,
   .min-btn-primary:hover:not(:disabled),
   .min-btn-secondary:hover:not(:disabled) {
     transform: none !important;

@@ -493,6 +493,47 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidJuryStatus(data) {
+      return data.keys().hasAll(['countryId', 'submitted', 'updatedAt'])
+        && data.keys().hasOnly(['countryId', 'submitted', 'updatedAt'])
+        && isValidId(data.countryId)
+        && data.submitted is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidQuiz(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'description', 'questions', 'published',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'description', 'questions', 'published',
+          'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 100
+        && data.description is string && data.description.size() <= 300
+        && data.questions is list
+        && data.questions.size() >= 1
+        && data.questions.size() <= 20
+        && data.questions[0] is map
+        && data.questions[0].keys().hasAll(['text', 'options', 'correctIndex', 'explanation'])
+        && data.questions[0].keys().hasOnly(['text', 'options', 'correctIndex', 'explanation'])
+        && data.questions[0].text is string && data.questions[0].text.size() > 0 && data.questions[0].text.size() <= 260
+        && data.questions[0].options is list
+        && data.questions[0].options.size() >= 2
+        && data.questions[0].options.size() <= 6
+        && data.questions[0].options[0] is string && data.questions[0].options[0].size() <= 160
+        && data.questions[0].correctIndex is number
+        && data.questions[0].correctIndex >= 0
+        && data.questions[0].correctIndex < data.questions[0].options.size()
+        && data.questions[0].explanation is string && data.questions[0].explanation.size() <= 300
+        && data.published is bool
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidCountryHistory(data) {
       return data.keys().hasAll([
           'countryId', 'code', 'nameUk', 'nameEn', 'debutYear',
@@ -648,6 +689,26 @@ service cloud.firestore {
         && data.publishedAt is string && data.publishedAt.size() > 0 && data.publishedAt.size() <= 40
         && data.editedAt is string && data.editedAt.size() <= 40
         && data.public is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEntryReview(data) {
+      return data.keys().hasAll([
+          'entryKey', 'authorId', 'authorName', 'authorPhoto',
+          'rating', 'comment', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'entryKey', 'authorId', 'authorName', 'authorPhoto',
+          'rating', 'comment', 'createdAt', 'updatedAt'
+        ])
+        && data.entryKey is string && data.entryKey.size() > 0 && data.entryKey.size() <= 64
+        && data.entryKey.matches('^[a-z0-9_\\-]+$')
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() > 0 && data.authorName.size() <= 80
+        && data.authorPhoto is string && data.authorPhoto.size() <= 400
+        && data.rating is int && data.rating >= 1 && data.rating <= 10
+        && data.comment is string && data.comment.size() <= 200
+        && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
@@ -1159,6 +1220,72 @@ service cloud.firestore {
           'displayName', 'photoURL', 'countryIds', 'note', 'updatedAt'
         ]);
       allow delete: if isValidId(uid) && (isAdmin() || (isOwner(uid) && isPredictionsOpenInRules()));
+    }
+
+    match /juryStatuses/{countryId} {
+      allow get: if isValidId(countryId);
+      allow list: if resource.data.submitted in [true, false];
+      allow create, update: if isVerifiedEmail()
+        && isValidId(countryId)
+        && isValidJuryStatus(incoming())
+        && incoming().countryId == countryId
+        && incoming().updatedAt == request.time
+        && canVoteForCountry(countryId);
+      allow delete: if isAdmin() && isValidId(countryId);
+    }
+
+    match /quizzes/{quizId} {
+      allow get: if isValidId(quizId) && (existing().published == true || isAdmin());
+      allow list: if isAdmin() || resource.data.published == true;
+      allow create: if isAdmin()
+        && isValidId(quizId)
+        && isValidQuiz(incoming())
+        && incoming().id == quizId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(quizId)
+        && isValidQuiz(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'questions', 'published', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(quizId);
+    }
+
+    match /entryReviews/{entryKey}/reviews/{uid} {
+      allow get: if isValidId(entryKey) && isValidId(uid);
+      allow list: if isValidId(entryKey)
+        && resource.data.rating >= 1
+        && resource.data.rating <= 10;
+      allow create: if isVerifiedEmail()
+        && isValidId(entryKey)
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidEntryReview(incoming())
+        && incoming().entryKey == entryKey
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(entryKey)
+        && isValidId(uid)
+        && isOwner(uid)
+        && isValidEntryReview(incoming())
+        && incoming().entryKey == existing().entryKey
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'authorName', 'authorPhoto', 'rating', 'comment', 'updatedAt'
+        ]);
+      allow delete: if isValidId(entryKey)
+        && isValidId(uid)
+        && (isAdmin() || (isSignedIn() && existing().authorId == request.auth.uid));
     }
   }
 }

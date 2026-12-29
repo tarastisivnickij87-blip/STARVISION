@@ -13,8 +13,14 @@ import {
   X,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { computeUserAwards } from '../../lib/contestAwards';
 import { updateOwnProfile } from '../../lib/firestoreService';
-import { AppUserRole, formatTimestamp, UserPublicProfile } from '../../lib/firestoreTypes';
+import {
+  AppUserRole,
+  computeFirestoreLeaderboard,
+  formatTimestamp,
+  UserPublicProfile,
+} from '../../lib/firestoreTypes';
 import { COUNTRY_LOOKUP, resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
@@ -52,7 +58,22 @@ export function ProfilesView({
   onSignIn,
   notify,
 }: ProfilesViewProps) {
-  const { user, profile, isAdmin, countries, juryVotes, directoryUsers } = useFirebase();
+  const {
+    user,
+    profile,
+    isAdmin,
+    config,
+    countries,
+    juryVotes,
+    teleVotes,
+    predictions,
+    archives,
+    directoryUsers,
+  } = useFirebase();
+  const { leaderboard } = useMemo(
+    () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
+    [countries, juryVotes, teleVotes, config.juryPoints]
+  );
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | AppUserRole>('all');
   const [selectedUser, setSelectedUser] = useState<UserPublicProfile | null>(null);
@@ -464,6 +485,39 @@ export function ProfilesView({
                       </p>
                     )}
 
+                    {(() => {
+                      const earned = computeUserAwards(u, {
+                        countries,
+                        juryVotes,
+                        teleVotes,
+                        predictions,
+                        leaderboard,
+                        archives,
+                      }).slice(0, 3);
+                      if (earned.length === 0) return null;
+                      return (
+                        <div className="flex flex-wrap gap-1.5">
+                          {earned.map((b) => (
+                            <span
+                              key={b.id}
+                              title={b.description}
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                                b.tone === 'gold'
+                                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-400'
+                                  : b.tone === 'ok'
+                                    ? 'border-emerald-500/40 bg-emerald-500/15 text-[var(--ok)]'
+                                    : b.tone === 'warn'
+                                      ? 'border-orange-500/40 bg-orange-500/15 text-[var(--warn)]'
+                                      : 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                              }`}
+                            >
+                              {b.label}
+                            </span>
+                          ))}
+                        </div>
+                      );
+                    })()}
+
                     {u.assignedCountryIds.length > 0 && (
                       <div className="flex flex-wrap gap-1.5">
                         {u.assignedCountryIds.slice(0, 4).map((cid) => {
@@ -569,6 +623,36 @@ export function ProfilesView({
                   </p>
                 </div>
               )}
+
+              {(() => {
+                const earned = computeUserAwards(selectedUser, {
+                  countries,
+                  juryVotes,
+                  teleVotes,
+                  predictions,
+                  leaderboard,
+                  archives,
+                });
+                if (earned.length === 0) return null;
+                return (
+                  <div className="space-y-2">
+                    <div className="text-xs font-semibold text-[var(--ink-muted)]">
+                      Автоматичні відзнаки
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {earned.map((b) => (
+                        <div
+                          key={b.id}
+                          className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-1.5 text-xs"
+                        >
+                          <div className="font-bold text-[var(--ink)]">{b.label}</div>
+                          <div className="text-[10px] text-[var(--ink-muted)]">{b.description}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 space-y-1">

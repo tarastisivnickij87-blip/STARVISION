@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Download, Lock, Pencil, Trophy } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { computeSeasonNominations } from '../../lib/contestAwards';
 import { exportStandingsToPng } from '../../lib/exportVotingMatrixPng';
 import { computeFirestoreLeaderboard, FirestoreArchive } from '../../lib/firestoreTypes';
+import { useI18n } from '../../lib/i18n';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
+import { AffinityDiscrepancyPanel } from './AffinityDiscrepancyPanel';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
 import { VotingMatrixPanel } from './VotingMatrixPanel';
 
@@ -15,7 +18,8 @@ interface LeaderboardViewProps {
 
 export function LeaderboardView({ notify }: LeaderboardViewProps) {
   const { config, countries, juryVotes, teleVotes, archives, isAdmin } = useFirebase();
-  const [tab, setTab] = useState<'combined' | 'jury' | 'tele' | 'matrix' | 'archive'>('combined');
+  const { t } = useI18n();
+  const [tab, setTab] = useState<'combined' | 'jury' | 'tele' | 'matrix' | 'analytics' | 'archive'>('combined');
   const [selectedArchiveId, setSelectedArchiveId] = useState<string>('');
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
 
@@ -28,6 +32,11 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
   const { leaderboard, winner } = useMemo(
     () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
     [countries, juryVotes, teleVotes, config.juryPoints]
+  );
+
+  const seasonNominations = useMemo(
+    () => computeSeasonNominations(leaderboard, countries, juryVotes, teleVotes),
+    [leaderboard, countries, juryVotes, teleVotes]
   );
 
   const sortedRows = useMemo(() => {
@@ -140,6 +149,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
               { id: 'jury', label: 'Журі' },
               { id: 'tele', label: 'Глядачі' },
               { id: 'matrix', label: 'Матриця балів' },
+              { id: 'analytics', label: t('analytics.tab') },
               { id: 'archive', label: `Архів (${archives.length})` },
             ].map((item) => (
               <button
@@ -158,6 +168,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
           </div>
 
           {tab !== 'matrix' &&
+            tab !== 'analytics' &&
             ((tab === 'archive' && Boolean(selectedArchive)) ||
               (visible && sortedRows.length > 0)) && (
               <button
@@ -174,7 +185,9 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
         </div>
       </div>
 
-      {!visible && tab !== 'archive' ? (
+      {tab === 'analytics' ? (
+        <AffinityDiscrepancyPanel />
+      ) : !visible && tab !== 'archive' ? (
         <div className="min-card p-10 text-center space-y-2">
           <Lock className="w-6 h-6 text-[var(--ink-muted)] mx-auto" />
           <p className="text-sm text-[var(--ink-muted)]">
@@ -421,6 +434,42 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
               </div>
             </div>
           </ScrollReveal>
+
+          {seasonNominations.length > 0 && (
+            <ScrollReveal>
+              <div className="space-y-3 pt-2">
+                <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+                  Автоматичні номінації сезону
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {seasonNominations.map((nom) => (
+                    <div
+                      key={nom.id}
+                      className="min-card sv-card-hover p-4 flex items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {nom.countryCode && <CountryFlag code={nom.countryCode} size="sm" />}
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                            {nom.title}
+                          </div>
+                          <div className="text-sm font-bold text-[var(--ink)] truncate">
+                            {nom.winnerLabel}
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                            {nom.sublabel}
+                          </div>
+                        </div>
+                      </div>
+                      <span className="text-xs font-extrabold text-[var(--ink)] font-tabular whitespace-nowrap shrink-0">
+                        {nom.valueLabel}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </ScrollReveal>
+          )}
         </div>
       )}
       {editingArchive && isAdmin && (

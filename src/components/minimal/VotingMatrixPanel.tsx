@@ -219,7 +219,7 @@ export function VotingMatrixPanel({
 
       {/* Selected voter inspection strip */}
       {selectedColumn && (
-        <div className="min-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-l-4 border-l-[var(--accent)]">
+        <div className="min-card px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[var(--accent)]/40">
           <div className="flex items-center gap-2.5 min-w-0">
             {selectedColumn.code && selectedColumn.code !== 'TV' ? (
               <CountryFlag code={selectedColumn.code} size="sm" />

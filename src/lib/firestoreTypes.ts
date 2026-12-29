@@ -31,6 +31,30 @@ export interface FirestorePrediction {
   updatedAt?: Timestamp;
 }
 
+export interface FirestoreJuryStatus {
+  countryId: string;
+  submitted: boolean;
+  updatedAt?: Timestamp;
+}
+
+export interface QuizQuestion {
+  text: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface FirestoreQuiz {
+  id: string;
+  title: string;
+  description: string;
+  questions: QuizQuestion[];
+  published: boolean;
+  createdBy: string;
+  createdAt?: Timestamp;
+  updatedAt?: Timestamp;
+}
+
 export interface PersistentContestConfig {
   contestName: string;
   mainTitle: string;
@@ -110,6 +134,18 @@ export interface EntryReactionVote {
   fire: boolean;
   cry: boolean;
   shock: boolean;
+  updatedAt?: Timestamp;
+}
+
+export interface EntryReview {
+  id: string;
+  entryKey: string;
+  authorId: string;
+  authorName: string;
+  authorPhoto: string;
+  rating: number;
+  comment: string;
+  createdAt?: Timestamp;
   updatedAt?: Timestamp;
 }
 

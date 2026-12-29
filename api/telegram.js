@@ -4484,7 +4484,14 @@ var ISO_NUM_TO_ALPHA2 = {
   "212": "DM",
   "028": "AG",
   "052": "BB",
-  "659": "KN"
+  "659": "KN",
+  "702": "SG",
+  "336": "VA",
+  "132": "CV",
+  "234": "FO",
+  "831": "GG",
+  "832": "JE",
+  "833": "IM"
 };
 var ALPHA2_TO_ISO_NUM = Object.fromEntries(
   Object.entries(ISO_NUM_TO_ALPHA2).map(([num, alpha2]) => [alpha2, num])

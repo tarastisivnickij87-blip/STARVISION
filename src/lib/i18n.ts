@@ -302,3 +302,6 @@ export const TRANSLATIONS = {
 export function getTranslations(lang: Language) {
   return TRANSLATIONS[lang] || TRANSLATIONS.en;
 }
+
+export { I18nProvider, useI18n } from './i18nContext';
+export type { AppLang, I18nKey } from './i18nContext';

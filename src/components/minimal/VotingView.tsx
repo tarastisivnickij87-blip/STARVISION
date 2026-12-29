@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Award,
   CheckCircle2,
+  IdCard,
   Lock,
   Minus,
   Plus,
@@ -21,6 +23,7 @@ import {
 import { FirestoreVotingCode, VoteAllocation } from '../../lib/firestoreTypes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
+import { PassportCardPanel } from './PassportCardPanel';
 
 interface VotingViewProps {
   onSignIn: () => void;
@@ -30,6 +33,10 @@ interface VotingViewProps {
 export function VotingView({ onSignIn, notify }: VotingViewProps) {
   const { user, profile, isAdmin, config, countries, juryVotes } = useFirebase();
   const [mode, setMode] = useState<'jury' | 'tele'>('jury');
+  const [passportModal, setPassportModal] = useState<{
+    template: 'voted' | 'passport';
+    countryId?: string;
+  } | null>(null);
 
   const assignedCountries = useMemo(() => {
     if (!user) return [];
@@ -44,6 +51,8 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
   const [jurySearch, setJurySearch] = useState('');
   const [juryOnlyUnpicked, setJuryOnlyUnpicked] = useState(false);
   const [juryBusy, setJuryBusy] = useState(false);
+  const [confirmClearJury, setConfirmClearJury] = useState(false);
+  const [confirmClearTele, setConfirmClearTele] = useState(false);
 
   useEffect(() => {
     if (assignedCountries.length > 0 && !assignedCountries.some((c) => c.id === selectedFromId)) {
@@ -180,6 +189,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
         allocations,
       });
       notify('success', 'Збережено', `Бали журі для «${activeFromCountry.nameUk}» зараховано.`);
+      setPassportModal({ template: 'voted', countryId: activeFromCountry.id });
     } catch (err) {
       notify(
         'voting',
@@ -343,11 +353,13 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
         voterLabel: profile?.displayName || verifiedCode.label || 'Глядач',
         allocations,
       });
+      const homeCountryId = verifiedCode.homeCountryId;
       setVerifiedCode(null);
       setCodeInput('');
       setTeleMap({});
       setTeleFlex({});
       notify('success', 'Голос зараховано', 'Ваш телеголос збережено у хмарній базі даних.');
+      setPassportModal({ template: 'voted', countryId: homeCountryId || undefined });
     } catch (err) {
       notify(
         'voting',
@@ -496,11 +508,26 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                   )}
 
                   {juryLocked && (
-                    <div className="min-card px-4 py-3 text-xs text-[var(--ok)] flex items-center gap-2 font-medium">
-                      <CheckCircle2 className="w-4 h-4 shrink-0" />
-                      <span>
-                        Бюлетень країни «{activeFromCountry.nameUk}» подано та заблоковано. Для змін зверніться до адміністратора.
-                      </span>
+                    <div className="min-card px-4 py-3 text-xs text-[var(--ok)] flex flex-wrap items-center justify-between gap-3 font-medium">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <CheckCircle2 className="w-4 h-4 shrink-0" />
+                        <span>
+                          Бюлетень країни «{activeFromCountry.nameUk}» подано та заблоковано. Для змін зверніться до адміністратора.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPassportModal({
+                            template: 'passport',
+                            countryId: activeFromCountry.id,
+                          })
+                        }
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs text-[var(--ink)] cursor-pointer whitespace-nowrap"
+                      >
+                        <IdCard className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>Паспорт PNG</span>
+                      </button>
                     </div>
                   )}
 
@@ -605,19 +632,42 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                         })}
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
-                        <button
-                          type="button"
-                          disabled={juryInteractiveDisabled}
-                          onClick={() => {
-                            setJuryMap({});
-                            setActiveJurySlot(juryScale[0] ?? null);
-                          }}
-                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer disabled:opacity-40"
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" />
-                          <span>Очистити</span>
-                        </button>
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
+                        {confirmClearJury ? (
+                          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-1.5 text-xs">
+                            <span className="font-semibold text-[var(--danger)]">
+                              Точно видалити всі оцінки?
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setJuryMap({});
+                                setActiveJurySlot(juryScale[0] ?? null);
+                                setConfirmClearJury(false);
+                              }}
+                              className="font-bold text-[var(--danger)] hover:underline cursor-pointer"
+                            >
+                              Так
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmClearJury(false)}
+                              className="font-medium text-[var(--ink-secondary)] hover:underline cursor-pointer"
+                            >
+                              Скасувати
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={juryInteractiveDisabled || juryFilledCount === 0}
+                            onClick={() => setConfirmClearJury(true)}
+                            className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer disabled:opacity-40"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Очистити</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           disabled={juryInteractiveDisabled || !juryReady || juryBusy}
@@ -853,18 +903,42 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                       })}
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTeleMap({});
-                          setActiveTeleSlotIdx(0);
-                        }}
-                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Очистити</span>
-                      </button>
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
+                      {confirmClearTele ? (
+                        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-1.5 text-xs">
+                          <span className="font-semibold text-[var(--danger)]">
+                            Точно видалити всі оцінки?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTeleMap({});
+                              setActiveTeleSlotIdx(0);
+                              setConfirmClearTele(false);
+                            }}
+                            className="font-bold text-[var(--danger)] hover:underline cursor-pointer"
+                          >
+                            Так
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearTele(false)}
+                            className="font-medium text-[var(--ink-secondary)] hover:underline cursor-pointer"
+                          >
+                            Скасувати
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={teleSlotByCountry.size === 0}
+                          onClick={() => setConfirmClearTele(true)}
+                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer disabled:opacity-40"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Очистити</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={!teleReady || teleBusy}
@@ -1046,15 +1120,41 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                     })}
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
-                    <button
-                      type="button"
-                      onClick={() => setTeleFlex({})}
-                      className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Скинути</span>
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-[var(--border)]">
+                    {confirmClearTele ? (
+                      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-1.5 text-xs">
+                        <span className="font-semibold text-[var(--danger)]">
+                          Точно видалити всі оцінки?
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTeleFlex({});
+                            setConfirmClearTele(false);
+                          }}
+                          className="font-bold text-[var(--danger)] hover:underline cursor-pointer"
+                        >
+                          Так
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmClearTele(false)}
+                          className="font-medium text-[var(--ink-secondary)] hover:underline cursor-pointer"
+                        >
+                          Скасувати
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={flexEntries.length === 0}
+                        onClick={() => setConfirmClearTele(true)}
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer disabled:opacity-40"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Скинути</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={!teleReady || teleBusy}
@@ -1071,6 +1171,36 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
           )}
         </div>
       )}
+
+      {passportModal &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm sv-pop"
+            onClick={() => setPassportModal(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Персональна картка PNG"
+          >
+            <div
+              className="w-full max-w-4xl max-h-[90dvh] overflow-y-auto overscroll-contain relative rounded-3xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setPassportModal(null)}
+                className="sv-glass-matte absolute top-3 right-3 z-10 p-2 rounded-xl text-[var(--ink)] hover:text-[var(--accent)] cursor-pointer"
+                aria-label="Закрити"
+              >
+                <X className="w-4 h-4" />
+              </button>
+              <PassportCardPanel
+                initialTemplate={passportModal.template}
+                initialCountryId={passportModal.countryId}
+              />
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

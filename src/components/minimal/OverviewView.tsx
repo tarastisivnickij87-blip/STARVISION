@@ -1,6 +1,9 @@
-import { ArrowRight, Globe, Globe2, Newspaper, Palette, Pin, Radio, Sparkles, Trophy } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { ArrowRight, Globe, Globe2, Newspaper, Palette, Pin, Radio, RefreshCw, Sparkles, Trophy } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { computeSeasonFacts, getFreshnessBadge } from '../../lib/contestAwards';
 import { formatTimestamp } from '../../lib/firestoreTypes';
+import { useI18n } from '../../lib/i18n';
 import { ScrollReveal } from '../ScrollReveal';
 import { EventCountdownCard } from './EventCountdownCard';
 import type { ExtrasSubTab } from './InteractiveExtrasView';
@@ -43,9 +46,34 @@ export function OverviewView({
     countries,
     contests,
     news,
+    archives,
+    juryVotes,
+    teleVotes,
+    juryStatuses,
+    predictions,
   } = useFirebase();
+  const { t } = useI18n();
 
   const topNews = news.slice(0, 3);
+
+  const seasonFacts = useMemo(() => {
+    const jurySubmittedCount = countries.filter(
+      (c) => juryStatuses[c.id]?.submitted || juryVotes.some((v) => v.fromCountryId === c.id && v.locked)
+    ).length;
+    return computeSeasonFacts({
+      countries,
+      archives,
+      juryVotes,
+      teleVotes,
+      jurySubmittedCount,
+      hostCity: config.hostCity,
+      hostCountry: config.hostCountry,
+      predictionsCount: predictions.length,
+    });
+  }, [countries, archives, juryVotes, teleVotes, juryStatuses, config.hostCity, config.hostCountry, predictions.length]);
+
+  const [factIdx, setFactIdx] = useState(0);
+  const currentFact = seasonFacts[factIdx % Math.max(1, seasonFacts.length)];
 
   return (
     <div className="space-y-10 pb-16">
@@ -144,7 +172,9 @@ export function OverviewView({
               </div>
             ) : (
               <div className="divide-y divide-[var(--border)] flex-1">
-                {topNews.map((post) => (
+                {topNews.map((post) => {
+                  const fresh = getFreshnessBadge(post.createdAt, post.updatedAt);
+                  return (
                   <button
                     key={post.id}
                     type="button"
@@ -155,6 +185,11 @@ export function OverviewView({
                       <span className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate inline-flex items-center gap-1.5">
                         {post.pinned && <Pin className="w-3 h-3 text-[var(--accent)] shrink-0" />}
                         <span className="truncate">{post.title}</span>
+                        {fresh && (
+                          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                            {fresh === 'new' ? t('badge.new') : t('badge.updated')}
+                          </span>
+                        )}
                       </span>
                       <span className="text-[11px] font-tabular text-[var(--ink-muted)] shrink-0">
                         {formatTimestamp(post.createdAt)}
@@ -164,7 +199,8 @@ export function OverviewView({
                       {post.body}
                     </p>
                   </button>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -176,9 +212,9 @@ export function OverviewView({
         </div>
       </section>
 
-      {/* Hairline KPI Strip */}
+      {/* Hairline KPI Strip + Random Season Fact Widget */}
       <ScrollReveal>
-        <section className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <button
             type="button"
             onClick={() => onNavigate('countries')}
@@ -206,6 +242,35 @@ export function OverviewView({
               {contests.length}
             </div>
           </button>
+
+          {currentFact && (
+            <button
+              type="button"
+              onClick={() => setFactIdx((i) => i + 1)}
+              className="sm:col-span-2 min-card sv-glass-hover px-5 py-4 text-left cursor-pointer group transition-all flex items-center justify-between gap-4"
+              title={t('fact.next')}
+            >
+              <div className="min-w-0 space-y-0.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-1.5">
+                  <Sparkles className="w-3 h-3" />
+                  <span>{t('fact.title')}</span>
+                </div>
+                <div className="text-sm font-semibold text-[var(--ink)] truncate">
+                  {currentFact.label}:{' '}
+                  <span className="font-tabular font-extrabold text-[var(--accent)]">
+                    {currentFact.value}
+                  </span>
+                </div>
+                <div className="text-xs text-[var(--ink-muted)] truncate">
+                  {currentFact.detail}
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)] group-hover:text-[var(--accent)] shrink-0 whitespace-nowrap">
+                <RefreshCw className="w-3.5 h-3.5 transition-transform duration-300 group-hover:rotate-90" />
+                {t('fact.next')}
+              </span>
+            </button>
+          )}
         </section>
       </ScrollReveal>
 
@@ -259,7 +324,7 @@ export function OverviewView({
               Інтерактив
             </div>
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-              Дублікати, випадкова пісня, тест «вайб», прогноз Топ-3, мій Топ-5 і розклад.
+              Турнір прогнозів, 150+ текстів «вайб», вікторини, генератор афіш 9:16 та розклад.
             </p>
           </button>
 

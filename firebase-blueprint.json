@@ -416,6 +416,49 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "photoURL", "countryIds", "note", "createdAt", "updatedAt"]
+    },
+    "JuryStatus": {
+      "title": "JuryStatus",
+      "description": "Public submission status flag for a country jury ballot without exposing scores before results are public.",
+      "type": "object",
+      "properties": {
+        "countryId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "submitted": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["countryId", "submitted", "updatedAt"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Custom contest quiz authored by administrators in the Admin Quiz Editor.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 300 },
+        "questions": { "type": "array" },
+        "published": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "description", "questions", "published", "createdBy", "createdAt", "updatedAt"]
+    },
+    "EntryReview": {
+      "title": "EntryReview",
+      "description": "Per-user 1-10 rating and short mini-review (up to 200 chars) under a contest song entry.",
+      "type": "object",
+      "properties": {
+        "entryKey": { "type": "string", "maxLength": 64, "pattern": "^[a-z0-9_\\-]+$" },
+        "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorPhoto": { "type": "string", "maxLength": 400 },
+        "rating": { "type": "number" },
+        "comment": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryKey", "authorId", "authorName", "authorPhoto", "rating", "comment", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -510,6 +553,18 @@
     "/predictions/{uid}": {
       "schema": { "$ref": "#/entities/Prediction" },
       "description": "Official predictions tournament picks locked upon predictions deadline or manual close."
+    },
+    "/juryStatuses/{countryId}": {
+      "schema": { "$ref": "#/entities/JuryStatus" },
+      "description": "Public jury ballot received/pending checklist without leaking vote allocations."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Admin-authored interactive contest quizzes."
+    },
+    "/entryReviews/{entryKey}/reviews/{uid}": {
+      "schema": { "$ref": "#/entities/EntryReview" },
+      "description": "One rating (1-10) and short mini-review (up to 200 chars) per verified user per entry."
     }
   }
 }
