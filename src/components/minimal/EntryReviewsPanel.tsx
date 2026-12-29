@@ -22,6 +22,27 @@ interface EntryReviewsPanelProps {
 const SCORES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const MAX_COMMENT = 200;
 
+function formatReviewError(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err ?? '');
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    const inner = String(parsed.error || raw);
+    if (/permission|insufficient/i.test(inner)) {
+      return 'Недостатньо прав доступу. Увійдіть через Google із підтвердженою поштою та оновіть сторінку.';
+    }
+    if (/quota/i.test(inner)) {
+      return 'Перевищено денний ліміт запитів до бази даних. Спробуйте пізніше.';
+    }
+    return inner.slice(0, 180);
+  } catch {
+    if (/permission|insufficient/i.test(raw)) {
+      return 'Недостатньо прав доступу. Увійдіть через Google із підтвердженою поштою та оновіть сторінку.';
+    }
+    return raw.slice(0, 180);
+  }
+}
+
 export function EntryReviewsPanel({
   entryKey,
   title,
@@ -64,7 +85,7 @@ export function EntryReviewsPanel({
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Не вдалося завантажити рецензії.');
+      setError(formatReviewError(err, 'Не вдалося завантажити рецензії.'));
     } finally {
       setLoading(false);
     }
@@ -120,7 +141,7 @@ export function EntryReviewsPanel({
       await loadReviews();
       notify?.('success', 'Збережено', 'Вашу оцінку й рецензію опубліковано.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Не вдалося зберегти рецензію.';
+      const msg = formatReviewError(err, 'Не вдалося зберегти рецензію.');
       setError(msg);
       notify?.('error', 'Помилка збереження', msg);
     } finally {
@@ -142,7 +163,7 @@ export function EntryReviewsPanel({
       await loadReviews();
       notify?.('info', 'Видалено', 'Рецензію прибрано.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Не вдалося видалити рецензію.';
+      const msg = formatReviewError(err, 'Не вдалося видалити рецензію.');
       setError(msg);
       notify?.('error', 'Помилка видалення', msg);
     } finally {
@@ -232,7 +253,7 @@ export function EntryReviewsPanel({
                 </div>
 
                 {error && (
-                  <div className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2.5 text-xs font-semibold text-[var(--danger)]">
+                  <div className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] px-3.5 py-2.5 text-xs font-semibold text-[var(--danger)] break-words overflow-hidden leading-relaxed">
                     {error}
                   </div>
                 )}

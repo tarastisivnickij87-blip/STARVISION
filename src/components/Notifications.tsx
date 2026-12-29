@@ -37,8 +37,23 @@ export function Notifications({ items, onDismiss }: NotificationsProps) {
             <Icon className={`w-4 h-4 shrink-0 mt-0.5 ${iconColor}`} />
             <div className="min-w-0 flex-1">
               <div className="text-xs font-semibold text-[var(--ink)]">{item.title}</div>
-              <p className="mt-0.5 text-xs text-[var(--ink-secondary)] leading-snug">
-                {item.message}
+              <p className="mt-0.5 text-xs text-[var(--ink-secondary)] leading-snug break-words overflow-hidden">
+                {(() => {
+                  const raw = item.message || '';
+                  if (raw.startsWith('{') && raw.includes('"error"')) {
+                    try {
+                      const parsed = JSON.parse(raw) as { error?: string };
+                      if (parsed.error) {
+                        return /permission|insufficient/i.test(parsed.error)
+                          ? 'Недостатньо прав доступу. Увійдіть із підтвердженою поштою та оновіть сторінку.'
+                          : parsed.error.slice(0, 180);
+                      }
+                    } catch {
+                      return raw.slice(0, 180);
+                    }
+                  }
+                  return raw;
+                })()}
               </p>
             </div>
             <button

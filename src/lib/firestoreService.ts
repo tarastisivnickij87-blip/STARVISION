@@ -59,6 +59,16 @@ const safeId = (raw: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9_-]/g, '')
     .slice(0, 64) || `id_${Date.now().toString(36)}`;
+const safeUid = (raw: string) => {
+  const cleaned = String(raw ?? '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '')
+    .slice(0, 128);
+  if (!cleaned) {
+    throw new Error('Недійсний ідентифікатор користувача.');
+  }
+  return cleaned;
+};
 
 export function makeDefaultConfig(): PersistentContestConfig {
   return {
@@ -1680,7 +1690,8 @@ export async function saveUserPrediction(
   if (cleanIds.length === 0) {
     throw new Error('Оберіть хоча б одну країну для прогнозу.');
   }
-  const ref = doc(db, 'predictions', safeId(uid));
+  const exactUid = safeUid(uid);
+  const ref = doc(db, 'predictions', exactUid);
   try {
     const existing = await getDoc(ref);
     if (existing.exists()) {
@@ -1693,7 +1704,7 @@ export async function saveUserPrediction(
       });
     } else {
       await setDoc(ref, {
-        uid: safeId(uid),
+        uid: exactUid,
         displayName: clampStr(payload.displayName, 80) || 'Учасник',
         photoURL: clampStr(payload.photoURL, 400),
         countryIds: cleanIds,
@@ -1703,15 +1714,16 @@ export async function saveUserPrediction(
       });
     }
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `predictions/${uid}`);
+    handleFirestoreError(err, OperationType.WRITE, `predictions/${exactUid}`);
   }
 }
 
 export async function deleteUserPrediction(uid: string) {
+  const exactUid = safeUid(uid);
   try {
-    await deleteDoc(doc(db, 'predictions', safeId(uid)));
+    await deleteDoc(doc(db, 'predictions', exactUid));
   } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `predictions/${uid}`);
+    handleFirestoreError(err, OperationType.DELETE, `predictions/${exactUid}`);
   }
 }
 
@@ -1828,12 +1840,12 @@ export async function saveEntryReview(
   }
 ): Promise<void> {
   const safeKey = safeId(entryKey);
-  const safeUid = safeId(uid);
+  const exactUid = safeUid(uid);
   const rating = Math.max(1, Math.min(10, Math.round(Number(payload.rating) || 1)));
   const comment = clampStr(payload.comment, 200);
   const authorName = clampStr(payload.authorName, 80) || 'Учасник';
   const authorPhoto = clampStr(payload.authorPhoto, 400);
-  const ref = doc(db, 'entryReviews', safeKey, 'reviews', safeUid);
+  const ref = doc(db, 'entryReviews', safeKey, 'reviews', exactUid);
 
   try {
     const existing = await getDoc(ref);
@@ -1848,7 +1860,7 @@ export async function saveEntryReview(
     } else {
       await setDoc(ref, {
         entryKey: safeKey,
-        authorId: safeUid,
+        authorId: exactUid,
         authorName,
         authorPhoto,
         rating,
@@ -1858,16 +1870,16 @@ export async function saveEntryReview(
       });
     }
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `entryReviews/${safeKey}/reviews/${safeUid}`);
+    handleFirestoreError(err, OperationType.WRITE, `entryReviews/${safeKey}/reviews/${exactUid}`);
   }
 }
 
 export async function deleteEntryReview(entryKey: string, uid: string): Promise<void> {
   const safeKey = safeId(entryKey);
-  const safeUid = safeId(uid);
+  const exactUid = safeUid(uid);
   try {
-    await deleteDoc(doc(db, 'entryReviews', safeKey, 'reviews', safeUid));
+    await deleteDoc(doc(db, 'entryReviews', safeKey, 'reviews', exactUid));
   } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `entryReviews/${safeKey}/reviews/${safeUid}`);
+    handleFirestoreError(err, OperationType.DELETE, `entryReviews/${safeKey}/reviews/${exactUid}`);
   }
 }
