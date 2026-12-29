@@ -1197,8 +1197,8 @@ service cloud.firestore {
     match /predictions/{uid} {
       allow get: if isValidId(uid) && (isAdmin() || !isPredictionsOpenInRules() || isResultsPublic() || isOwner(uid));
       allow list: if isAdmin()
-        || (!isPredictionsOpenInRules() && resource.data.uid is string)
-        || (isResultsPublic() && resource.data.uid is string)
+        || (!isPredictionsOpenInRules() && resource.data.updatedAt > timestamp.date(1970, 1, 1))
+        || (isResultsPublic() && resource.data.updatedAt > timestamp.date(1970, 1, 1))
         || (isSignedIn() && resource.data.uid == request.auth.uid);
       allow create: if isVerifiedEmail()
         && isValidId(uid)
@@ -1224,7 +1224,7 @@ service cloud.firestore {
 
     match /juryStatuses/{countryId} {
       allow get: if isValidId(countryId);
-      allow list: if resource.data.submitted in [true, false];
+      allow list: if isAdmin() || resource.data.submitted in [true, false];
       allow create, update: if isVerifiedEmail()
         && isValidId(countryId)
         && isValidJuryStatus(incoming())
@@ -1260,8 +1260,7 @@ service cloud.firestore {
     match /entryReviews/{entryKey}/reviews/{uid} {
       allow get: if isValidId(entryKey) && isValidId(uid);
       allow list: if isValidId(entryKey)
-        && resource.data.rating >= 1
-        && resource.data.rating <= 10;
+        && (isAdmin() || (resource.data.rating >= 1 && resource.data.rating <= 10));
       allow create: if isVerifiedEmail()
         && isValidId(entryKey)
         && isValidId(uid)

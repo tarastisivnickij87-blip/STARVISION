@@ -1791,24 +1791,27 @@ export async function fetchEntryReviews(entryKey: string): Promise<EntryReview[]
   try {
     const q = query(
       collection(db, 'entryReviews', safeKey, 'reviews'),
-      orderBy('updatedAt', 'desc'),
+      where('rating', '>=', 1),
+      where('rating', '<=', 10),
       limit(50)
     );
     const snap = await getDocs(q);
-    return snap.docs.map((d) => {
-      const data = d.data();
-      return {
-        id: d.id,
-        entryKey: String(data.entryKey || safeKey),
-        authorId: String(data.authorId || d.id),
-        authorName: String(data.authorName || 'Учасник'),
-        authorPhoto: String(data.authorPhoto || ''),
-        rating: Math.max(1, Math.min(10, Math.round(Number(data.rating) || 1))),
-        comment: String(data.comment || ''),
-        createdAt: data.createdAt,
-        updatedAt: data.updatedAt,
-      };
-    });
+    return snap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          entryKey: String(data.entryKey || safeKey),
+          authorId: String(data.authorId || d.id),
+          authorName: String(data.authorName || 'Учасник'),
+          authorPhoto: String(data.authorPhoto || ''),
+          rating: Math.max(1, Math.min(10, Math.round(Number(data.rating) || 1))),
+          comment: String(data.comment || ''),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+      })
+      .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, `entryReviews/${safeKey}/reviews`);
   }

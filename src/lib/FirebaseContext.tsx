@@ -1154,9 +1154,16 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       setPredictions([]);
       return;
     }
-    const q = isClosedOrPublic
+    const q = isAdmin
       ? query(collection(db, 'predictions'), limit(200))
-      : query(collection(db, 'predictions'), where('uid', '==', uid!), limit(5));
+      : isClosedOrPublic
+        ? query(
+            collection(db, 'predictions'),
+            where('updatedAt', '>', new Date(0)),
+            orderBy('updatedAt', 'desc'),
+            limit(200)
+          )
+        : query(collection(db, 'predictions'), where('uid', '==', uid!), limit(5));
     return onSnapshot(
       q,
       (snap) => {
