@@ -18,6 +18,7 @@ import {
 import {
   createArchiveWithId,
   DEFAULT_APPEARANCE,
+  deleteTelegramOnlyArchives,
   ensureUserProfile,
   initializeCoreDatabase,
   makeDefaultConfig,
@@ -117,6 +118,7 @@ interface FirebaseContextValue {
     songsToArchive?: TelegramDetectedSong[],
     options?: { updateExisting?: boolean }
   ) => Promise<{ editions: number; songs: number }>;
+  clearTelegramArchives: () => Promise<number>;
   refreshTelegramFeed: (manual?: boolean) => Promise<{ ok: boolean; message: string }>;
 }
 
@@ -180,6 +182,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       return true;
     }
   });
+  const [skipAutoTgArchives, setSkipAutoTgArchivesState] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('sv09_skip_auto_tg_archives') === 'true';
+    } catch {
+      return false;
+    }
+  });
   const autoImportedIdsRef = useRef<Set<string>>(new Set());
   const importingSongsRef = useRef(false);
   const [countriesReady, setCountriesReady] = useState(false);
@@ -188,6 +197,19 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     setAutoImportSongsState(enabled);
     try {
       window.localStorage.setItem('sv09_auto_import_songs', enabled ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const setSkipAutoTgArchives = useCallback((skip: boolean) => {
+    setSkipAutoTgArchivesState(skip);
+    try {
+      if (skip) {
+        window.localStorage.setItem('sv09_skip_auto_tg_archives', 'true');
+      } else {
+        window.localStorage.removeItem('sv09_skip_auto_tg_archives');
+      }
     } catch {
       // ignore storage errors
     }
@@ -866,10 +888,20 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         songsAdded += standings.length;
       }
 
+      if (editionsAdded > 0) {
+        setSkipAutoTgArchives(false);
+      }
       return { editions: editionsAdded, songs: songsAdded };
     },
-    [isAdmin, telegramSongs, archives]
+    [isAdmin, telegramSongs, archives, setSkipAutoTgArchives]
   );
+
+  const clearTelegramArchives = useCallback(async (): Promise<number> => {
+    if (!isAdmin) return 0;
+    const deleted = await deleteTelegramOnlyArchives(archives);
+    setSkipAutoTgArchives(true);
+    return deleted;
+  }, [isAdmin, archives, setSkipAutoTgArchives]);
 
   // Automatic non-destructive song import for the authenticated admin
   // Current-season songs -> countries; Past-season songs -> archives (preserving all existing records)
@@ -894,7 +926,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         console.error('Auto-import Telegram songs failed:', err)
       );
     }
-    if (pastSongs.length > 0) {
+    if (pastSongs.length > 0 && !skipAutoTgArchives) {
       importPastSeasonSongs(pastSongs).catch((err) =>
         console.error('Auto-import past season songs failed:', err)
       );
@@ -903,6 +935,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     isAdmin,
     configExists,
     autoImportSongs,
+    skipAutoTgArchives,
     countriesReady,
     telegramSongs,
     config.contestName,
@@ -1266,6 +1299,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setAutoImportSongs,
         importTelegramSongs,
         importPastSeasonSongs,
+        clearTelegramArchives,
         refreshTelegramFeed,
       }}
     >

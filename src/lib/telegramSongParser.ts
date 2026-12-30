@@ -618,8 +618,35 @@ function cleanTrackSegment(s: string): string {
     .trim();
 }
 
+function isNoiseFieldValue(raw: string): boolean {
+  const s = (raw || '').trim();
+  if (!s) return true;
+  if (s.length < 2 || s.length > 85) return true;
+  if (/https?:\/\/|www\.|t\.me\/|@[a-z0-9_]{3,}/i.test(s)) return true;
+  if (/^[\d\s.,:;!?()[\]{}/\\|_+=*~`'"«»“„—–-]+$/.test(s)) return true;
+  if (/^\d{1,2}:\d{2}(?:\s|$)/.test(s)) return true;
+  if (
+    /(?:голосуван|голосуй|проголосуй|опитуван|дедлайн|deadline|відкрито|закрито|зайнят[іи]|вільн[іи]\s+країн|список\s+країн|реєстрац|прийом\s+заяв|подати\s+заяв|правил[ао]|плейлист|playlist|spotify|youtube|трансляц|початок\s+ефір|старт\s+шоу|нагаду|дякую|вітаємо|вітаю|всім\s+привіт|^привіт|увага!?$|оголошен|новин[иа]|анонс|тизер|рекап|recap|жеребкуван|порядок\s+виступ|дискваліфік|підписуй|репост|коментар|обговорен|не\s+забудьте|хто\s+пройде|хто\s+переможе|інтервал|ведуч[іи]|встигн|перелік)/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  const wordCount = s.split(/\s+/).filter(Boolean).length;
+  if (wordCount > 10 && /[?!]$/.test(s)) return true;
+  return false;
+}
+
+function isGenericAudioName(raw: string): boolean {
+  const s = (raw || '').trim().toLowerCase();
+  if (!s) return true;
+  return /^(?:audio|voice|recording|track|file|song|music|video|img|photo|recap|intro|outro|jingle|anthem|interval|voting|soundtrack|mix|demo|teaser|promo|test)[\s_\-#]*\d*$/i.test(
+    s
+  );
+}
+
 function isAnnouncementOrNonSongPost(text: string): boolean {
-  if (!text) return false;
+  if (!text) return true;
   if (/загальні\s+результати|підсумки|результати\s+(?:журі|глядачів|фіналу|півфіналу)/i.test(text)) {
     return true;
   }
@@ -635,6 +662,18 @@ function isAnnouncementOrNonSongPost(text: string): boolean {
   if (/(?:фіналіст|другошансник|стає\s+переможцем|вибуває|кваліфіку|дискваліфік)/i.test(text)) {
     return true;
   }
+  if (
+    /(?:опитуван|голосуван(?:ня)?\s+(?:відкрит|закрит|триває|завершен|розпочал)|відкрито\s+голосуван|закрито\s+голосуван|дедлайн|deadline|вільн[іи]\s+країн|зайнят[іи]\s+країн|список\s+країн|прийом\s+заяв|реєстраці[яї]|подати\s+заявк|правила\s+конкурсу|розклад\s+(?:ефір|шоу|сезон)|нагадуємо|всім\s+привіт|добрий\s+(?:день|вечір|ранок)|рекап\s+усіх|плейлист\s+(?:сезон|конкурс)|офіційний\s+плейлист|хто\s+переможе|хто\s+пройде|з\s+новим\s+роком|з\s+різдвом)/i.test(
+      text
+    )
+  ) {
+    return true;
+  }
+  // Pure link / mention / hashtag-only message with no labeled fields
+  const withoutLinks = text
+    .replace(/https?:\/\/\S+|www\.\S+|t\.me\/\S+|@[\p{L}\p{N}_]+/gu, '')
+    .trim();
+  if (!withoutLinks || withoutLinks.length < 4) return true;
   if (/^#?\d{1,2}\s+місце(?![\p{L}\p{N}])/imu.test(text) && !/(?:артист|artist|пісня|song)\s*[:—–-]/i.test(text)) {
     return true;
   }
@@ -695,48 +734,59 @@ export function parseSongRecord(input: {
   const songLabel = text.match(/(?:пісня|трек|композиція|song|track|title)\s*[:—–-]\s*([^\n]+)/i)?.[1]?.trim();
 
   if (artistLabel && songLabel) {
-    const resolvedCountry = countryLabel ? findCountryFromTag(countryLabel) : country;
-    const finalCountry = resolveCountryEntry({
-      code: resolvedCountry?.code || countryLabel?.match(/^[A-Za-z]{2,4}$/)?.[0],
-      nameUk: resolvedCountry?.uk || countryLabel,
-      nameEn: resolvedCountry?.en || countryLabel,
-    });
-    return {
-      id: `song_${input.messageId}`,
-      messageId: input.messageId,
-      countryCode: finalCountry.code,
-      countryNameUk: finalCountry.uk.slice(0, 60),
-      countryNameEn: finalCountry.en.slice(0, 60),
-      artist: artistLabel.slice(0, 80),
-      songTitle: cleanTrackSegment(songLabel).slice(0, 100),
-      duration: formatDurationSec(audio?.duration),
-      season,
-      year: meta.year,
-      rank: meta.rank,
-      points: meta.points,
-      juryPoints: meta.juryPoints,
-      telePoints: meta.telePoints,
-      audioProxyUrl: audio?.proxyUrl,
-      postUrl: input.postUrl,
-      publishedAt: input.publishedAt,
-    };
+    const cleanArtist = artistLabel.replace(/https?:\/\/\S+/g, '').replace(/#[\p{L}\p{N}_-]+/gu, '').trim();
+    const cleanSong = cleanTrackSegment(songLabel.replace(/https?:\/\/\S+/g, '').replace(/#[\p{L}\p{N}_-]+/gu, '').trim());
+    if (!isNoiseFieldValue(cleanArtist) && !isNoiseFieldValue(cleanSong)) {
+      const resolvedCountry = countryLabel ? findCountryFromTag(countryLabel) : country;
+      const finalCountry = resolveCountryEntry({
+        code: resolvedCountry?.code || countryLabel?.match(/^[A-Za-z]{2,4}$/)?.[0],
+        nameUk: resolvedCountry?.uk || countryLabel,
+        nameEn: resolvedCountry?.en || countryLabel,
+      });
+      return {
+        id: `song_${input.messageId}`,
+        messageId: input.messageId,
+        countryCode: finalCountry.code,
+        countryNameUk: finalCountry.uk.slice(0, 60),
+        countryNameEn: finalCountry.en.slice(0, 60),
+        artist: cleanArtist.slice(0, 80),
+        songTitle: cleanSong.slice(0, 100),
+        duration: formatDurationSec(audio?.duration),
+        season,
+        year: meta.year,
+        rank: meta.rank,
+        points: meta.points,
+        juryPoints: meta.juryPoints,
+        telePoints: meta.telePoints,
+        audioProxyUrl: audio?.proxyUrl,
+        postUrl: input.postUrl,
+        publishedAt: input.publishedAt,
+      };
+    }
   }
 
-  // 2. Native Telegram audio file with performer + title
+  // 2. Native Telegram audio file with performer + title (reject junk/generic filenames)
   if (audio && (audio.title || audio.performer || audio.fileName)) {
     let artist = (audio.performer || '').trim();
     let songTitle = (audio.title || '').trim();
+    const hasExplicitTags = Boolean(artist && songTitle);
     if ((!artist || !songTitle) && audio.fileName) {
       const base = audio.fileName.replace(/\.[^.]+$/, '').replace(/_/g, ' ').trim();
-      const parts = base.split(/\s*[—–-]\s*/);
-      if (parts.length >= 2) {
-        artist = artist || parts[0].trim();
-        songTitle = songTitle || parts.slice(1).join(' - ').trim();
-      } else if (!songTitle) {
-        songTitle = base;
+      if (!isGenericAudioName(base)) {
+        const parts = base.split(/\s*[—–-]\s*/);
+        if (parts.length >= 2) {
+          artist = artist || parts[0].trim();
+          songTitle = songTitle || parts.slice(1).join(' - ').trim();
+        } else if (!songTitle && country) {
+          songTitle = base;
+        }
       }
     }
-    if (artist || songTitle) {
+    const cleanArtist = artist.trim();
+    const cleanSong = cleanTrackSegment(songTitle);
+    const validArtist = !isGenericAudioName(cleanArtist) && !isNoiseFieldValue(cleanArtist);
+    const validSong = !isGenericAudioName(cleanSong) && !isNoiseFieldValue(cleanSong);
+    if ((validArtist && validSong) && (country || hasExplicitTags || hasTagGate)) {
       const finalCountry = country
         ? resolveCountryEntry({ code: country.code, nameUk: country.uk, nameEn: country.en })
         : { code: 'XX', uk: 'Учасник', en: 'Entry' };
@@ -746,8 +796,8 @@ export function parseSongRecord(input: {
         countryCode: finalCountry.code,
         countryNameUk: finalCountry.uk,
         countryNameEn: finalCountry.en,
-        artist: (artist || tagEntry.details[0] || 'Невідомий артист').slice(0, 80),
-        songTitle: cleanTrackSegment(songTitle || tagEntry.details.slice(1).join(' ') || 'Пісня').slice(0, 100),
+        artist: cleanArtist.slice(0, 80),
+        songTitle: cleanSong.slice(0, 100),
         duration: formatDurationSec(audio.duration),
         season,
         year: meta.year,
@@ -811,15 +861,23 @@ export function parseSongRecord(input: {
       if (isHeaderSloganLine(cleaned, country)) continue;
 
       const parts = cleaned.split(/\s*[—–-]\s*/).map((p) => p.trim()).filter(Boolean);
+      const isBadSongLinePart = (val: string) =>
+        isNoiseFieldValue(val) ||
+        /(?:балів|бали|бал|очок|points|pts|місце|place|ефір|півфінал|фінал)/i.test(val) ||
+        /^\d+$/.test(val);
+
       if (parts.length >= 3) {
+        const artistPart = parts[1];
+        const songPart = cleanTrackSegment(parts.slice(2).join(' - '));
+        if (isBadSongLinePart(artistPart) || isBadSongLinePart(songPart)) continue;
         return {
           id: `song_${input.messageId}`,
           messageId: input.messageId,
           countryCode: country.code,
           countryNameUk: country.uk,
           countryNameEn: country.en,
-          artist: parts[1].slice(0, 80),
-          songTitle: cleanTrackSegment(parts.slice(2).join(' - ')).slice(0, 100),
+          artist: artistPart.slice(0, 80),
+          songTitle: songPart.slice(0, 100),
           duration: formatDurationSec(audio?.duration),
           season,
           year: meta.year,
@@ -833,15 +891,16 @@ export function parseSongRecord(input: {
         };
       }
       if (parts.length === 2 && !findCountryMatch(parts[0]) && !/^(?:star\s*vision|super\s*star)/i.test(parts[0])) {
+        const artistPart = parts[0];
         const songPart = cleanTrackSegment(parts[1]);
-        if (!songPart) continue;
+        if (isBadSongLinePart(artistPart) || isBadSongLinePart(songPart)) continue;
         return {
           id: `song_${input.messageId}`,
           messageId: input.messageId,
           countryCode: country.code,
           countryNameUk: country.uk,
           countryNameEn: country.en,
-          artist: parts[0].slice(0, 80),
+          artist: artistPart.slice(0, 80),
           songTitle: songPart.slice(0, 100),
           duration: formatDurationSec(audio?.duration),
           season,
@@ -901,6 +960,7 @@ interface TelegramExportMessage {
   title?: string;
   performer?: string;
   duration_seconds?: number;
+  poll?: unknown;
 }
 
 function flattenExportText(raw: TelegramExportMessage['text']): string {
@@ -915,6 +975,13 @@ function flattenExportText(raw: TelegramExportMessage['text']): string {
 export interface TelegramExportParseResult {
   channelName: string;
   totalMessages: number;
+  skippedMessages: number;
+  skippedBreakdown: {
+    service: number;
+    polls: number;
+    noise: number;
+    unmatched: number;
+  };
   songs: ParsedTelegramSong[];
   seasonGroups: Array<{
     key: string;
@@ -994,11 +1061,16 @@ function extractLinePoints(body: string): {
   if (points === undefined) {
     const ptsM = outsideParens.match(/(\d{1,4})\s*(?:балів|бали|бал|б\.|очок|points|pts|p\.)(?:\s|$|[.,;!])/i);
     if (ptsM) {
-      points = Number(ptsM[1]);
+      const val = Number(ptsM[1]);
+      if (val >= 0 && val <= 1500) points = val;
     } else {
       const trailingNum = outsideParens.match(/(?:[—–|:]|\s-\s)\s*(\d{1,4})\s*$/);
       if (trailingNum) {
-        points = Number(trailingNum[1]);
+        const val = Number(trailingNum[1]);
+        // Avoid mistaking a season year (2015–2035) at the end of a line for points
+        if (val >= 0 && val <= 1500 && !(val >= 2015 && val <= 2035)) {
+          points = val;
+        }
       }
     }
   }
@@ -1036,7 +1108,6 @@ function parseResultsTableLines(input: {
   }
 
   const headerSlice = lines.slice(0, 3).join(' ');
-  const hasResultsHeader = /результат|підсумк|таблиц|загальні|фінал|півфінал|голосуван|голос|місц/i.test(headerSlice);
   const tableKind = detectTableKind(headerSlice);
 
   const headerMeta = extractSeasonMeta(input.text, input.publishedAt);
@@ -1148,10 +1219,33 @@ function parseResultsTableLines(input: {
   const rowsWithScore = results.filter(
     (r) => r.points !== undefined || r.juryPoints !== undefined || r.telePoints !== undefined
   ).length;
-  if (rowsWithScore < 2 && !hasResultsHeader) {
+  const rowsWithRealArtistSong = results.filter(
+    (r) =>
+      r.artist !== '—' &&
+      !isPlaceholderSongTitle(r.songTitle) &&
+      !isNoiseFieldValue(r.artist) &&
+      !isNoiseFieldValue(r.songTitle)
+  ).length;
+  const hasExplicitFinalHeader = /загальн[іа]\s+результат|підсумк|фінальн[іа]\s+таблиц|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу)|grand\s+final\s+results/i.test(
+    headerSlice
+  );
+  const looksLikeNonResultsList = /(?:опитуван|зайнят|вільн[іи]\s+країн|список\s+країн|реєстрац|дедлайн|голосуй|правил|розклад|анонс|нагаду|плейлист|хто\s+з\s+нами|встигн)/i.test(
+    headerSlice
+  );
+  if (looksLikeNonResultsList && rowsWithScore < 2) {
     return [];
   }
-  return results;
+  if (rowsWithScore < 2 && !(hasExplicitFinalHeader && rowsWithRealArtistSong >= 3)) {
+    return [];
+  }
+  // Drop any noisy individual rows when returning confirmed artist/song lineup
+  return results.filter(
+    (r) =>
+      r.points !== undefined ||
+      r.juryPoints !== undefined ||
+      r.telePoints !== undefined ||
+      (r.artist !== '—' && !isPlaceholderSongTitle(r.songTitle) && !isNoiseFieldValue(r.artist) && !isNoiseFieldValue(r.songTitle))
+  );
 }
 
 /**
@@ -1167,6 +1261,9 @@ function parseSingleScoreReveal(input: {
 }): ParsedTableSong | null {
   const text = input.text.trim();
   if (!text || text.split('\n').length > 6) return null;
+  if (/(?:від\s+мене|мій\s+голос|мої\s+бали|я\s+дав|я\s+віддаю|ставлю|голосую\s+за|віддаю)/i.test(text)) {
+    return null;
+  }
   if (/від\s+(?:журі\s+)?[\p{L}]/iu.test(text) && !/(?:загалом|у\s+сумі|місце|глядач)/i.test(text)) {
     return null;
   }
@@ -1183,6 +1280,7 @@ function parseSingleScoreReveal(input: {
   const points = extracted.points ?? meta.points;
   const rank = meta.rank;
   if (points === undefined && juryPoints === undefined && telePoints === undefined) return null;
+  if (points !== undefined && (points > 1500 || (points >= 2015 && points <= 2035))) return null;
 
   return {
     id: `song_${input.messageId}_score`,
@@ -1341,10 +1439,25 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
   };
 
   const chronological = [...parsed.messages].sort((a, b) => (a.id || 0) - (b.id || 0));
+  const skippedBreakdown = { service: 0, polls: 0, noise: 0, unmatched: 0 };
 
   for (const msg of chronological) {
-    if (msg.type && msg.type !== 'message') continue;
+    if (msg.type && msg.type !== 'message') {
+      skippedBreakdown.service += 1;
+      continue;
+    }
+    if (msg.poll) {
+      skippedBreakdown.polls += 1;
+      continue;
+    }
     const text = flattenExportText(msg.text).trim();
+    const isAudio =
+      msg.media_type === 'audio_file' ||
+      (typeof msg.mime_type === 'string' && msg.mime_type.startsWith('audio/'));
+    if (!text && !isAudio) {
+      skippedBreakdown.service += 1;
+      continue;
+    }
     const publishedAt = safeIsoDate(msg.date);
     const parsedMsgId = Number(msg.id);
     const messageId = Number.isFinite(parsedMsgId) && parsedMsgId > 0 ? Math.floor(parsedMsgId) : songs.length + 1;
@@ -1382,9 +1495,10 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
       continue;
     }
 
-    const isAudio =
-      msg.media_type === 'audio_file' ||
-      (typeof msg.mime_type === 'string' && msg.mime_type.startsWith('audio/'));
+    if (!isAudio && !hasNewCountryTag(text) && isAnnouncementOrNonSongPost(text)) {
+      skippedBreakdown.noise += 1;
+      continue;
+    }
 
     const song = parseSongRecord({
       messageId,
@@ -1401,20 +1515,31 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
         : undefined,
     });
 
-    if (!song) continue;
+    if (!song) {
+      skippedBreakdown.unmatched += 1;
+      continue;
+    }
     upsertSong(song);
   }
 
-  // Finalize: fill points from jury+tele where needed, then strip internal tableKind
-  const finalizedSongs: ParsedTelegramSong[] = songs.map(({ tableKind: _tk, ...rest }) => {
-    void _tk;
-    if (rest.points === undefined) {
-      if (rest.juryPoints !== undefined || rest.telePoints !== undefined) {
-        rest.points = (rest.juryPoints || 0) + (rest.telePoints || 0);
+  // Finalize: fill points from jury+tele where needed, discard orphan junk rows, strip internal tableKind
+  const finalizedSongs: ParsedTelegramSong[] = songs
+    .filter((s) => {
+      const hasScore = s.points !== undefined || s.juryPoints !== undefined || s.telePoints !== undefined || s.rank !== undefined;
+      if (s.countryCode === 'XX' && !hasScore && (isPlaceholderSongTitle(s.songTitle) || s.artist === '—' || s.artist === 'Невідомий артист')) {
+        return false;
       }
-    }
-    return rest;
-  });
+      return true;
+    })
+    .map(({ tableKind: _tk, ...rest }) => {
+      void _tk;
+      if (rest.points === undefined) {
+        if (rest.juryPoints !== undefined || rest.telePoints !== undefined) {
+          rest.points = (rest.juryPoints || 0) + (rest.telePoints || 0);
+        }
+      }
+      return rest;
+    });
 
   const groupMap = new Map<string, { key: string; label: string; year: string; songs: ParsedTelegramSong[] }>();
   for (const s of finalizedSongs) {
@@ -1440,10 +1565,17 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
   }
 
   const seasonGroups = Array.from(groupMap.values()).sort((a, b) => a.key.localeCompare(b.key));
+  const skippedMessages =
+    skippedBreakdown.service +
+    skippedBreakdown.polls +
+    skippedBreakdown.noise +
+    skippedBreakdown.unmatched;
 
   return {
     channelName: parsed.name || 'Telegram',
     totalMessages: parsed.messages.length,
+    skippedMessages,
+    skippedBreakdown,
     songs: finalizedSongs,
     seasonGroups,
   };

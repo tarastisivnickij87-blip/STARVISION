@@ -284,7 +284,15 @@ export async function saveContestConfig(next: Omit<PersistentContestConfig, 'upd
       teleOpen: Boolean(next.teleOpen),
       juryDeadline: clampStr(next.juryDeadline, 40),
       teleDeadline: clampStr(next.teleDeadline, 40),
-      juryPoints: next.juryPoints.filter((n) => Number.isFinite(n) && n > 0 && n <= 100).slice(0, 20),
+      juryPoints: Array.from(
+        new Set(
+          next.juryPoints
+            .map((n) => Math.floor(Number(n)))
+            .filter((n) => Number.isFinite(n) && n > 0 && n <= 1000)
+        )
+      )
+        .sort((a, b) => b - a)
+        .slice(0, 100),
       teleTotalPoints: Math.max(1, Math.min(500, Math.floor(Number(next.teleTotalPoints) || 60))),
       teleCountryCount: Math.max(1, Math.min(20, Math.floor(Number(next.teleCountryCount) || 8))),
       teleMode: next.teleMode === 'flexible' ? 'flexible' : 'fixed',
@@ -1204,11 +1212,43 @@ export async function createManualArchive(payload: {
   }
 }
 
+export function isTelegramArchive(archive: Pick<FirestoreArchive, 'id'>): boolean {
+  return typeof archive.id === 'string' && archive.id.startsWith('tg_arch_');
+}
+
 export async function deleteArchive(id: string) {
   try {
     await deleteDoc(doc(db, 'archives', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `archives/${id}`);
+  }
+}
+
+/**
+ * Deletes ONLY archives imported from Telegram (id starting with "tg_arch_").
+ * Manually created archives and conducted/live seasons are strictly untouched.
+ */
+export async function deleteTelegramOnlyArchives(
+  archives: Array<Pick<FirestoreArchive, 'id'>>
+): Promise<number> {
+  const targets = archives.filter((a) => isTelegramArchive(a)).map((a) => a.id);
+  if (targets.length === 0) return 0;
+
+  let deleted = 0;
+  try {
+    const chunkSize = 400;
+    for (let i = 0; i < targets.length; i += chunkSize) {
+      const chunk = targets.slice(i, i + chunkSize);
+      const batch = writeBatch(db);
+      for (const id of chunk) {
+        batch.delete(doc(db, 'archives', id));
+      }
+      await batch.commit();
+      deleted += chunk.length;
+    }
+    return deleted;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, 'archives');
   }
 }
 

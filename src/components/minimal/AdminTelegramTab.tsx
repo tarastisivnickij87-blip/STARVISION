@@ -2,6 +2,8 @@ import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   Music,
   Palette,
@@ -9,12 +11,13 @@ import {
   Radio,
   RefreshCw,
   ShieldCheck,
+  Trash2,
   Upload,
   Wrench,
   XCircle,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
-import { repairAllArchivesAndCountries } from '../../lib/firestoreService';
+import { isTelegramArchive, repairAllArchivesAndCountries } from '../../lib/firestoreService';
 import { TelegramDetectedSong } from '../../lib/telegramClient';
 import {
   parseTelegramDesktopExport,
@@ -43,16 +46,27 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
     setAutoImportSongs,
     importTelegramSongs,
     importPastSeasonSongs,
+    clearTelegramArchives,
     refreshTelegramFeed,
   } = useFirebase();
 
   const [importing, setImporting] = useState(false);
   const [exportPreview, setExportPreview] = useState<TelegramExportParseResult | null>(null);
+  const [selectedSeasonKeys, setSelectedSeasonKeys] = useState<Set<string>>(new Set());
+  const [expandedSeasonKey, setExpandedSeasonKey] = useState<string | null>(null);
   const [exportImporting, setExportImporting] = useState(false);
   const [repairingArchives, setRepairingArchives] = useState(false);
+  const [confirmClearTgArchives, setConfirmClearTgArchives] = useState(false);
+  const [clearingTgArchives, setClearingTgArchives] = useState(false);
   const [updateExistingArchives, setUpdateExistingArchives] = useState(true);
   const [secondsLeft, setSecondsLeft] = useState(60);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const telegramArchivesCount = useMemo(
+    () => archives.filter((a) => isTelegramArchive(a)).length,
+    [archives]
+  );
+  const nonTelegramArchivesCount = archives.length - telegramArchivesCount;
 
   useEffect(() => {
     const update = () => {
@@ -71,21 +85,25 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
       const text = await file.text();
       const result = parseTelegramDesktopExport(text);
       setExportPreview(result);
+      setSelectedSeasonKeys(new Set(result.seasonGroups.map((g) => g.key)));
+      setExpandedSeasonKey(result.seasonGroups[0]?.key ?? null);
       if (result.songs.length === 0) {
         notify(
           'info',
           'Пісень не знайдено',
-          `Проскановано ${result.totalMessages} повідомлень, але жодного треку у підтримуваних форматах не виявлено.`
+          `Проскановано ${result.totalMessages} повідомлень (відсіяно: ${result.skippedMessages}), але жодного валідного запису не виявлено.`
         );
       } else {
         notify(
           'success',
           'Історію проскановано',
-          `Знайдено ${result.songs.length} пісень у ${result.seasonGroups.length} групах сезонів.`
+          `Знайдено ${result.songs.length} записів у ${result.seasonGroups.length} сезонах. Відсіяно зайвих повідомлень: ${result.skippedMessages}.`
         );
       }
     } catch (err) {
       setExportPreview(null);
+      setSelectedSeasonKeys(new Set());
+      setExpandedSeasonKey(null);
       notify(
         'error',
         'Помилка читання файлу',
@@ -98,12 +116,18 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
 
   const handleCommitExport = async () => {
     if (!exportPreview || exportPreview.songs.length === 0) return;
+    const chosenGroups = exportPreview.seasonGroups.filter((g) => selectedSeasonKeys.has(g.key));
+    const chosenSongs = chosenGroups.flatMap((g) => g.songs);
+    if (chosenSongs.length === 0) {
+      notify('validation', 'Нічого не обрано', 'Позначте хоча б один сезон для імпорту.');
+      return;
+    }
     setExportImporting(true);
     try {
-      const archiveRes = await importPastSeasonSongs(exportPreview.songs, {
+      const archiveRes = await importPastSeasonSongs(chosenSongs, {
         updateExisting: updateExistingArchives,
       });
-      const unsorted = exportPreview.songs.filter((s) => !s.season && !s.year);
+      const unsorted = chosenSongs.filter((s) => !s.season && !s.year);
       const currentAdded = unsorted.length > 0 ? await importTelegramSongs(unsorted) : 0;
       notify(
         'success',
@@ -113,6 +137,8 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
         }. Дані назавжди збережені у Firebase і не зникають після оновлень на GitHub/Vercel.`
       );
       setExportPreview(null);
+      setSelectedSeasonKeys(new Set());
+      setExpandedSeasonKey(null);
     } catch (err) {
       notify(
         'error',
@@ -121,6 +147,27 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
       );
     } finally {
       setExportImporting(false);
+    }
+  };
+
+  const handleClearTelegramArchives = async () => {
+    setClearingTgArchives(true);
+    try {
+      const deleted = await clearTelegramArchives();
+      setConfirmClearTgArchives(false);
+      notify(
+        'success',
+        'Telegram-архіви очищено',
+        `Видалено лише імпортованих із Telegram сезонів: ${deleted}. Вручну додані й проведені сезони (${nonTelegramArchivesCount}) залишилися недоторканими.`
+      );
+    } catch (err) {
+      notify(
+        'error',
+        'Помилка очищення',
+        err instanceof Error ? err.message : 'Не вдалося видалити Telegram-архіви.'
+      );
+    } finally {
+      setClearingTgArchives(false);
     }
   };
 
@@ -424,6 +471,17 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {telegramArchivesCount > 0 && (
+              <button
+                type="button"
+                disabled={clearingTgArchives}
+                onClick={() => setConfirmClearTgArchives(true)}
+                className="min-btn-danger inline-flex items-center gap-2 px-3.5 py-2 text-xs cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Очистити Telegram-архів ({telegramArchivesCount})</span>
+              </button>
+            )}
             {archives.length > 0 && (
               <button
                 type="button"
@@ -478,6 +536,35 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
           </div>
         </div>
 
+        {confirmClearTgArchives && (
+          <div className="rounded-2xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 space-y-3">
+            <p className="text-xs font-bold text-[var(--danger)] leading-relaxed">
+              Ви точно хочете видалити всі архіви з Telegram ({telegramArchivesCount})?
+            </p>
+            <p className="text-[11px] text-[var(--ink-secondary)] leading-relaxed">
+              Будуть видалені <strong>виключно</strong> сезони, імпортовані з Telegram. Вручну додані й проведені на сайті сезони ({nonTelegramArchivesCount}) залишаться повністю недоторканими.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={clearingTgArchives}
+                onClick={handleClearTelegramArchives}
+                className="min-btn-danger px-4 py-1.5 text-xs font-bold cursor-pointer"
+              >
+                {clearingTgArchives ? 'Видалення...' : 'Так, видалити'}
+              </button>
+              <button
+                type="button"
+                disabled={clearingTgArchives}
+                onClick={() => setConfirmClearTgArchives(false)}
+                className="min-btn-secondary px-4 py-1.5 text-xs cursor-pointer"
+              >
+                Скасувати
+              </button>
+            </div>
+          </div>
+        )}
+
         <ol className="text-[11px] text-[var(--ink-muted)] list-decimal list-inside space-y-1 leading-relaxed">
           <li>Відкрийте канал у <strong>Telegram Desktop</strong> → меню <strong>⋮</strong> → <strong>Експорт історії чату</strong>.</li>
           <li>Оберіть формат <strong>JSON</strong> (медіа завантажувати не обов’язково) та натисніть «Експортувати».</li>
@@ -487,64 +574,174 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
         {exportPreview && (
           <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs text-[var(--ink)]">
-                <strong>{exportPreview.channelName}</strong> · повідомлень:{' '}
-                <span className="font-tabular">{exportPreview.totalMessages}</span> · знайдено пісень:{' '}
-                <strong className="font-tabular text-[var(--accent)]">{exportPreview.songs.length}</strong>
-                {' '}· сезонів:{' '}
-                <strong className="font-tabular">{exportPreview.seasonGroups.length}</strong>
+              <div className="space-y-0.5 text-xs text-[var(--ink)]">
+                <div>
+                  <strong>{exportPreview.channelName}</strong> · повідомлень:{' '}
+                  <span className="font-tabular">{exportPreview.totalMessages}</span> · розпізнано:{' '}
+                  <strong className="font-tabular text-[var(--accent)]">{exportPreview.songs.length}</strong>
+                  {' '}· сезонів:{' '}
+                  <strong className="font-tabular">{exportPreview.seasonGroups.length}</strong>
+                </div>
+                <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                  Відсіяно сміття й оголошень: <strong>{exportPreview.skippedMessages}</strong>{' '}
+                  (сервісних: {exportPreview.skippedBreakdown.service}, опитувань:{' '}
+                  {exportPreview.skippedBreakdown.polls}, оголошень/флуду:{' '}
+                  {exportPreview.skippedBreakdown.noise}, без формату треку:{' '}
+                  {exportPreview.skippedBreakdown.unmatched})
+                </div>
               </div>
               {exportPreview.songs.length > 0 && (
                 <button
                   type="button"
-                  disabled={exportImporting}
+                  disabled={exportImporting || selectedSeasonKeys.size === 0}
                   onClick={handleCommitExport}
-                  className="min-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
+                  className="min-btn-primary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer disabled:opacity-50"
                 >
                   <Archive className="w-3.5 h-3.5" />
-                  <span>{exportImporting ? 'Перенесення...' : 'Імпортувати всі сезони STARVISION'}</span>
+                  <span>
+                    {exportImporting
+                      ? 'Перенесення...'
+                      : `Імпортувати обрані сезони (${selectedSeasonKeys.size})`}
+                  </span>
                 </button>
               )}
             </div>
 
-            <label className="flex items-center gap-2 text-[11px] text-[var(--ink-secondary)] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={updateExistingArchives}
-                onChange={(e) => setUpdateExistingArchives(e.target.checked)}
-                className="accent-[var(--accent)] w-3.5 h-3.5 cursor-pointer"
-              />
-              <span>Оновлювати вже імпортовані Telegram-сезони (STARVISION 01–09), щоб підтягнути нові результати та бали</span>
-            </label>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="flex items-center gap-2 text-[11px] text-[var(--ink-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={updateExistingArchives}
+                  onChange={(e) => setUpdateExistingArchives(e.target.checked)}
+                  className="accent-[var(--accent)] w-3.5 h-3.5 cursor-pointer"
+                />
+                <span>Оновлювати вже імпортовані Telegram-сезони (STARVISION 01–09)</span>
+              </label>
+              {exportPreview.seasonGroups.length > 1 && (
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedSeasonKeys(new Set(exportPreview.seasonGroups.map((g) => g.key)))
+                    }
+                    className="text-[var(--accent)] hover:underline cursor-pointer"
+                  >
+                    Обрати всі
+                  </button>
+                  <span className="text-[var(--ink-muted)]">·</span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedSeasonKeys(new Set())}
+                    className="text-[var(--ink-muted)] hover:underline cursor-pointer"
+                  >
+                    Зняти всі
+                  </button>
+                </div>
+              )}
+            </div>
 
             {exportPreview.seasonGroups.length > 0 && (
-              <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--glass-bg)] max-h-72 overflow-y-auto min-scroll">
+              <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--glass-bg)] max-h-96 overflow-y-auto min-scroll">
                 {exportPreview.seasonGroups.map((group) => {
                   const withPoints = group.songs.filter((s) => (s.points ?? 0) > 0 || s.rank !== undefined).length;
+                  const checked = selectedSeasonKeys.has(group.key);
+                  const expanded = expandedSeasonKey === group.key;
                   return (
-                    <div key={group.key} className="px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs">
-                      <div className="min-w-0">
-                        <div className="font-bold text-[var(--ink)]">
-                          {group.label} <span className="font-tabular font-normal text-[var(--ink-muted)]">({group.year})</span>
-                        </div>
-                        <div className="text-[11px] text-[var(--ink-muted)] truncate">
-                          {group.songs
-                            .slice(0, 4)
-                            .map((s) => `${s.countryNameUk}: ${s.artist} — «${s.songTitle}»${s.points ? ` (${s.points})` : ''}`)
-                            .join(' · ')}
-                          {group.songs.length > 4 ? ' …' : ''}
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-tabular font-bold text-[var(--accent)]">
-                          {group.songs.length} уч.
-                        </div>
-                        {withPoints > 0 && (
-                          <div className="text-[10px] font-tabular text-[var(--ok)]">
-                            {withPoints} з балами
+                    <div key={group.key} className="px-3.5 py-2.5 text-xs space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setSelectedSeasonKeys((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(group.key);
+                                else next.delete(group.key);
+                                return next;
+                              });
+                            }}
+                            className="mt-0.5 accent-[var(--accent)] w-4 h-4 cursor-pointer shrink-0"
+                            aria-label={`Обрати ${group.label}`}
+                          />
+                          <div className="min-w-0">
+                            <div className="font-bold text-[var(--ink)]">
+                              {group.label}{' '}
+                              <span className="font-tabular font-normal text-[var(--ink-muted)]">
+                                ({group.year})
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                              {group.songs
+                                .slice(0, 3)
+                                .map(
+                                  (s) =>
+                                    `${s.countryNameUk}: ${s.artist} — «${s.songTitle}»${
+                                      s.points ? ` (${s.points})` : ''
+                                    }`
+                                )
+                                .join(' · ')}
+                              {group.songs.length > 3 ? ' …' : ''}
+                            </div>
                           </div>
-                        )}
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="text-right">
+                            <div className="font-tabular font-bold text-[var(--accent)]">
+                              {group.songs.length} уч.
+                            </div>
+                            {withPoints > 0 && (
+                              <div className="text-[10px] font-tabular text-[var(--ok)]">
+                                {withPoints} з балами
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedSeasonKey(expanded ? null : group.key)
+                            }
+                            className="p-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:text-[var(--ink)] cursor-pointer"
+                            title={expanded ? 'Згорнути список' : 'Переглянути записи'}
+                            aria-label={expanded ? 'Згорнути список' : 'Переглянути записи'}
+                          >
+                            {expanded ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        </div>
                       </div>
+
+                      {expanded && (
+                        <div className="ml-6 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] max-h-56 overflow-y-auto min-scroll">
+                          {group.songs.map((s) => (
+                            <div
+                              key={s.id}
+                              className="px-3 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-tabular font-bold text-[var(--ink-muted)] w-5 text-right shrink-0">
+                                  {s.rank ? `#${s.rank}` : '—'}
+                                </span>
+                                {s.countryCode && s.countryCode !== 'XX' && (
+                                  <CountryFlag code={s.countryCode} size="sm" />
+                                )}
+                                <span className="font-semibold text-[var(--ink)] shrink-0">
+                                  {s.countryNameUk}
+                                </span>
+                                <span className="text-[var(--ink-muted)] truncate">
+                                  {s.artist} — «{s.songTitle}»
+                                </span>
+                              </div>
+                              <span className="font-tabular font-semibold text-[var(--accent)] shrink-0">
+                                {s.points !== undefined ? `${s.points} б.` : ''}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   );
                 })}

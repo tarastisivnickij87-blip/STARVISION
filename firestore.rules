@@ -98,7 +98,7 @@ service cloud.firestore {
         && arr[0].countryId.size() <= 64
         && arr[0].points is number
         && arr[0].points > 0
-        && arr[0].points <= 500;
+        && arr[0].points <= 1000;
     }
 
     function isResultsPublic() {
@@ -163,7 +163,7 @@ service cloud.firestore {
         && data.teleOpen is bool
         && data.juryDeadline is string && data.juryDeadline.size() <= 40
         && data.teleDeadline is string && data.teleDeadline.size() <= 40
-        && isValidNumList(data.juryPoints, 20)
+        && isValidNumList(data.juryPoints, 100)
         && data.teleTotalPoints is number && data.teleTotalPoints >= 1 && data.teleTotalPoints <= 500
         && data.teleCountryCount is number && data.teleCountryCount >= 1 && data.teleCountryCount <= 20
         && data.teleMode in ['fixed', 'flexible']
@@ -376,7 +376,7 @@ service cloud.firestore {
         && isValidId(data.fromCountryId)
         && isValidId(data.memberId)
         && data.voterName is string && data.voterName.size() > 0 && data.voterName.size() <= 80
-        && isValidAllocList(data.allocations, 25)
+        && isValidAllocList(data.allocations, 100)
         && data.locked is bool
         && data.submittedAt is timestamp
         && data.updatedAt is timestamp;
@@ -410,7 +410,7 @@ service cloud.firestore {
         && data.homeCountryId is string && data.homeCountryId.size() <= 64
         && isValidId(data.voterId)
         && data.voterLabel is string && data.voterLabel.size() <= 80
-        && isValidAllocList(data.allocations, 25)
+        && isValidAllocList(data.allocations, 100)
         && data.submittedAt is timestamp;
     }
 

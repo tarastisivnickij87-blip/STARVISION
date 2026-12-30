@@ -18,7 +18,7 @@
         "teleOpen": { "type": "boolean" },
         "juryDeadline": { "type": "string", "maxLength": 40 },
         "teleDeadline": { "type": "string", "maxLength": 40 },
-        "juryPoints": { "type": "array" },
+        "juryPoints": { "type": "array", "maxItems": 100, "items": { "type": "number", "minimum": 1, "maximum": 1000 } },
         "teleTotalPoints": { "type": "number" },
         "teleCountryCount": { "type": "number" },
         "teleMode": { "type": "string", "enum": ["fixed", "flexible"] },

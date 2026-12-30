@@ -4965,8 +4965,31 @@ function extractHashtagEntry(text) {
 function cleanTrackSegment(s) {
   return s.replace(/(?:\s+|(?<=[\p{L}]))\d{1,2}\/\s*(?:\d{1,2}|\?)\s*$/u, "").replace(/^[«"'„]+|[»"'“]+$/g, "").trim();
 }
+function isNoiseFieldValue(raw) {
+  const s = (raw || "").trim();
+  if (!s) return true;
+  if (s.length < 2 || s.length > 85) return true;
+  if (/https?:\/\/|www\.|t\.me\/|@[a-z0-9_]{3,}/i.test(s)) return true;
+  if (/^[\d\s.,:;!?()[\]{}/\\|_+=*~`'"«»“„—–-]+$/.test(s)) return true;
+  if (/^\d{1,2}:\d{2}(?:\s|$)/.test(s)) return true;
+  if (/(?:голосуван|голосуй|проголосуй|опитуван|дедлайн|deadline|відкрито|закрито|зайнят[іи]|вільн[іи]\s+країн|список\s+країн|реєстрац|прийом\s+заяв|подати\s+заяв|правил[ао]|плейлист|playlist|spotify|youtube|трансляц|початок\s+ефір|старт\s+шоу|нагаду|дякую|вітаємо|вітаю|всім\s+привіт|^привіт|увага!?$|оголошен|новин[иа]|анонс|тизер|рекап|recap|жеребкуван|порядок\s+виступ|дискваліфік|підписуй|репост|коментар|обговорен|не\s+забудьте|хто\s+пройде|хто\s+переможе|інтервал|ведуч[іи]|встигн|перелік)/i.test(
+    s
+  )) {
+    return true;
+  }
+  const wordCount = s.split(/\s+/).filter(Boolean).length;
+  if (wordCount > 10 && /[?!]$/.test(s)) return true;
+  return false;
+}
+function isGenericAudioName(raw) {
+  const s = (raw || "").trim().toLowerCase();
+  if (!s) return true;
+  return /^(?:audio|voice|recording|track|file|song|music|video|img|photo|recap|intro|outro|jingle|anthem|interval|voting|soundtrack|mix|demo|teaser|promo|test)[\s_\-#]*\d*$/i.test(
+    s
+  );
+}
 function isAnnouncementOrNonSongPost(text) {
-  if (!text) return false;
+  if (!text) return true;
   if (/загальні\s+результати|підсумки|результати\s+(?:журі|глядачів|фіналу|півфіналу)/i.test(text)) {
     return true;
   }
@@ -4982,6 +5005,13 @@ function isAnnouncementOrNonSongPost(text) {
   if (/(?:фіналіст|другошансник|стає\s+переможцем|вибуває|кваліфіку|дискваліфік)/i.test(text)) {
     return true;
   }
+  if (/(?:опитуван|голосуван(?:ня)?\s+(?:відкрит|закрит|триває|завершен|розпочал)|відкрито\s+голосуван|закрито\s+голосуван|дедлайн|deadline|вільн[іи]\s+країн|зайнят[іи]\s+країн|список\s+країн|прийом\s+заяв|реєстраці[яї]|подати\s+заявк|правила\s+конкурсу|розклад\s+(?:ефір|шоу|сезон)|нагадуємо|всім\s+привіт|добрий\s+(?:день|вечір|ранок)|рекап\s+усіх|плейлист\s+(?:сезон|конкурс)|офіційний\s+плейлист|хто\s+переможе|хто\s+пройде|з\s+новим\s+роком|з\s+різдвом)/i.test(
+    text
+  )) {
+    return true;
+  }
+  const withoutLinks = text.replace(/https?:\/\/\S+|www\.\S+|t\.me\/\S+|@[\p{L}\p{N}_]+/gu, "").trim();
+  if (!withoutLinks || withoutLinks.length < 4) return true;
   if (/^#?\d{1,2}\s+місце(?![\p{L}\p{N}])/imu.test(text) && !/(?:артист|artist|пісня|song)\s*[:—–-]/i.test(text)) {
     return true;
   }
@@ -5018,46 +5048,57 @@ function parseSongRecord(input) {
   const artistLabel = text.match(/(?:артист|виконавець|artist|singer)\s*[:—–-]\s*([^\n]+)/i)?.[1]?.trim();
   const songLabel = text.match(/(?:пісня|трек|композиція|song|track|title)\s*[:—–-]\s*([^\n]+)/i)?.[1]?.trim();
   if (artistLabel && songLabel) {
-    const resolvedCountry = countryLabel ? findCountryFromTag(countryLabel) : country;
-    const finalCountry = resolveCountryEntry({
-      code: resolvedCountry?.code || countryLabel?.match(/^[A-Za-z]{2,4}$/)?.[0],
-      nameUk: resolvedCountry?.uk || countryLabel,
-      nameEn: resolvedCountry?.en || countryLabel
-    });
-    return {
-      id: `song_${input.messageId}`,
-      messageId: input.messageId,
-      countryCode: finalCountry.code,
-      countryNameUk: finalCountry.uk.slice(0, 60),
-      countryNameEn: finalCountry.en.slice(0, 60),
-      artist: artistLabel.slice(0, 80),
-      songTitle: cleanTrackSegment(songLabel).slice(0, 100),
-      duration: formatDurationSec(audio?.duration),
-      season,
-      year: meta.year,
-      rank: meta.rank,
-      points: meta.points,
-      juryPoints: meta.juryPoints,
-      telePoints: meta.telePoints,
-      audioProxyUrl: audio?.proxyUrl,
-      postUrl: input.postUrl,
-      publishedAt: input.publishedAt
-    };
+    const cleanArtist = artistLabel.replace(/https?:\/\/\S+/g, "").replace(/#[\p{L}\p{N}_-]+/gu, "").trim();
+    const cleanSong = cleanTrackSegment(songLabel.replace(/https?:\/\/\S+/g, "").replace(/#[\p{L}\p{N}_-]+/gu, "").trim());
+    if (!isNoiseFieldValue(cleanArtist) && !isNoiseFieldValue(cleanSong)) {
+      const resolvedCountry = countryLabel ? findCountryFromTag(countryLabel) : country;
+      const finalCountry = resolveCountryEntry({
+        code: resolvedCountry?.code || countryLabel?.match(/^[A-Za-z]{2,4}$/)?.[0],
+        nameUk: resolvedCountry?.uk || countryLabel,
+        nameEn: resolvedCountry?.en || countryLabel
+      });
+      return {
+        id: `song_${input.messageId}`,
+        messageId: input.messageId,
+        countryCode: finalCountry.code,
+        countryNameUk: finalCountry.uk.slice(0, 60),
+        countryNameEn: finalCountry.en.slice(0, 60),
+        artist: cleanArtist.slice(0, 80),
+        songTitle: cleanSong.slice(0, 100),
+        duration: formatDurationSec(audio?.duration),
+        season,
+        year: meta.year,
+        rank: meta.rank,
+        points: meta.points,
+        juryPoints: meta.juryPoints,
+        telePoints: meta.telePoints,
+        audioProxyUrl: audio?.proxyUrl,
+        postUrl: input.postUrl,
+        publishedAt: input.publishedAt
+      };
+    }
   }
   if (audio && (audio.title || audio.performer || audio.fileName)) {
     let artist = (audio.performer || "").trim();
     let songTitle = (audio.title || "").trim();
+    const hasExplicitTags = Boolean(artist && songTitle);
     if ((!artist || !songTitle) && audio.fileName) {
       const base = audio.fileName.replace(/\.[^.]+$/, "").replace(/_/g, " ").trim();
-      const parts = base.split(/\s*[—–-]\s*/);
-      if (parts.length >= 2) {
-        artist = artist || parts[0].trim();
-        songTitle = songTitle || parts.slice(1).join(" - ").trim();
-      } else if (!songTitle) {
-        songTitle = base;
+      if (!isGenericAudioName(base)) {
+        const parts = base.split(/\s*[—–-]\s*/);
+        if (parts.length >= 2) {
+          artist = artist || parts[0].trim();
+          songTitle = songTitle || parts.slice(1).join(" - ").trim();
+        } else if (!songTitle && country) {
+          songTitle = base;
+        }
       }
     }
-    if (artist || songTitle) {
+    const cleanArtist = artist.trim();
+    const cleanSong = cleanTrackSegment(songTitle);
+    const validArtist = !isGenericAudioName(cleanArtist) && !isNoiseFieldValue(cleanArtist);
+    const validSong = !isGenericAudioName(cleanSong) && !isNoiseFieldValue(cleanSong);
+    if (validArtist && validSong && (country || hasExplicitTags || hasTagGate)) {
       const finalCountry = country ? resolveCountryEntry({ code: country.code, nameUk: country.uk, nameEn: country.en }) : { code: "XX", uk: "\u0423\u0447\u0430\u0441\u043D\u0438\u043A", en: "Entry" };
       return {
         id: `song_${input.messageId}`,
@@ -5065,8 +5106,8 @@ function parseSongRecord(input) {
         countryCode: finalCountry.code,
         countryNameUk: finalCountry.uk,
         countryNameEn: finalCountry.en,
-        artist: (artist || tagEntry.details[0] || "\u041D\u0435\u0432\u0456\u0434\u043E\u043C\u0438\u0439 \u0430\u0440\u0442\u0438\u0441\u0442").slice(0, 80),
-        songTitle: cleanTrackSegment(songTitle || tagEntry.details.slice(1).join(" ") || "\u041F\u0456\u0441\u043D\u044F").slice(0, 100),
+        artist: cleanArtist.slice(0, 80),
+        songTitle: cleanSong.slice(0, 100),
         duration: formatDurationSec(audio.duration),
         season,
         year: meta.year,
@@ -5116,15 +5157,19 @@ function parseSongRecord(input) {
       }
       if (isHeaderSloganLine(cleaned, country)) continue;
       const parts = cleaned.split(/\s*[—–-]\s*/).map((p) => p.trim()).filter(Boolean);
+      const isBadSongLinePart = (val) => isNoiseFieldValue(val) || /(?:балів|бали|бал|очок|points|pts|місце|place|ефір|півфінал|фінал)/i.test(val) || /^\d+$/.test(val);
       if (parts.length >= 3) {
+        const artistPart = parts[1];
+        const songPart = cleanTrackSegment(parts.slice(2).join(" - "));
+        if (isBadSongLinePart(artistPart) || isBadSongLinePart(songPart)) continue;
         return {
           id: `song_${input.messageId}`,
           messageId: input.messageId,
           countryCode: country.code,
           countryNameUk: country.uk,
           countryNameEn: country.en,
-          artist: parts[1].slice(0, 80),
-          songTitle: cleanTrackSegment(parts.slice(2).join(" - ")).slice(0, 100),
+          artist: artistPart.slice(0, 80),
+          songTitle: songPart.slice(0, 100),
           duration: formatDurationSec(audio?.duration),
           season,
           year: meta.year,
@@ -5138,15 +5183,16 @@ function parseSongRecord(input) {
         };
       }
       if (parts.length === 2 && !findCountryMatch(parts[0]) && !/^(?:star\s*vision|super\s*star)/i.test(parts[0])) {
+        const artistPart = parts[0];
         const songPart = cleanTrackSegment(parts[1]);
-        if (!songPart) continue;
+        if (isBadSongLinePart(artistPart) || isBadSongLinePart(songPart)) continue;
         return {
           id: `song_${input.messageId}`,
           messageId: input.messageId,
           countryCode: country.code,
           countryNameUk: country.uk,
           countryNameEn: country.en,
-          artist: parts[0].slice(0, 80),
+          artist: artistPart.slice(0, 80),
           songTitle: songPart.slice(0, 100),
           duration: formatDurationSec(audio?.duration),
           season,
