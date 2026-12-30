@@ -1147,7 +1147,7 @@ function parseResultsTableLines(input: {
     const normalizedEmojiDigits = rawLine.replace(/([0-9])\uFE0F?\u20E3/gu, '$1. ');
     const rankPrefix =
       normalizedEmojiDigits.match(/^(?:🥇|🥈|🥉|🏆|#)?\s*(\d{1,2})\s*(?:місце|місці|place)\s*[—–:|-]\s*(.+)/iu) ||
-      normalizedEmojiDigits.match(/^(?:🥇|🥈|🥉|🏆|#)?\s*(\d{1,2})(?:\s*[.):/|-]\s*|\s+(?=[\u{1F1E6}-\u{1F1FF}]|\u{1F3F4}))(.+)/u);
+      normalizedEmojiDigits.match(/^(?:🥇|🥈|🥉|🏆|#)?\s*(\d{1,2})(?:\s*[.):/|-]\s*|\s*(?=[\u{1F1E6}-\u{1F1FF}]|\u{1F3F4}))(.+)/u);
 
     let rank = rankPrefix ? Number(rankPrefix[1]) : undefined;
     if (rank === undefined) {
@@ -1188,6 +1188,7 @@ function parseResultsTableLines(input: {
       .replace(/(\d{1,4})\s*(?:балів|бали|бал|б\.|очок|points|pts|p\.)(?![\p{L}\p{N}])/giu, '')
       .replace(/(?:[—–|:]|\s-\s)\s*\d{1,4}\s*$/, '')
       .replace(/#\S+/g, '')
+      .replace(/^[\s—–:-]+|[\s—–:-]+$/g, '')
       .trim();
 
     const parts = cleaned
