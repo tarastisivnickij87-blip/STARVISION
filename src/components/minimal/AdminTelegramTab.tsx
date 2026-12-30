@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   ExternalLink,
+  FileText,
   Music,
   Palette,
   Plus,
@@ -21,6 +22,7 @@ import { isTelegramArchive, repairAllArchivesAndCountries } from '../../lib/fire
 import { TelegramDetectedSong } from '../../lib/telegramClient';
 import {
   parseTelegramDesktopExport,
+  parseTelegramPlainText,
   TelegramExportParseResult,
 } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
@@ -58,6 +60,8 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
   const [repairingArchives, setRepairingArchives] = useState(false);
   const [confirmClearTgArchives, setConfirmClearTgArchives] = useState(false);
   const [clearingTgArchives, setClearingTgArchives] = useState(false);
+  const [showPasteBox, setShowPasteBox] = useState(false);
+  const [pasteText, setPasteText] = useState('');
   const [updateExistingArchives, setUpdateExistingArchives] = useState(true);
   const [secondsLeft, setSecondsLeft] = useState(60);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -111,6 +115,38 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
       );
     } finally {
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleParsePastedText = () => {
+    if (!pasteText.trim()) {
+      notify('validation', 'Порожнє поле', 'Вставте текст зі списком учасників і результатами.');
+      return;
+    }
+    try {
+      const result = parseTelegramPlainText(pasteText);
+      setExportPreview(result);
+      setSelectedSeasonKeys(new Set(result.seasonGroups.map((g) => g.key)));
+      setExpandedSeasonKey(result.seasonGroups[0]?.key ?? null);
+      if (result.songs.length === 0) {
+        notify(
+          'info',
+          'Нічого не розпізнано',
+          'Перевірте, чи є назва сезону (наприклад, STARVISION 04), прапори країн і рядки формату «1.🇺🇦 Артист - Пісня».'
+        );
+      } else {
+        notify(
+          'success',
+          'Текст розпізнано',
+          `Знайдено ${result.songs.length} записів у ${result.seasonGroups.length} сезонах. Перевірте список нижче перед імпортом.`
+        );
+      }
+    } catch (err) {
+      notify(
+        'error',
+        'Помилка читання тексту',
+        err instanceof Error ? err.message : 'Не вдалося розібрати вставлений текст.'
+      );
     }
   };
 
@@ -527,6 +563,14 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
             />
             <button
               type="button"
+              onClick={() => setShowPasteBox((v) => !v)}
+              className="min-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>{showPasteBox ? 'Сховати текст' : 'Вставити текст'}</span>
+            </button>
+            <button
+              type="button"
               onClick={() => fileInputRef.current?.click()}
               className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs cursor-pointer"
             >
@@ -535,6 +579,33 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
             </button>
           </div>
         </div>
+
+        {showPasteBox && (
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 space-y-2.5">
+            <div className="text-xs font-bold text-[var(--ink)]">
+              Швидкий імпорт із вставленого тексту (один або всі сезони одразу)
+            </div>
+            <textarea
+              value={pasteText}
+              onChange={(e) => setPasteText(e.target.value)}
+              rows={6}
+              placeholder={'ALL PARTICIPANTS STARVISION 04\n1.🇧🇬 Holy Moly - Shot a Friend\n2.🇺🇦 ROXOLANA - Червона і сумна\n...\nResults STARVISION 04\n🥇Чехія — 306 балів\n🥈Болгарія — 210 балів'}
+              className="min-input w-full px-3 py-2 text-xs font-mono leading-relaxed"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-[var(--ink-muted)]">
+                Працює навіть якщо вставити кілька сезонів разом або без переносів рядків.
+              </span>
+              <button
+                type="button"
+                onClick={handleParsePastedText}
+                className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-1.5 text-xs cursor-pointer"
+              >
+                <span>Розпізнати й перевірити</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {confirmClearTgArchives && (
           <div className="rounded-2xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-4 space-y-3">

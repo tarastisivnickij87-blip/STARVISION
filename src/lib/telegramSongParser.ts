@@ -976,6 +976,7 @@ interface TelegramExportMessage {
   type?: string;
   date?: string;
   text?: string | Array<string | TelegramExportTextPiece>;
+  text_entities?: Array<string | TelegramExportTextPiece>;
   media_type?: string;
   mime_type?: string;
   file?: string;
@@ -993,6 +994,62 @@ function flattenExportText(raw: TelegramExportMessage['text']): string {
   return raw
     .map((part) => (typeof part === 'string' ? part : part?.text || ''))
     .join('');
+}
+
+const SECTION_HEADER_START_RE =
+  /(?=(?:all\s+participants|(?<![a-z])participants|усі\s+учасники|всі\s+учасники|список\s+учасників|(?<![a-z])results(?:\s+of)?(?=\s|$|[:—–-])|загальн[іа]\s+результат|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу|сезону|журі|глядачів|star\s*vision)|фінальн[іа]\s+результат|підсумки\s+(?:фіналу|сезону|star\s*vision)))/giu;
+
+/**
+ * Restores line breaks when Telegram exports/pastes collapse multiple entries or sections
+ * onto one line (e.g. "041.🇧🇬 ... 2.🇺🇦 ...Results STARVISION 04🥇Чехія — 306 балів"),
+ * and splits multi-season messages into independent section chunks.
+ */
+function normalizeInlineEntriesAndSplitSections(rawText: string): string[] {
+  let t = (rawText || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u00A0/g, ' ')
+    .replace(/[\u200B\u200C\u200E\u200F\u2060]/g, '');
+
+  if (!t.trim()) return [];
+
+  // Put a newline before section headers glued to previous line (e.g. "...buResults STARVISION 04")
+  t = t.replace(
+    /([^\n])\s*(?=(?:all\s+participants|participants\s+(?:star\s*vision|sv)|усі\s+учасники|всі\s+учасники|список\s+учасників|results\s+(?:star\s*vision|sv|of\s+star\s*vision|final)|загальн[іа]\s+результат|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу|star\s*vision)|підсумки\s+(?:фіналу|star\s*vision)))/giu,
+    '$1\n'
+  );
+
+  // Separate glued season number + first entry (e.g. "STARVISION 041.🇧🇬" -> "STARVISION 04\n1.🇧🇬")
+  t = t.replace(
+    /((?:super\s*star\s*vision|star\s*vision|sv)\s*(?:0\d|\d{1,2}?))(\d{1,2}\s*[.)/:|-]?\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}))/giu,
+    '$1\n$2'
+  );
+
+  // Separate glued medal entries (e.g. "...306 балів🥈Болгарія")
+  t = t.replace(/([^\n])\s*(?=[🥇🥈🥉])/gu, '$1\n');
+
+  // Separate glued numbered flag entries (e.g. "...сумна3.🇬🇧 Miley", "...224 бали 2🇸🇲-201 бали")
+  t = t.replace(
+    /([^\n\s\d#])\s*(\d{1,2}\s*[.)/:|-]?\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}))/gu,
+    '$1\n$2'
+  );
+  t = t.replace(
+    /(балів|бали|бал|очок|points|pts)\s+(\d{1,2}\s*[.)/:|-]?\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}))/giu,
+    '$1\n$2'
+  );
+  t = t.replace(
+    /(балів|бали|бал|очок|points|pts)\s*(\d{1,2}\s*[/|.]\s*[\p{L}])/giu,
+    '$1\n$2'
+  );
+  // Also handle keycap digits glued inline (e.g. "205 балів2️⃣ Португалія")
+  t = t.replace(/([^\n])\s*(?=[0-9]\uFE0F?\u20E3)/gu, '$1\n');
+
+  // Split into separate chunks at each section header so multi-season messages never collide
+  const rawChunks = t
+    .split(SECTION_HEADER_START_RE)
+    .map((c) => c.trim())
+    .filter(Boolean);
+
+  return rawChunks.length > 0 ? rawChunks : [t.trim()];
 }
 
 export interface TelegramExportParseResult {
@@ -1489,7 +1546,8 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
       skippedBreakdown.polls += 1;
       continue;
     }
-    const text = flattenExportText(msg.text).trim();
+    const primaryText = flattenExportText(msg.text).trim();
+    const text = primaryText || flattenExportText(msg.text_entities).trim();
     const isAudio =
       msg.media_type === 'audio_file' ||
       (typeof msg.mime_type === 'string' && msg.mime_type.startsWith('audio/'));
@@ -1501,75 +1559,97 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
     const parsedMsgId = Number(msg.id);
     const messageId = Number.isFinite(parsedMsgId) && parsedMsgId > 0 ? Math.floor(parsedMsgId) : songs.length + 1;
 
-    const tableSongs = parseResultsTableLines({
-      messageId,
-      text,
-      publishedAt,
-      fallbackSeason: rollingSeason,
-    });
+    const sectionChunks = text ? normalizeInlineEntriesAndSplitSections(text) : [''];
+    let anyChunkMatched = false;
 
-    const meta = extractSeasonMeta(text, publishedAt);
-    if (meta.season) {
-      const nextNum = seasonNumber(meta.season);
-      const curNum = seasonNumber(rollingSeason);
-      // Avoid rewinding rollingSeason backward on congratulation/retrospective mentions unless it's an explicit results table
-      if (nextNum >= curNum || tableSongs.length > 0) {
-        rollingSeason = meta.season;
+    for (let cIdx = 0; cIdx < sectionChunks.length; cIdx++) {
+      const chunkText = sectionChunks[cIdx];
+      const chunkMsgId = sectionChunks.length === 1 ? messageId : messageId * 100 + cIdx;
+
+      const tableSongs = parseResultsTableLines({
+        messageId: chunkMsgId,
+        text: chunkText,
+        publishedAt,
+        fallbackSeason: rollingSeason,
+      });
+
+      const meta = extractSeasonMeta(chunkText, publishedAt);
+      if (meta.season) {
+        const nextNum = seasonNumber(meta.season);
+        const curNum = seasonNumber(rollingSeason);
+        // Avoid rewinding rollingSeason backward on congratulation/retrospective mentions unless it's an explicit results table
+        if (nextNum >= curNum || tableSongs.length > 0) {
+          rollingSeason = meta.season;
+        }
       }
+
+      if (tableSongs.length > 0) {
+        for (const s of tableSongs) upsertSong(s);
+        anyChunkMatched = true;
+        continue;
+      }
+
+      const singleScore = parseSingleScoreReveal({
+        messageId: chunkMsgId,
+        text: chunkText,
+        publishedAt,
+        fallbackSeason: rollingSeason,
+      });
+      if (singleScore) {
+        upsertSong(singleScore);
+        anyChunkMatched = true;
+        continue;
+      }
+
+      if (sectionChunks.length > 1) {
+        // Multi-section message chunk that didn't parse as a table or score reveal
+        continue;
+      }
+
+      if (!isAudio && !hasNewCountryTag(chunkText) && isAnnouncementOrNonSongPost(chunkText)) {
+        skippedBreakdown.noise += 1;
+        anyChunkMatched = true;
+        continue;
+      }
+
+      // Never let a multi-line flagged/numbered list fall back to single-song parsing
+      // (otherwise row 1's artist/song could be glued onto another row's flag)
+      const flagLineCount = chunkText
+        .split('\n')
+        .filter((l) => Boolean(flagEmojiToCode(l)))
+        .length;
+      if (!isAudio && !hasNewCountryTag(chunkText) && flagLineCount >= 3) {
+        skippedBreakdown.unmatched += 1;
+        anyChunkMatched = true;
+        continue;
+      }
+
+      const song = parseSongRecord({
+        messageId: chunkMsgId,
+        text: chunkText,
+        publishedAt,
+        fallbackSeason: rollingSeason,
+        audio: isAudio
+          ? {
+              performer: msg.performer,
+              title: msg.title,
+              fileName: msg.file_name || (msg.file ? msg.file.split('/').pop() : undefined),
+              duration: msg.duration_seconds,
+            }
+          : undefined,
+      });
+
+      if (!song) {
+        skippedBreakdown.unmatched += 1;
+        continue;
+      }
+      upsertSong(song);
+      anyChunkMatched = true;
     }
 
-    if (tableSongs.length > 0) {
-      for (const s of tableSongs) upsertSong(s);
-      continue;
-    }
-
-    const singleScore = parseSingleScoreReveal({
-      messageId,
-      text,
-      publishedAt,
-      fallbackSeason: rollingSeason,
-    });
-    if (singleScore) {
-      upsertSong(singleScore);
-      continue;
-    }
-
-    if (!isAudio && !hasNewCountryTag(text) && isAnnouncementOrNonSongPost(text)) {
-      skippedBreakdown.noise += 1;
-      continue;
-    }
-
-    // Never let a multi-line flagged/numbered list fall back to single-song parsing
-    // (otherwise row 1's artist/song could be glued onto another row's flag)
-    const flagLineCount = text
-      .split('\n')
-      .filter((l) => Boolean(flagEmojiToCode(l)))
-      .length;
-    if (!isAudio && !hasNewCountryTag(text) && flagLineCount >= 3) {
+    if (!anyChunkMatched && sectionChunks.length > 1) {
       skippedBreakdown.unmatched += 1;
-      continue;
     }
-
-    const song = parseSongRecord({
-      messageId,
-      text,
-      publishedAt,
-      fallbackSeason: rollingSeason,
-      audio: isAudio
-        ? {
-            performer: msg.performer,
-            title: msg.title,
-            fileName: msg.file_name || (msg.file ? msg.file.split('/').pop() : undefined),
-            duration: msg.duration_seconds,
-          }
-        : undefined,
-    });
-
-    if (!song) {
-      skippedBreakdown.unmatched += 1;
-      continue;
-    }
-    upsertSong(song);
   }
 
   // Finalize: fill points from jury+tele where needed, discard orphan junk rows, strip internal tableKind
@@ -1629,4 +1709,23 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
     songs: finalizedSongs,
     seasonGroups,
   };
+}
+
+/**
+ * Parses raw pasted text (one or many seasons, with or without line breaks)
+ * using the exact same parser pipeline as Telegram Desktop result.json exports.
+ */
+export function parseTelegramPlainText(rawText: string): TelegramExportParseResult {
+  const payload = {
+    name: 'Вставлений текст',
+    messages: [
+      {
+        id: 1,
+        type: 'message',
+        date: new Date().toISOString(),
+        text: rawText,
+      },
+    ],
+  };
+  return parseTelegramDesktopExport(JSON.stringify(payload));
 }
