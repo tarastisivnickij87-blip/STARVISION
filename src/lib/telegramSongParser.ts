@@ -289,7 +289,12 @@ export function getCountryByCode(code: string): CountryLookupEntry | null {
 
 export function flagEmojiToCode(text: string): string | null {
   const sub = text.match(SUBDIVISION_FLAG_REGEX);
-  if (sub) {
+  const match = text.match(REGIONAL_PAIR_REGEX);
+
+  const subIdx = sub && sub.index !== undefined ? sub.index : Infinity;
+  const regIdx = match && match.index !== undefined ? match.index : Infinity;
+
+  if (sub && subIdx <= regIdx) {
     const decoded = Array.from(sub[1])
       .map((ch) => String.fromCharCode(ch.codePointAt(0)! - 0xe0000))
       .join('')
@@ -299,7 +304,6 @@ export function flagEmojiToCode(text: string): string | null {
     if (decoded === 'gbwls') return 'WLS';
   }
 
-  const match = text.match(REGIONAL_PAIR_REGEX);
   if (!match) return null;
   const chars = Array.from(match[0]);
   if (chars.length !== 2) return null;
@@ -1010,7 +1014,7 @@ function detectTableKind(headerText: string): TableResultKind {
   if (hasTele && !hasJury && !isExplicitTotal) return 'tele';
   if (hasCombined) return 'final';
   if (hasSemi) return 'semi';
-  if (/фінал|результат/i.test(h)) return 'final';
+  if (/фінал|результат|results?\b/i.test(h)) return 'final';
   return 'unknown';
 }
 
@@ -1108,7 +1112,11 @@ function parseResultsTableLines(input: {
   }
 
   const headerSlice = lines.slice(0, 3).join(' ');
-  const tableKind = detectTableKind(headerSlice);
+  const isParticipantsList =
+    /(?:all\s+participants|participants|усі\s+учасники|всі\s+учасники|список\s+учасників|учасники\s+(?:сезон|фіналу|конкурсу|star\s*vision)|line[\s-]*up|entries)/i.test(
+      headerSlice
+    ) && !hasAnyPointsWord;
+  const tableKind = isParticipantsList ? 'unknown' : detectTableKind(headerSlice);
 
   const headerMeta = extractSeasonMeta(input.text, input.publishedAt);
   const season = headerMeta.season || input.fallbackSeason;
@@ -1133,7 +1141,7 @@ function parseResultsTableLines(input: {
       : normalizedEmojiDigits.replace(/^[🥇🥈🥉🏆•·\s]+/u, '').trim();
 
     // Ignore non-country summary header lines
-    if (/^(?:star\s*vision|super\s*star|сезон|підсумки|результати|голосування)/i.test(stripFlags(body))) {
+    if (/^(?:star\s*vision|super\s*star|сезон|підсумки|результати|results\b|all\s+participants|participants|голосування)/i.test(stripFlags(body))) {
       continue;
     }
 
@@ -1235,17 +1243,33 @@ function parseResultsTableLines(input: {
   if (looksLikeNonResultsList && rowsWithScore < 2) {
     return [];
   }
-  if (rowsWithScore < 2 && !(hasExplicitFinalHeader && rowsWithRealArtistSong >= 3)) {
-    return [];
+  if (rowsWithScore < 2 && !( (isParticipantsList || hasExplicitFinalHeader) && rowsWithRealArtistSong >= 3)) {
+    // Fallback: allow clean multi-row "flag + artist - song" participant lists even without a header
+    const flaggedRealRows = results.filter(
+      (r, idx) =>
+        r.artist !== '—' &&
+        !isPlaceholderSongTitle(r.songTitle) &&
+        !isNoiseFieldValue(r.artist) &&
+        !isNoiseFieldValue(r.songTitle) &&
+        idx >= 0
+    ).length;
+    const rawFlagLines = lines.filter((l) => Boolean(flagEmojiToCode(l))).length;
+    if (!(flaggedRealRows >= 3 && rawFlagLines >= 3)) {
+      return [];
+    }
   }
-  // Drop any noisy individual rows when returning confirmed artist/song lineup
-  return results.filter(
+  const cleanRows = results.filter(
     (r) =>
       r.points !== undefined ||
       r.juryPoints !== undefined ||
       r.telePoints !== undefined ||
       (r.artist !== '—' && !isPlaceholderSongTitle(r.songTitle) && !isNoiseFieldValue(r.artist) && !isNoiseFieldValue(r.songTitle))
   );
+  // In participant lists without scores, numbers 1..20 are running order, NOT final placement rank
+  if (isParticipantsList || rowsWithScore === 0) {
+    return cleanRows.map((r) => ({ ...r, rank: undefined, tableKind: 'unknown' as TableResultKind }));
+  }
+  return cleanRows;
 }
 
 /**

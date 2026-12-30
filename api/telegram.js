@@ -4744,13 +4744,15 @@ function getCountryByCode(code) {
 }
 function flagEmojiToCode(text) {
   const sub = text.match(SUBDIVISION_FLAG_REGEX);
-  if (sub) {
+  const match = text.match(REGIONAL_PAIR_REGEX);
+  const subIdx = sub && sub.index !== void 0 ? sub.index : Infinity;
+  const regIdx = match && match.index !== void 0 ? match.index : Infinity;
+  if (sub && subIdx <= regIdx) {
     const decoded = Array.from(sub[1]).map((ch) => String.fromCharCode(ch.codePointAt(0) - 917504)).join("").toLowerCase();
     if (decoded === "gbeng") return "ENG";
     if (decoded === "gbsct") return "SCT";
     if (decoded === "gbwls") return "WLS";
   }
-  const match = text.match(REGIONAL_PAIR_REGEX);
   if (!match) return null;
   const chars = Array.from(match[0]);
   if (chars.length !== 2) return null;
