@@ -316,6 +316,7 @@ export function flagEmojiToCode(text: string): string | null {
 function stripFlags(text: string): string {
   return text
     .replace(/\u{1F3F4}[\u{E0061}-\u{E007A}]{2,6}\u{E007F}/gu, '')
+    .replace(/\u{1F3F4}/gu, '')
     .replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, '');
 }
 
@@ -627,12 +628,16 @@ function cleanTrackSegment(s: string): string {
  * Keeps real songs like "Дякую", "Правила", "Привіт", "Новини" while still rejecting URLs, mentions,
  * timestamps, pure punctuation, and obvious service/voting instructions.
  */
-function isStructuralNoiseField(raw: string): boolean {
+function isStructuralNoiseField(raw: string, allowNumeric = false): boolean {
   const s = (raw || '').trim();
   if (!s) return true;
   if (s.length < 1 || s.length > 90) return true;
   if (/https?:\/\/|www\.|t\.me\/|@[a-z0-9_]{3,}/i.test(s)) return true;
-  if (/^[\d\s.,:;!?()[\]{}/\\|_+=*~`'"«»“„—–-]+$/.test(s)) return true;
+  if (allowNumeric) {
+    if (/^[^\p{L}\p{N}]+$/u.test(s)) return true;
+  } else if (/^[\d\s.,:;!?()[\]{}/\\|_+=*~`'"«»“„—–-]+$/.test(s)) {
+    return true;
+  }
   if (/^\d{1,2}:\d{2}(?:\s|$)/.test(s)) return true;
   if (
     /(?:голосуван(?:ня)?\s+(?:відкрит|закрит|триває|завершен)|дедлайн|deadline|вільн[іи]\s+країн|зайнят[іи]\s+країн|список\s+країн|реєстраці[яї]|подати\s+заявк|прийом\s+заяв|офіційний\s+плейлист|жеребкуван|порядок\s+виступ)/i.test(
@@ -1112,6 +1117,7 @@ type TableResultKind = 'final' | 'semi' | 'jury' | 'tele' | 'unknown';
 
 interface ParsedTableSong extends ParsedTelegramSong {
   tableKind?: TableResultKind;
+  plainBlackFlag?: boolean;
 }
 
 function detectTableKind(headerText: string): TableResultKind {
@@ -1167,7 +1173,7 @@ function isScoreOnlyTail(body: string, country?: { code: string; uk: string; en:
 
 function extractLinePoints(
   body: string,
-  options?: { country?: { code: string; uk: string; en: string }; allowLoosePoints?: boolean }
+  options?: { country?: { code: string; uk: string; en: string }; allowLoosePoints?: boolean; disableTrailingPoints?: boolean }
 ): {
   points?: number;
   juryPoints?: number;
@@ -1212,7 +1218,7 @@ function extractLinePoints(
     if (ptsM) {
       const val = Number(ptsM[1]);
       if (val >= 0 && val <= 1500) points = val;
-    } else {
+    } else if (!options?.disableTrailingPoints) {
       const trailingNum = outsideParens.match(/(?:[—–|:]|\s-\s)\s*(\d{1,4})\s*$/);
       if (trailingNum) {
         const val = Number(trailingNum[1]);
@@ -1225,7 +1231,7 @@ function extractLinePoints(
   }
 
   // 4. Compact score-only formats without "балів" (e.g. "1🇺🇦-200", "2🇬🇧-150", "1. Україна 200")
-  if (points === undefined) {
+  if (points === undefined && !options?.disableTrailingPoints) {
     const tailNum = isScoreOnlyTail(outsideParens, options?.country);
     if (tailNum !== null) {
       const val = Number(tailNum);
@@ -1311,15 +1317,40 @@ function parseResultsTableLines(input: {
       continue;
     }
 
-    const country = findCountryMatch(body);
+    const isPlainBlackFlag =
+      !flagEmojiToCode(body) && /\u{1F3F4}(?![\u{E0061}-\u{E007A}])/u.test(body);
+    const country =
+      findCountryMatch(body) ||
+      (isPlainBlackFlag ? { code: 'XX', uk: 'Учасник', en: 'Entry' } : null);
     if (!country) continue;
-    if (rank === undefined && !flagEmojiToCode(body)) continue;
+    if (rank === undefined && !flagEmojiToCode(body) && !isPlainBlackFlag) continue;
 
     const allowLoosePoints =
       !isParticipantsList &&
       (tableKind === 'final' || tableKind === 'semi' || tableKind === 'jury' || tableKind === 'tele') &&
-      !/\s-\s/.test(stripFlags(body).replace(/\s-\s\d{1,4}\s*$/, ''));
-    const extracted = extractLinePoints(body, { country, allowLoosePoints });
+      !/\s[-‐‑−]\s/.test(stripFlags(body).replace(/\s[-‐‑−]\s\d{1,4}\s*$/, ''));
+    const isStrictCountryScoreRow = (() => {
+      if (!country || isPlainBlackFlag) return false;
+      const bare = stripFlags(body).replace(/#\S+/g, '').trim();
+      const leftOfScore = bare.match(/^([\p{L}\s.’'()-]{0,40}?)(?:[—–|:-]|\s)\s*\d{1,4}\s*$/u);
+      if (!leftOfScore) return false;
+      const prefix = leftOfScore[1].trim();
+      if (!prefix) return Boolean(flagEmojiToCode(body));
+      const matched = findCountryMatch(prefix);
+      return Boolean(
+        matched &&
+          matched.code === country.code &&
+          prefix.length <= Math.max(matched.uk.length, matched.en.length) + 8
+      );
+    })();
+    const extracted = isPlainBlackFlag
+      ? { points: undefined, juryPoints: undefined, telePoints: undefined, usedTrailingLoose: false }
+      : extractLinePoints(body, {
+          country,
+          allowLoosePoints,
+          disableTrailingPoints:
+            isParticipantsList || (tableKind === 'unknown' && !hasAnyPointsWord && !isStrictCountryScoreRow),
+        });
     let juryPoints = extracted.juryPoints;
     let telePoints = extracted.telePoints;
     let points = extracted.points;
@@ -1333,14 +1364,23 @@ function parseResultsTableLines(input: {
     }
 
     let cleaned = stripFlags(body)
+      .replace(/[\u2010\u2011\u2012\u2212\u2043]/g, '-')
       .replace(/\([^)]*\)/g, '')
       .replace(/(?:журі|jury|глядач(?:і|ів)|теле(?:голос(?:ування)?)?|televote|tele)\s*[:—–=-]?\s*\d{1,4}\s*(?:балів|бали|бал|б\.|points|pts)?/gi, '')
       .replace(/\d{1,4}\s*\+\s*\d{1,4}\s*=\s*\d{1,4}/g, '')
       .replace(/(\d{1,4})\s*(?:балів|бали|бал|б\.|очок|points|pts|p\.)(?![\p{L}\p{N}])/giu, '')
-      .replace(/(?:[—–|:]|\s-\s)\s*\d{1,4}\s*$/, '')
       .replace(/#\S+/g, '')
       .replace(/^[\s—–:-]+|[\s—–:-]+$/g, '')
       .trim();
+
+    // Only strip a trailing bare number when it was actually parsed as points
+    // (otherwise numeric song titles like "Artist - 123" or "Arctic Monkeys - 505" get wiped!)
+    if (points !== undefined || juryPoints !== undefined || telePoints !== undefined) {
+      cleaned = cleaned
+        .replace(/(?:[—–|:]|\s-\s)\s*\d{1,4}\s*$/, '')
+        .replace(/^[\s—–:-]+|[\s—–:-]+$/g, '')
+        .trim();
+    }
 
     if (extracted.usedTrailingLoose && points !== undefined) {
       cleaned = cleaned
@@ -1356,7 +1396,10 @@ function parseResultsTableLines(input: {
 
     let artist = '';
     let songTitle = '';
-    const nonCountryParts = parts.filter((p) => {
+    const nonCountryParts = parts.filter((p, idx) => {
+      if (isPlainBlackFlag) return true;
+      // Never delete the second half of a 2-part "Artist - Song" row even if the song equals the country name
+      if (parts.length === 2 && idx === 1) return true;
       const m = findCountryMatch(p);
       return !(m && m.code === country.code && p.length <= Math.max(m.uk.length, m.en.length) + 8);
     });
@@ -1365,12 +1408,26 @@ function parseResultsTableLines(input: {
       artist = nonCountryParts[0];
       songTitle = cleanTrackSegment(nonCountryParts.slice(1).join(' - '));
     } else if (nonCountryParts.length === 1) {
-      const splitInner = nonCountryParts[0].split(/\s*-\s*/).map((p) => p.trim()).filter(Boolean);
+      const single = nonCountryParts[0];
+      const splitInner = single.split(/\s*-\s*/).map((p) => p.trim()).filter(Boolean);
+      const quotedMatch = single.match(/^(.+?)\s+[«"“„]([^»"”]+)[»"”]\s*$/);
+      const colonMatch = single.match(/^(.+?)\s*:\s+(.+)$/);
+      const slashMatch = single.match(/^(.+?)\s+\/\s+(.+)$/);
+
       if (splitInner.length >= 2) {
         artist = splitInner[0];
         songTitle = cleanTrackSegment(splitInner.slice(1).join(' - '));
+      } else if (quotedMatch) {
+        artist = quotedMatch[1].trim();
+        songTitle = cleanTrackSegment(quotedMatch[2]);
+      } else if (colonMatch) {
+        artist = colonMatch[1].trim();
+        songTitle = cleanTrackSegment(colonMatch[2]);
+      } else if (slashMatch) {
+        artist = slashMatch[1].trim();
+        songTitle = cleanTrackSegment(slashMatch[2]);
       } else {
-        artist = nonCountryParts[0];
+        artist = single;
         songTitle = 'Заявка сезону';
       }
     } else if (points !== undefined || juryPoints !== undefined || telePoints !== undefined || rank !== undefined) {
@@ -1378,6 +1435,11 @@ function parseResultsTableLines(input: {
       artist = '—';
       songTitle = 'Участь сезону';
     } else {
+      continue;
+    }
+
+    // Never emit a plain black flag row unless we got a real artist and song title
+    if (isPlainBlackFlag && (artist === '—' || isPlaceholderSongTitle(songTitle))) {
       continue;
     }
 
@@ -1398,6 +1460,7 @@ function parseResultsTableLines(input: {
       telePoints,
       publishedAt: input.publishedAt,
       tableKind,
+      plainBlackFlag: isPlainBlackFlag || undefined,
     });
   }
 
@@ -1410,7 +1473,7 @@ function parseResultsTableLines(input: {
       r.artist !== '—' &&
       !isPlaceholderSongTitle(r.songTitle) &&
       !isStructuralNoiseField(r.artist) &&
-      !isStructuralNoiseField(r.songTitle)
+      !isStructuralNoiseField(r.songTitle, true)
   ).length;
   const hasExplicitFinalHeader = /загальн[іа]\s+результат|підсумк|фінальн[іа]\s+таблиц|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу)|grand\s+final\s+results/i.test(
     headerSlice
@@ -1436,7 +1499,7 @@ function parseResultsTableLines(input: {
       (r.artist !== '—' &&
         !isPlaceholderSongTitle(r.songTitle) &&
         !isStructuralNoiseField(r.artist) &&
-        !isStructuralNoiseField(r.songTitle))
+        !isStructuralNoiseField(r.songTitle, true))
   );
   // In participant lists without scores, numbers 1..20 are running order, NOT final placement rank
   if (rowsWithScore === 0) {
@@ -1759,17 +1822,40 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
     }
   }
 
-  // Finalize: fill points from jury+tele where needed, discard orphan junk rows, strip internal tableKind
+  // Deterministic reconciliation for plain black flag (🏴) rows whose subdivision tag was stripped
+  // by clipboard copy: only merge when a season has EXACTLY 1 plain 🏴 row and EXACTLY 1 unmatched ENG/SCT/WLS row.
+  const subCodes = new Set(['ENG', 'SCT', 'WLS']);
+  const seasonsWithBlackFlag = new Set(
+    songs.filter((s) => s.plainBlackFlag && s.season).map((s) => s.season as string)
+  );
+  for (const sKey of seasonsWithBlackFlag) {
+    const blackRows = songs.filter((s) => s.plainBlackFlag && s.season === sKey);
+    const missingSubRows = songs.filter(
+      (s) =>
+        s.season === sKey &&
+        !s.plainBlackFlag &&
+        subCodes.has(s.countryCode) &&
+        (s.artist === '—' || isPlaceholderSongTitle(s.songTitle))
+    );
+    if (blackRows.length === 1 && missingSubRows.length === 1) {
+      missingSubRows[0].artist = blackRows[0].artist;
+      missingSubRows[0].songTitle = blackRows[0].songTitle;
+    }
+  }
+
+  // Finalize: fill points from jury+tele where needed, discard orphan junk rows, strip internal fields
   const finalizedSongs: ParsedTelegramSong[] = songs
     .filter((s) => {
+      if (s.plainBlackFlag) return false;
       const hasScore = s.points !== undefined || s.juryPoints !== undefined || s.telePoints !== undefined || s.rank !== undefined;
       if (s.countryCode === 'XX' && !hasScore && (isPlaceholderSongTitle(s.songTitle) || s.artist === '—' || s.artist === 'Невідомий артист')) {
         return false;
       }
       return true;
     })
-    .map(({ tableKind: _tk, ...rest }) => {
+    .map(({ tableKind: _tk, plainBlackFlag: _pb, ...rest }) => {
       void _tk;
+      void _pb;
       if (rest.points === undefined) {
         if (rest.juryPoints !== undefined || rest.telePoints !== undefined) {
           rest.points = (rest.juryPoints || 0) + (rest.telePoints || 0);
