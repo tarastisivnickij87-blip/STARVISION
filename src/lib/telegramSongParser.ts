@@ -997,7 +997,13 @@ function flattenExportText(raw: TelegramExportMessage['text']): string {
 }
 
 const SECTION_HEADER_START_RE =
-  /(?=(?:all\s+participants|(?<![a-z])participants|усі\s+учасники|всі\s+учасники|список\s+учасників|(?<![a-z])results(?:\s+of)?(?=\s|$|[:—–-])|загальн[іа]\s+результат|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу|сезону|журі|глядачів|star\s*vision)|фінальн[іа]\s+результат|підсумки\s+(?:фіналу|сезону|star\s*vision)))/giu;
+  /(?=(?:all\s+participants|(?<!all\s)(?<![a-z])participants|усі\s+учасники|всі\s+учасники|список\s+учасників|(?<![a-z])results(?:\s+of)?(?=\s|$|[:—–-])|загальн[іа]\s+результат|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу|сезону|журі|глядачів|star\s*vision)|фінальн[іа]\s+результат|підсумки\s+(?:фіналу|сезону|star\s*vision)|(?:^|\n)\s*(?:результати|підсумки)(?=\s*(?:$|[:—–-]|\n|star\s*vision|sv|фінал|півфінал|гранд|сезон|журі|глядач))))/giu;
+
+const STANDALONE_SEASON_HEADER_LINE_RE =
+  /^(?:🏆|🎶|🎤|⭐|✨|🎃|🎄|#)*\s*(?:super\s*star\s*vision|star\s*vision|sv)\s*[:#№|/_\s-]*0?\d{1,2}(?:\s+[\p{L}\d"'-]{1,20}){0,3}\s*$/iu;
+
+const HEADER_INTRO_LINE_RE =
+  /(?:all\s+participants|participants|усі\s+учасники|всі\s+учасники|список\s+учасників|results|результат|підсумки|фінал|півфінал|гранд)/i;
 
 /**
  * Restores line breaks when Telegram exports/pastes collapse multiple entries or sections
@@ -1012,15 +1018,15 @@ function normalizeInlineEntriesAndSplitSections(rawText: string): string[] {
 
   if (!t.trim()) return [];
 
-  // Put a newline before section headers glued to previous line (e.g. "...buResults STARVISION 04")
+  // Put a newline before section headers glued to previous line (e.g. "...buResults STARVISION 04", "...балиРезультати:")
   t = t.replace(
-    /([^\n])\s*(?=(?:all\s+participants|participants\s+(?:star\s*vision|sv)|усі\s+учасники|всі\s+учасники|список\s+учасників|results\s+(?:star\s*vision|sv|of\s+star\s*vision|final)|загальн[іа]\s+результат|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу|star\s*vision)|підсумки\s+(?:фіналу|star\s*vision)))/giu,
+    /([^\n])\s*(?=(?:all\s+participants|(?<!all\s)participants\s+(?:star\s*vision|sv)|усі\s+учасники|всі\s+учасники|список\s+учасників|results\s*(?:[:—–-]|star\s*vision|sv|of\s+star\s*vision|final)|загальн[іа]\s+результат|результати\s*(?:[:—–-]|фіналу|півфіналу|гранд[\s-]*фіналу|star\s*vision)|підсумки\s*(?:[:—–-]|фіналу|star\s*vision)))/giu,
     '$1\n'
   );
 
   // Separate glued season number + first entry (e.g. "STARVISION 041.🇧🇬" -> "STARVISION 04\n1.🇧🇬")
   t = t.replace(
-    /((?:super\s*star\s*vision|star\s*vision|sv)\s*(?:0\d|\d{1,2}?))(\d{1,2}\s*[.)/:|-]?\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}))/giu,
+    /((?:super\s*star\s*vision|star\s*vision|sv)\s*(?:0\d|1\d|\d{1,2}?))(\d{1,2}\s*[.)/:|-]?\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}))/giu,
     '$1\n$2'
   );
 
@@ -1030,6 +1036,11 @@ function normalizeInlineEntriesAndSplitSections(rawText: string): string[] {
   // Separate glued numbered flag entries (e.g. "...сумна3.🇬🇧 Miley", "...224 бали 2🇸🇲-201 бали")
   t = t.replace(
     /([^\n\s\d#])\s*(\d{1,2}\s*[.)/:|-]?\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}))/gu,
+    '$1\n$2'
+  );
+  // Separate flag entries preceded by a score number without "балів" (e.g. "1🇺🇦-200 2🇬🇧-150")
+  t = t.replace(
+    /(\d{1,4})\s+(\d{1,2}\s*[.)/:|-]?\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}))/gu,
     '$1\n$2'
   );
   t = t.replace(
@@ -1044,12 +1055,38 @@ function normalizeInlineEntriesAndSplitSections(rawText: string): string[] {
   t = t.replace(/([^\n])\s*(?=[0-9]\uFE0F?\u20E3)/gu, '$1\n');
 
   // Split into separate chunks at each section header so multi-season messages never collide
-  const rawChunks = t
+  const headerChunks = t
     .split(SECTION_HEADER_START_RE)
     .map((c) => c.trim())
     .filter(Boolean);
 
-  return rawChunks.length > 0 ? rawChunks : [t.trim()];
+  // Additionally split whenever a standalone "STARVISION XX" header starts a new season block
+  const finalChunks: string[] = [];
+  for (const chunk of headerChunks) {
+    const lines = chunk.split('\n');
+    let current: string[] = [];
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      const prevNonEmpty = [...current].reverse().find((l) => l.trim().length > 0) || '';
+      const startsNewSeason =
+        line.length > 0 &&
+        current.length > 0 &&
+        STANDALONE_SEASON_HEADER_LINE_RE.test(line) &&
+        !HEADER_INTRO_LINE_RE.test(prevNonEmpty) &&
+        !flagEmojiToCode(line);
+      if (startsNewSeason) {
+        const block = current.join('\n').trim();
+        if (block) finalChunks.push(block);
+        current = [lines[i]];
+      } else {
+        current.push(lines[i]);
+      }
+    }
+    const tail = current.join('\n').trim();
+    if (tail) finalChunks.push(tail);
+  }
+
+  return finalChunks.length > 0 ? finalChunks : [t.trim()];
 }
 
 export interface TelegramExportParseResult {
@@ -1101,14 +1138,46 @@ function detectTableKind(headerText: string): TableResultKind {
  * "1. 🇺🇦 Україна — Kalush - Stefania — 120 + 140 = 260"
  * "2. Франція — 215 (105/110)"
  */
-function extractLinePoints(body: string): {
+function isScoreOnlyTail(body: string, country?: { code: string; uk: string; en: string }): string | null {
+  const stripped = stripFlags(body)
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/#\S+/g, ' ')
+    .trim();
+  if (!country) return null;
+  // Remove leading/inline exact country name so only separator + number remains
+  const escUk = country.uk.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const escEn = country.en.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const withoutCountry = stripped
+    .replace(new RegExp(`^\\s*(?:${escUk}|${escEn}|англи[яї]|англі[яї]|велика\\s+британі[яї]|британі[яї]|сша|пд\\.?\\s*коре[яї]|південна\\s+коре[яї]|півн\\.?\\s*македоні[яї]|північна\\s+македоні[яї])\\b`, 'iu'), '')
+    .trim();
+  const m = withoutCountry.match(/^(?:[—–|:-]\s*)?(\d{1,4})\s*$/);
+  if (m) return m[1];
+  // Fallback: if body had a flag and country lookup used an alias not listed above (e.g. "1. 🇦🇪 ОАЕ - 120" or "1🇺🇦-200")
+  if (flagEmojiToCode(body)) {
+    const afterFlag = stripFlags(body).trim();
+    const aliasOnly = afterFlag.match(/^[\p{L}\s.’'()-]{0,28}[—–|:-]\s*(\d{1,4})\s*$/u);
+    if (aliasOnly && !/\s-\s/.test(afterFlag.slice(0, afterFlag.lastIndexOf(aliasOnly[1])))) {
+      return aliasOnly[1];
+    }
+    const bareFlagNum = afterFlag.match(/^(\d{1,4})\s*$/);
+    if (bareFlagNum) return bareFlagNum[1];
+  }
+  return null;
+}
+
+function extractLinePoints(
+  body: string,
+  options?: { country?: { code: string; uk: string; en: string }; allowLoosePoints?: boolean }
+): {
   points?: number;
   juryPoints?: number;
   telePoints?: number;
+  usedTrailingLoose?: boolean;
 } {
   let juryPoints: number | undefined;
   let telePoints: number | undefined;
   let points: number | undefined;
+  let usedTrailingLoose = false;
 
   // 1. Explicit jury / televote numbers inside parens or text
   const juryM = body.match(/(?:журі|jury|ж\.?)\s*[:—–=-]?\s*(\d{1,4})(?![\p{L}\p{N}])/iu);
@@ -1155,11 +1224,32 @@ function extractLinePoints(body: string): {
     }
   }
 
+  // 4. Compact score-only formats without "балів" (e.g. "1🇺🇦-200", "2🇬🇧-150", "1. Україна 200")
+  if (points === undefined) {
+    const tailNum = isScoreOnlyTail(outsideParens, options?.country);
+    if (tailNum !== null) {
+      const val = Number(tailNum);
+      if (val >= 0 && val <= 1500 && !(val >= 2015 && val <= 2035)) {
+        points = val;
+        usedTrailingLoose = true;
+      }
+    } else if (options?.allowLoosePoints) {
+      const looseM = outsideParens.match(/(?:[—–|:-]|\s)(\d{1,4})\s*$/);
+      if (looseM) {
+        const val = Number(looseM[1]);
+        if (val >= 0 && val <= 1500 && !(val >= 2015 && val <= 2035)) {
+          points = val;
+          usedTrailingLoose = true;
+        }
+      }
+    }
+  }
+
   if (points === undefined && juryPoints !== undefined && telePoints !== undefined) {
     points = juryPoints + telePoints;
   }
 
-  return { points, juryPoints, telePoints };
+  return { points, juryPoints, telePoints, usedTrailingLoose };
 }
 
 /**
@@ -1225,7 +1315,11 @@ function parseResultsTableLines(input: {
     if (!country) continue;
     if (rank === undefined && !flagEmojiToCode(body)) continue;
 
-    const extracted = extractLinePoints(body);
+    const allowLoosePoints =
+      !isParticipantsList &&
+      (tableKind === 'final' || tableKind === 'semi' || tableKind === 'jury' || tableKind === 'tele') &&
+      !/\s-\s/.test(stripFlags(body).replace(/\s-\s\d{1,4}\s*$/, ''));
+    const extracted = extractLinePoints(body, { country, allowLoosePoints });
     let juryPoints = extracted.juryPoints;
     let telePoints = extracted.telePoints;
     let points = extracted.points;
@@ -1238,7 +1332,7 @@ function parseResultsTableLines(input: {
       points = undefined;
     }
 
-    const cleaned = stripFlags(body)
+    let cleaned = stripFlags(body)
       .replace(/\([^)]*\)/g, '')
       .replace(/(?:журі|jury|глядач(?:і|ів)|теле(?:голос(?:ування)?)?|televote|tele)\s*[:—–=-]?\s*\d{1,4}\s*(?:балів|бали|бал|б\.|points|pts)?/gi, '')
       .replace(/\d{1,4}\s*\+\s*\d{1,4}\s*=\s*\d{1,4}/g, '')
@@ -1247,6 +1341,13 @@ function parseResultsTableLines(input: {
       .replace(/#\S+/g, '')
       .replace(/^[\s—–:-]+|[\s—–:-]+$/g, '')
       .trim();
+
+    if (extracted.usedTrailingLoose && points !== undefined) {
+      cleaned = cleaned
+        .replace(new RegExp(`(?:[—–|:-]|\\s+)?${points}\\s*$`), '')
+        .replace(/^[\s—–:-]+|[\s—–:-]+$/g, '')
+        .trim();
+    }
 
     const parts = cleaned
       .split(/\s*[—–|]\s*|\s+-\s+/)
@@ -1338,8 +1439,14 @@ function parseResultsTableLines(input: {
         !isStructuralNoiseField(r.songTitle))
   );
   // In participant lists without scores, numbers 1..20 are running order, NOT final placement rank
-  if (isParticipantsList || rowsWithScore === 0) {
+  if (rowsWithScore === 0) {
     return cleanRows.map((r) => ({ ...r, rank: undefined, tableKind: 'unknown' as TableResultKind }));
+  }
+  if (isParticipantsList) {
+    return cleanRows.map((r) => {
+      const hasScore = r.points !== undefined || r.juryPoints !== undefined || r.telePoints !== undefined;
+      return hasScore ? r : { ...r, rank: undefined, tableKind: 'unknown' as TableResultKind };
+    });
   }
   return cleanRows;
 }

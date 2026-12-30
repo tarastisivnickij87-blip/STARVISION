@@ -761,9 +761,13 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
                             <div className="font-tabular font-bold text-[var(--accent)]">
                               {group.songs.length} уч.
                             </div>
-                            {withPoints > 0 && (
+                            {withPoints > 0 ? (
                               <div className="text-[10px] font-tabular text-[var(--ok)]">
                                 {withPoints} з балами
+                              </div>
+                            ) : (
+                              <div className="text-[10px] font-tabular text-[var(--warn)]">
+                                без результатів
                               </div>
                             )}
                           </div>
