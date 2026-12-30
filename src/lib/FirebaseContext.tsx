@@ -808,15 +808,23 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           } else {
             const ptsNew = normalizedSong.points ?? (normalizedSong.juryPoints ?? 0) + (normalizedSong.telePoints ?? 0);
             const ptsPrev = prev.points ?? (prev.juryPoints ?? 0) + (prev.telePoints ?? 0);
+            const isPhArtist = (v: string) =>
+              !v || /^(?:—|–|-|артист|учасник|виконавець|невідомий артист|artist|entry)$/i.test(v.trim());
+            const isPhSong = (v: string) =>
+              !v || /^(?:—|–|-|пісня|нова заявка|заявка сезону|участь сезону|виступ у фіналі|song|track|entry)$/i.test(v.trim());
             bestByKey.set(dedupeKey, {
               ...prev,
               ...normalizedSong,
-              artist: !/^(артист|учасник|виконавець)$/i.test(normalizedSong.artist)
+              artist: !isPhArtist(normalizedSong.artist)
                 ? normalizedSong.artist
-                : prev.artist,
-              songTitle: !/^(пісня|нова заявка|виступ у фіналі)$/i.test(normalizedSong.songTitle)
+                : isPhArtist(prev.artist)
+                  ? normalizedSong.artist
+                  : prev.artist,
+              songTitle: !isPhSong(normalizedSong.songTitle)
                 ? normalizedSong.songTitle
-                : prev.songTitle,
+                : isPhSong(prev.songTitle)
+                  ? normalizedSong.songTitle
+                  : prev.songTitle,
               rank: normalizedSong.rank ?? prev.rank,
               points: Math.max(ptsNew, ptsPrev) || undefined,
               juryPoints: normalizedSong.juryPoints ?? prev.juryPoints,

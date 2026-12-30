@@ -979,9 +979,9 @@ function sanitizeStandingsList(
   standings: FirestoreArchive['standings']
 ): FirestoreArchive['standings'] {
   const isPlaceholderArtist = (val: string) =>
-    !val || /^(артист|учасник|виконавець|невідомий артист|artist|entry)$/i.test(val.trim());
+    !val || /^(?:—|–|-|артист|учасник|виконавець|невідомий артист|artist|entry)$/i.test(val.trim());
   const isPlaceholderSong = (val: string) =>
-    !val || /^(пісня|нова заявка|song|track|entry|виступ у фіналі)$/i.test(val.trim());
+    !val || /^(?:—|–|-|пісня|нова заявка|заявка сезону|участь сезону|song|track|entry|виступ у фіналі)$/i.test(val.trim());
 
   const mergedByCode = new Map<string, FirestoreArchive['standings'][number]>();
   const ordered: FirestoreArchive['standings'] = [];

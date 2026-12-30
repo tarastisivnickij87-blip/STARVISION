@@ -4762,7 +4762,7 @@ function flagEmojiToCode(text) {
   return /^[A-Z]{2}$/.test(rawCode) ? normalizeIsoAlpha2(rawCode) : null;
 }
 function stripFlags(text) {
-  return text.replace(/\u{1F3F4}[\u{E0061}-\u{E007A}]{2,6}\u{E007F}/gu, "").replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, "");
+  return text.replace(/\u{1F3F4}[\u{E0061}-\u{E007A}]{2,6}\u{E007F}/gu, "").replace(/\u{1F3F4}/gu, "").replace(/[\u{1F1E6}-\u{1F1FF}]{2}/gu, "");
 }
 function findCountryMatch(text) {
   if (!text || !text.trim()) return null;
@@ -4967,12 +4967,16 @@ function extractHashtagEntry(text) {
 function cleanTrackSegment(s) {
   return s.replace(/(?:\s+|(?<=[\p{L}]))\d{1,2}\/\s*(?:\d{1,2}|\?)\s*$/u, "").replace(/^[«"'„]+|[»"'“]+$/g, "").trim();
 }
-function isStructuralNoiseField(raw) {
+function isStructuralNoiseField(raw, allowNumeric = false) {
   const s = (raw || "").trim();
   if (!s) return true;
   if (s.length < 1 || s.length > 90) return true;
   if (/https?:\/\/|www\.|t\.me\/|@[a-z0-9_]{3,}/i.test(s)) return true;
-  if (/^[\d\s.,:;!?()[\]{}/\\|_+=*~`'"«»“„—–-]+$/.test(s)) return true;
+  if (allowNumeric) {
+    if (/^[^\p{L}\p{N}]+$/u.test(s)) return true;
+  } else if (/^[\d\s.,:;!?()[\]{}/\\|_+=*~`'"«»“„—–-]+$/.test(s)) {
+    return true;
+  }
   if (/^\d{1,2}:\d{2}(?:\s|$)/.test(s)) return true;
   if (/(?:голосуван(?:ня)?\s+(?:відкрит|закрит|триває|завершен)|дедлайн|deadline|вільн[іи]\s+країн|зайнят[іи]\s+країн|список\s+країн|реєстраці[яї]|подати\s+заявк|прийом\s+заяв|офіційний\s+плейлист|жеребкуван|порядок\s+виступ)/i.test(
     s

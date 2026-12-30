@@ -1002,7 +1002,7 @@ function flattenExportText(raw: TelegramExportMessage['text']): string {
 }
 
 const SECTION_HEADER_START_RE =
-  /(?=(?:all\s+participants|(?<!all\s)(?<![a-z])participants|усі\s+учасники|всі\s+учасники|список\s+учасників|(?<![a-z])results(?:\s+of)?(?=\s|$|[:—–-])|загальн[іа]\s+результат|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу|сезону|журі|глядачів|star\s*vision)|фінальн[іа]\s+результат|підсумки\s+(?:фіналу|сезону|star\s*vision)|(?:^|\n)\s*(?:результати|підсумки)(?=\s*(?:$|[:—–-]|\n|star\s*vision|sv|фінал|півфінал|гранд|сезон|журі|глядач))))/giu;
+  /(?=(?:all\s+participants|(?<!all\s)(?<![a-z])participants|усі\s+учасники|всі\s+учасники|список\s+учасників|(?:^|\n)\s*results(?:\s+of)?(?=\s|$|[:—–-])|загальн[іа]\s+результат|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу|сезону|журі|глядачів|star\s*vision)|фінальн[іа]\s+результат|підсумки\s+(?:фіналу|сезону|star\s*vision)|(?:^|\n)\s*(?:результати|підсумки)(?=\s*(?:$|[:—–-]|\n|star\s*vision|sv|фінал|півфінал|гранд|сезон|журі|глядач))))/giu;
 
 const STANDALONE_SEASON_HEADER_LINE_RE =
   /^(?:🏆|🎶|🎤|⭐|✨|🎃|🎄|#)*\s*(?:super\s*star\s*vision|star\s*vision|sv)\s*[:#№|/_\s-]*0?\d{1,2}(?:\s+[\p{L}\d"'-]{1,20}){0,3}\s*$/iu;
@@ -1277,13 +1277,25 @@ function parseResultsTableLines(input: {
     .filter(Boolean);
   if (lines.length < 3) return [];
 
-  const isDrawList = /жеребкуван|порядков[іи]\s+номер|running\s+order|\bdraw\b|порядок\s+виступ/i.test(input.text);
+  const firstEntryIdx = lines.findIndex(
+    (l) =>
+      /^(?:🥇|🥈|🥉|🏆|#)?\s*\d{1,2}(?:\s*[.):/|-]|\s*(?:[\u{1F1E6}-\u{1F1FF}]{2}|\u{1F3F4}))/u.test(l) ||
+      /^[🥇🥈🥉]/u.test(l) ||
+      (Boolean(flagEmojiToCode(l)) && /[-—–:|\d]/.test(l))
+  );
+  const headerSlice = (
+    firstEntryIdx > 0
+      ? lines.slice(0, firstEntryIdx)
+      : firstEntryIdx === 0
+        ? []
+        : lines.slice(0, 3)
+  ).join(' ');
+  const isDrawList = /жеребкуван|порядков[іи]\s+номер|running\s+order|\bdraw\b|порядок\s+виступ/i.test(headerSlice);
   const hasAnyPointsWord = /\d{1,4}\s*(?:балів|бали|бал|б\.|очок|points|pts|p\.)/i.test(input.text);
   if (isDrawList && !hasAnyPointsWord) {
     return [];
   }
 
-  const headerSlice = lines.slice(0, 3).join(' ');
   const isParticipantsList =
     /(?:all\s+participants|participants|усі\s+учасники|всі\s+учасники|список\s+учасників|учасники\s+(?:сезон|фіналу|конкурсу|star\s*vision)|line[\s-]*up|entries)/i.test(
       headerSlice
@@ -1754,6 +1766,22 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
       }
 
       if (tableSongs.length > 0) {
+        // If earlier participant rows had no season yet (e.g. "ALL PARTICIPANTS" without "STARVISION 01")
+        // and this Results table just revealed the season label, backfill & merge those matching rows!
+        if (meta.season) {
+          const tableCountryCodes = new Set(tableSongs.map((t) => t.countryCode).filter((c) => c !== 'XX'));
+          const unassigned = songs.filter(
+            (s) => !s.season && !s.plainBlackFlag && s.artist !== '—' && !isPlaceholderSongTitle(s.songTitle)
+          );
+          const overlap = unassigned.filter((s) => tableCountryCodes.has(s.countryCode));
+          if (overlap.length >= 2 || (unassigned.length >= 3 && overlap.length === unassigned.length)) {
+            for (const row of unassigned) {
+              if (tableCountryCodes.has(row.countryCode)) {
+                row.season = meta.season;
+              }
+            }
+          }
+        }
         for (const s of tableSongs) upsertSong(s);
         anyChunkMatched = true;
         continue;
