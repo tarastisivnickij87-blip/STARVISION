@@ -622,15 +622,34 @@ function cleanTrackSegment(s: string): string {
     .trim();
 }
 
-function isNoiseFieldValue(raw: string): boolean {
+/**
+ * Lightweight validator for rows inside confirmed multi-line tables (e.g. ALL PARTICIPANTS / Results).
+ * Keeps real songs like "Дякую", "Правила", "Привіт", "Новини" while still rejecting URLs, mentions,
+ * timestamps, pure punctuation, and obvious service/voting instructions.
+ */
+function isStructuralNoiseField(raw: string): boolean {
   const s = (raw || '').trim();
   if (!s) return true;
-  if (s.length < 2 || s.length > 85) return true;
+  if (s.length < 1 || s.length > 90) return true;
   if (/https?:\/\/|www\.|t\.me\/|@[a-z0-9_]{3,}/i.test(s)) return true;
   if (/^[\d\s.,:;!?()[\]{}/\\|_+=*~`'"«»“„—–-]+$/.test(s)) return true;
   if (/^\d{1,2}:\d{2}(?:\s|$)/.test(s)) return true;
   if (
-    /(?:голосуван|голосуй|проголосуй|опитуван|дедлайн|deadline|відкрито|закрито|зайнят[іи]|вільн[іи]\s+країн|список\s+країн|реєстрац|прийом\s+заяв|подати\s+заяв|правил[ао]|плейлист|playlist|spotify|youtube|трансляц|початок\s+ефір|старт\s+шоу|нагаду|дякую|вітаємо|вітаю|всім\s+привіт|^привіт|увага!?$|оголошен|новин[иа]|анонс|тизер|рекап|recap|жеребкуван|порядок\s+виступ|дискваліфік|підписуй|репост|коментар|обговорен|не\s+забудьте|хто\s+пройде|хто\s+переможе|інтервал|ведуч[іи]|встигн|перелік)/i.test(
+    /(?:голосуван(?:ня)?\s+(?:відкрит|закрит|триває|завершен)|дедлайн|deadline|вільн[іи]\s+країн|зайнят[іи]\s+країн|список\s+країн|реєстраці[яї]|подати\s+заявк|прийом\s+заяв|офіційний\s+плейлист|жеребкуван|порядок\s+виступ)/i.test(
+      s
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function isNoiseFieldValue(raw: string): boolean {
+  const s = (raw || '').trim();
+  if (isStructuralNoiseField(s)) return true;
+  if (s.length < 2) return true;
+  if (
+    /(?:голосуван|голосуй|проголосуй|опитуван|відкрито|закрито|зайнят[іи]|реєстрац|правил[ао]|плейлист|playlist|spotify|youtube|трансляц|початок\s+ефір|старт\s+шоу|нагаду|дякую|вітаємо|вітаю|всім\s+привіт|^привіт|увага!?$|оголошен|новин[иа]|анонс|тизер|рекап|recap|дискваліфік|підписуй|репост|коментар|обговорен|не\s+забудьте|хто\s+пройде|хто\s+переможе|інтервал|ведуч[іи]|встигн|перелік)/i.test(
       s
     )
   ) {
@@ -1231,8 +1250,8 @@ function parseResultsTableLines(input: {
     (r) =>
       r.artist !== '—' &&
       !isPlaceholderSongTitle(r.songTitle) &&
-      !isNoiseFieldValue(r.artist) &&
-      !isNoiseFieldValue(r.songTitle)
+      !isStructuralNoiseField(r.artist) &&
+      !isStructuralNoiseField(r.songTitle)
   ).length;
   const hasExplicitFinalHeader = /загальн[іа]\s+результат|підсумк|фінальн[іа]\s+таблиц|результати\s+(?:фіналу|півфіналу|гранд[\s-]*фіналу)|grand\s+final\s+results/i.test(
     headerSlice
@@ -1245,16 +1264,8 @@ function parseResultsTableLines(input: {
   }
   if (rowsWithScore < 2 && !( (isParticipantsList || hasExplicitFinalHeader) && rowsWithRealArtistSong >= 3)) {
     // Fallback: allow clean multi-row "flag + artist - song" participant lists even without a header
-    const flaggedRealRows = results.filter(
-      (r, idx) =>
-        r.artist !== '—' &&
-        !isPlaceholderSongTitle(r.songTitle) &&
-        !isNoiseFieldValue(r.artist) &&
-        !isNoiseFieldValue(r.songTitle) &&
-        idx >= 0
-    ).length;
     const rawFlagLines = lines.filter((l) => Boolean(flagEmojiToCode(l))).length;
-    if (!(flaggedRealRows >= 3 && rawFlagLines >= 3)) {
+    if (!(rowsWithRealArtistSong >= 3 && rawFlagLines >= 3)) {
       return [];
     }
   }
@@ -1263,7 +1274,10 @@ function parseResultsTableLines(input: {
       r.points !== undefined ||
       r.juryPoints !== undefined ||
       r.telePoints !== undefined ||
-      (r.artist !== '—' && !isPlaceholderSongTitle(r.songTitle) && !isNoiseFieldValue(r.artist) && !isNoiseFieldValue(r.songTitle))
+      (r.artist !== '—' &&
+        !isPlaceholderSongTitle(r.songTitle) &&
+        !isStructuralNoiseField(r.artist) &&
+        !isStructuralNoiseField(r.songTitle))
   );
   // In participant lists without scores, numbers 1..20 are running order, NOT final placement rank
   if (isParticipantsList || rowsWithScore === 0) {
@@ -1521,6 +1535,17 @@ export function parseTelegramDesktopExport(jsonText: string): TelegramExportPars
 
     if (!isAudio && !hasNewCountryTag(text) && isAnnouncementOrNonSongPost(text)) {
       skippedBreakdown.noise += 1;
+      continue;
+    }
+
+    // Never let a multi-line flagged/numbered list fall back to single-song parsing
+    // (otherwise row 1's artist/song could be glued onto another row's flag)
+    const flagLineCount = text
+      .split('\n')
+      .filter((l) => Boolean(flagEmojiToCode(l)))
+      .length;
+    if (!isAudio && !hasNewCountryTag(text) && flagLineCount >= 3) {
+      skippedBreakdown.unmatched += 1;
       continue;
     }
 
