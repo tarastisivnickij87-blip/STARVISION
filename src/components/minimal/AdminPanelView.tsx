@@ -1,22 +1,18 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
-  Check,
   Clock,
-  Copy,
   Flag,
   HelpCircle,
   Lock,
   Palette,
   Plus,
   Radio,
-  RefreshCw,
   Save,
   Search,
   Settings,
   ShieldAlert,
   SlidersHorizontal,
-  Ticket,
   Trash2,
   Unlock,
   Users,
@@ -30,10 +26,7 @@ import {
   adminUpdateUserRole,
   archiveCurrentResults,
   deleteArchive,
-  deleteVotingCode,
   fetchUsersPrivateEmails,
-  fetchVotingCodesList,
-  generateVotingCodes,
   initializeCoreDatabase,
   isTelegramArchive,
   removeCountry,
@@ -43,7 +36,6 @@ import {
   saveThemeConfig,
   seedStarterCountries,
   toggleJuryBallotLock,
-  toggleVotingCodeRevoked,
 } from '../../lib/firestoreService';
 import { resolveCountryEntry } from '../../lib/telegramSongParser';
 import { THEME_PRESETS } from '../../lib/themes';
@@ -52,7 +44,6 @@ import {
   ComplaintStatus,
   computeFirestoreLeaderboard,
   FirestoreCountry,
-  FirestoreVotingCode,
   formatTimestamp,
   UserPublicProfile,
 } from '../../lib/firestoreTypes';
@@ -71,7 +62,6 @@ export type AdminSection =
   | 'telegram'
   | 'quizzes'
   | 'settings'
-  | 'codes'
   | 'archive';
 
 interface AdminPanelViewProps {
@@ -236,7 +226,6 @@ export function AdminPanelView({
     teleMode: config.teleMode,
     teleFixedStr: config.teleFixedDistribution.join(', '),
     teleRestrictOwnCountry: config.teleRestrictOwnCountry,
-    teleRequireCode: Boolean(config.teleRequireCode),
     teleBlockedCount: typeof config.teleBlockedCount === 'number' ? config.teleBlockedCount : 3,
     resultsPublic: config.resultsPublic,
     predictionsOpen: config.predictionsOpen !== false,
@@ -268,7 +257,6 @@ export function AdminPanelView({
       teleMode: config.teleMode,
       teleFixedStr: config.teleFixedDistribution.join(', '),
       teleRestrictOwnCountry: config.teleRestrictOwnCountry,
-      teleRequireCode: Boolean(config.teleRequireCode),
       teleBlockedCount: typeof config.teleBlockedCount === 'number' ? config.teleBlockedCount : 3,
       resultsPublic: config.resultsPublic,
       predictionsOpen: config.predictionsOpen !== false,
@@ -280,23 +268,12 @@ export function AdminPanelView({
     });
   }, [config]);
 
-  const [codes, setCodes] = useState<FirestoreVotingCode[]>([]);
-  const [codeForm, setCodeForm] = useState({
-    count: 5,
-    label: 'Глядачі фіналу',
-    homeCountryId: '',
-    customCode: '',
-  });
-  const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [archiveTitle, setArchiveTitle] = useState('');
 
   useEffect(() => {
     if (!isAdmin) return;
     if (section === 'users') {
       fetchUsersPrivateEmails().then(setEmailsMap).catch(() => undefined);
-    }
-    if (section === 'codes') {
-      fetchVotingCodesList().then(setCodes).catch(() => undefined);
     }
   }, [isAdmin, section]);
 
@@ -490,7 +467,7 @@ export function AdminPanelView({
         teleMode: settingsDraft.teleMode,
         teleFixedDistribution: parsedTele.length > 0 ? parsedTele : config.teleFixedDistribution,
         teleRestrictOwnCountry: settingsDraft.teleRestrictOwnCountry,
-        teleRequireCode: settingsDraft.teleRequireCode,
+        teleRequireCode: false,
         teleBlockedCount: settingsDraft.teleBlockedCount,
         resultsPublic: settingsDraft.resultsPublic,
         predictionsOpen: settingsDraft.predictionsOpen,
@@ -623,26 +600,6 @@ export function AdminPanelView({
     });
   };
 
-  const handleGenerateCodes = async (e: FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const created = await generateVotingCodes(codeForm);
-      setCodeForm((prev) => ({ ...prev, customCode: '' }));
-      notify('success', 'Створено коди', `Згенеровано ${created.length} код(ів).`);
-      const fresh = await fetchVotingCodesList();
-      setCodes(fresh);
-    } catch (err) {
-      notify(
-        'error',
-        'Помилка',
-        err instanceof Error ? err.message : 'Не вдалося створити коди.'
-      );
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const handleArchive = async () => {
     const { leaderboard, winner } = computeFirestoreLeaderboard(
       countries,
@@ -698,7 +655,6 @@ export function AdminPanelView({
     { id: 'settings', label: 'Налаштування', Icon: Settings },
     { id: 'users', label: 'Люди й ролі', Icon: Users, badge: directoryUsers.length },
     { id: 'countries', label: 'Країни та журі', Icon: Flag, badge: countries.length },
-    { id: 'codes', label: 'Коди глядачів', Icon: Ticket },
     { id: 'theme', label: 'Дизайн і фон', Icon: Palette },
     { id: 'telegram', label: 'Новини і TG', Icon: Radio },
     { id: 'quizzes', label: 'Вікторини', Icon: HelpCircle, badge: quizzes.length },
@@ -774,7 +730,7 @@ export function AdminPanelView({
           </button>
           <button
             type="button"
-            onClick={() => setSection('codes')}
+            onClick={() => setSection('settings')}
             className="min-card p-3.5 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
           >
             <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Телеголосування</div>
@@ -1663,12 +1619,6 @@ export function AdminPanelView({
                     hint="Голосування глядачів"
                   />
                   <ToggleSwitch
-                    checked={settingsDraft.teleRequireCode}
-                    onChange={(v) => setSettingsDraft({ ...settingsDraft, teleRequireCode: v })}
-                    label="Коди доступу теле"
-                    hint={settingsDraft.teleRequireCode ? 'Потрібні коди' : 'Вимкнено — без кодів'}
-                  />
-                  <ToggleSwitch
                     checked={settingsDraft.resultsPublic}
                     onChange={(v) => setSettingsDraft({ ...settingsDraft, resultsPublic: v })}
                     label="Публічні результати"
@@ -2277,185 +2227,6 @@ export function AdminPanelView({
               </button>
             </div>
           </form>
-        )}
-
-        {/* VOTING CODES */}
-        {section === 'codes' && (
-          <div className="space-y-5">
-            <form
-              onSubmit={handleGenerateCodes}
-              className="min-card p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
-            >
-              <div className="space-y-1">
-                <label className="text-xs text-[var(--ink-muted)]">Кількість</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={50}
-                  value={codeForm.count}
-                  onChange={(e) => setCodeForm({ ...codeForm, count: Number(e.target.value) || 1 })}
-                  className="min-input w-full px-3 py-2 text-sm font-tabular"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-[var(--ink-muted)]">Мітка</label>
-                <input
-                  type="text"
-                  value={codeForm.label}
-                  onChange={(e) => setCodeForm({ ...codeForm, label: e.target.value })}
-                  className="min-input w-full px-3 py-2 text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-[var(--ink-muted)]">Країна глядача</label>
-                <select
-                  value={codeForm.homeCountryId}
-                  onChange={(e) => setCodeForm({ ...codeForm, homeCountryId: e.target.value })}
-                  className="min-input w-full px-3 py-2 text-sm"
-                >
-                  <option value="">Будь-яка (без блокування)</option>
-                  {countries.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} — {c.nameUk}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs text-[var(--ink-muted)]">Свій код (опц.)</label>
-                <input
-                  type="text"
-                  value={codeForm.customCode}
-                  onChange={(e) =>
-                    setCodeForm({ ...codeForm, customCode: e.target.value.toUpperCase() })
-                  }
-                  placeholder="SV09-VIP1"
-                  className="min-input w-full px-3 py-2 text-sm font-tabular uppercase"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={saving}
-                className="min-btn-primary px-4 py-2 text-sm cursor-pointer"
-              >
-                Створити
-              </button>
-            </form>
-
-            <div className="min-card overflow-hidden">
-              <div className="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--ink)]">Коди ({codes.length})</span>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    try {
-                      setCodes(await fetchVotingCodesList());
-                    } catch (err) {
-                      notify(
-                        'error',
-                        'Помилка',
-                        err instanceof Error ? err.message : 'Не вдалося оновити список кодів.'
-                      );
-                    }
-                  }}
-                  className="inline-flex items-center gap-1 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
-                >
-                  <RefreshCw className="w-3 h-3" /> Оновити
-                </button>
-              </div>
-              <div className="overflow-x-auto min-scroll">
-                <table className="w-full text-left border-collapse text-xs">
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {codes.map((c) => (
-                      <tr key={c.code} className="hover:bg-[var(--surface-hover)]">
-                        <td className="py-2.5 px-4 font-tabular font-semibold text-[var(--ink)]">
-                          {c.code}
-                        </td>
-                        <td className="py-2.5 px-4 text-[var(--ink-muted)]">
-                          {c.label}
-                          {c.homeCountryId && (
-                            <span className="ml-2 font-tabular text-[var(--ink-secondary)]">
-                              (
-                              {countries.find((x) => x.id === c.homeCountryId)?.code ||
-                                c.homeCountryId.toUpperCase()}
-                              )
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-4">
-                          {c.used ? (
-                            <span className="text-[var(--ink-muted)]">Використаний</span>
-                          ) : c.revoked ? (
-                            <span className="text-[var(--danger)]">Відкликаний</span>
-                          ) : (
-                            <span className="text-[var(--ok)]">Активний</span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-4 text-right space-x-3 whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard?.writeText(c.code);
-                              setCopiedCode(c.code);
-                              setTimeout(() => setCopiedCode(null), 1500);
-                            }}
-                            className="text-[var(--ink-secondary)] hover:text-[var(--ink)] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            {copiedCode === c.code ? (
-                              <Check className="w-3 h-3" />
-                            ) : (
-                              <Copy className="w-3 h-3" />
-                            )}
-                            Копіювати
-                          </button>
-                          {!c.used && (
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await toggleVotingCodeRevoked(c.code, !c.revoked);
-                                  setCodes(await fetchVotingCodesList());
-                                } catch (err) {
-                                  notify(
-                                    'error',
-                                    'Помилка',
-                                    err instanceof Error
-                                      ? err.message
-                                      : 'Не вдалося оновити статус коду.'
-                                  );
-                                }
-                              }}
-                              className="text-[var(--ink-secondary)] hover:text-[var(--ink)] cursor-pointer"
-                            >
-                              {c.revoked ? 'Відновити' : 'Відкликати'}
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await deleteVotingCode(c.code);
-                                setCodes(await fetchVotingCodesList());
-                              } catch (err) {
-                                notify(
-                                  'error',
-                                  'Помилка',
-                                  err instanceof Error ? err.message : 'Не вдалося видалити код.'
-                                );
-                              }
-                            }}
-                            className="text-[var(--danger)] hover:underline cursor-pointer"
-                          >
-                            Видалити
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
         )}
 
         {/* ARCHIVE & RESET */}

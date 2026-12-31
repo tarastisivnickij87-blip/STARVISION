@@ -16,15 +16,15 @@ export function StarVisionLogo({
   const [failed, setFailed] = useState(false);
 
   const heightClass = {
-    sm: 'h-6',
-    md: 'h-8 sm:h-9',
-    lg: 'h-16 sm:h-20',
+    sm: 'h-7',
+    md: 'h-9 sm:h-11',
+    lg: 'h-[77px] sm:h-24',
   }[size];
 
   const textSizeClass = {
-    sm: 'text-[14px]',
-    md: 'text-[17px]',
-    lg: 'text-[28px] sm:text-[36px]',
+    sm: 'text-[15px]',
+    md: 'text-[19px]',
+    lg: 'text-[34px] sm:text-[43px]',
   }[size];
 
   const src = customLogoUrl?.trim() || DEFAULT_LOGO_SRC;

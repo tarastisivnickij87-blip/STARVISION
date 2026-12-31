@@ -53,21 +53,9 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const seq = useRef(0);
+  const pendingScrollTopRef = useRef(false);
 
-  // Fix double-scrolling when mobile menu ("3 риски") is open
-  useEffect(() => {
-    if (!mobileMenu) return;
-    const prevOverflow = document.body.style.overflow;
-    const prevOverscroll = document.body.style.overscrollBehavior;
-    document.body.style.overflow = 'hidden';
-    document.body.style.overscrollBehavior = 'contain';
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      document.body.style.overscrollBehavior = prevOverscroll;
-    };
-  }, [mobileMenu]);
-
-  // Global scroll lock whenever any modal dialog is open (prevents background scroll bleed on mobile)
+  // Unified scroll lock for mobile menu ("3 риски") and modal dialogs (prevents background scroll bleed on mobile Chrome)
   useEffect(() => {
     if (typeof document === 'undefined') return;
     let locked = false;
@@ -91,6 +79,8 @@ export default function App() {
     const unlockScroll = () => {
       if (!locked) return;
       locked = false;
+      const prevBehavior = document.documentElement.style.scrollBehavior;
+      document.documentElement.style.scrollBehavior = 'auto';
       document.documentElement.style.overflow = '';
       document.documentElement.style.overscrollBehavior = '';
       document.body.style.overflow = '';
@@ -100,11 +90,16 @@ export default function App() {
       document.body.style.left = '';
       document.body.style.right = '';
       document.body.style.width = '';
-      window.scrollTo({ top: savedScrollY, behavior: 'instant' as ScrollBehavior });
+      const targetY = pendingScrollTopRef.current ? 0 : savedScrollY;
+      pendingScrollTopRef.current = false;
+      window.scrollTo(0, targetY);
+      window.requestAnimationFrame(() => {
+        document.documentElement.style.scrollBehavior = prevBehavior;
+      });
     };
 
     const syncLock = () => {
-      if (document.querySelector('[role="dialog"]')) {
+      if (mobileMenu || document.querySelector('[role="dialog"]')) {
         lockScroll();
       } else {
         unlockScroll();
@@ -119,7 +114,7 @@ export default function App() {
       observer.disconnect();
       unlockScroll();
     };
-  }, []);
+  }, [mobileMenu]);
 
   const enteredFullscreenRef = useRef(false);
 
@@ -218,8 +213,12 @@ export default function App() {
     if (next !== 'countries' && next !== 'map') {
       applyCountryFlagGlow(null);
     }
-    setMobileMenu(false);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (mobileMenu) {
+      pendingScrollTopRef.current = true;
+      setMobileMenu(false);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const recoverFrom404 = () => {
@@ -338,9 +337,16 @@ export default function App() {
       {/* Ambient gradient canvas refracted by Liquid Glass surfaces */}
       <div className="sv-ambient-canvas" aria-hidden="true" />
 
-      {/* Strict 3-zone single-row Liquid Glass header (hidden in Presentation Mode) */}
+      {/* Strict 3-zone single-row fixed header (hidden in Presentation Mode) */}
       {!presentationMode && (
-      <header className="sticky top-0 z-40 sv-glass-bar">
+      <>
+      <header
+        className={`fixed top-0 left-0 right-0 transition-colors duration-150 ${
+          mobileMenu
+            ? 'z-50 bg-[var(--surface)] border-b border-[var(--border-strong)]'
+            : 'z-40 sv-glass-bar'
+        }`}
+      >
         <div className="max-w-[1380px] mx-auto px-3 sm:px-5 lg:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 xl:gap-3">
           <button
             type="button"
@@ -465,84 +471,90 @@ export default function App() {
             </button>
           </div>
         </div>
+      </header>
 
-        {mobileMenu && (
-          <div className="xl:hidden border-t border-[var(--border)] bg-[var(--glass-bg-strong)] backdrop-blur-xl px-4 py-3 space-y-1 max-h-[calc(100dvh-3.75rem)] overflow-y-auto overscroll-contain">
-            <div className="flex items-center justify-end gap-2 pb-2 mb-2 border-b border-[var(--border)]">
+      {mobileMenu && (
+        <div
+          className="fixed inset-x-0 top-14 sm:top-16 bottom-0 z-50 xl:hidden bg-[var(--surface)] overflow-y-auto overscroll-contain px-4 pt-3 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-1"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Меню навігації"
+        >
+          <div className="flex items-center justify-end gap-2 pb-2 mb-2 border-b border-[var(--border)]">
+            <button
+              type="button"
+              onClick={togglePresentation}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border)] text-xs font-semibold text-[var(--ink)] cursor-pointer"
+            >
+              <Maximize2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+              {t('action.presentation')}
+            </button>
+          </div>
+          {navLinks.map((link) => {
+            const active = isNavLinkActive(link);
+            return (
+              <button
+                key={link.key}
+                type="button"
+                onClick={() => navigate(link.id)}
+                className={`block w-full text-left rounded-xl px-3 py-2.5 text-sm font-semibold cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-[var(--surface-muted)] text-[var(--ink)]'
+                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                }`}
+              >
+                {link.label}
+                {link.dot ? ` (${newComplaintsCount})` : ''}
+              </button>
+            );
+          })}
+          {isAdmin && (
+            <>
               <button
                 type="button"
-                onClick={togglePresentation}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border)] text-xs font-semibold text-[var(--ink)] cursor-pointer"
+                onClick={() => {
+                  setMobileMenu(false);
+                  openAdminSection('telegram');
+                }}
+                className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2.5 text-sm font-semibold text-[var(--accent)] cursor-pointer"
               >
-                <Maximize2 className="w-3.5 h-3.5 text-[var(--accent)]" />
-                {t('action.presentation')}
+                <Radio className="w-4 h-4" />
+                Прив’язка Telegram і сезони
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenu(false);
+                  openAdminSection('theme');
+                }}
+                className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2.5 text-sm font-semibold text-[var(--accent)] cursor-pointer"
+              >
+                <Palette className="w-4 h-4" />
+                Дизайн сайту
+              </button>
+            </>
+          )}
+          {user && (
+            <div className="pt-2 mt-2 border-t border-[var(--border)]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenu(false);
+                  handleSignOut();
+                }}
+                className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2.5 text-sm font-semibold text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+                Вийти з акаунта
               </button>
             </div>
-            {navLinks.map((link) => {
-              const active = isNavLinkActive(link);
-              return (
-                <button
-                  key={link.key}
-                  type="button"
-                  onClick={() => navigate(link.id)}
-                  className={`block w-full text-left rounded-xl px-3 py-2 text-sm font-semibold cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[var(--surface-muted)] text-[var(--ink)]'
-                      : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                  }`}
-                >
-                  {link.label}
-                  {link.dot ? ` (${newComplaintsCount})` : ''}
-                </button>
-              );
-            })}
-            {isAdmin && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenu(false);
-                    openAdminSection('telegram');
-                  }}
-                  className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2 text-sm font-semibold text-[var(--accent)] cursor-pointer"
-                >
-                  <Radio className="w-4 h-4" />
-                  Прив’язка Telegram і сезони
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenu(false);
-                    openAdminSection('theme');
-                  }}
-                  className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2 text-sm font-semibold text-[var(--accent)] cursor-pointer"
-                >
-                  <Palette className="w-4 h-4" />
-                  Дизайн сайту
-                </button>
-              </>
-            )}
-            {user && (
-              <div className="pt-2 mt-2 border-t border-[var(--border)]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenu(false);
-                    handleSignOut();
-                  }}
-                  className="w-full flex items-center gap-2 text-left rounded-xl px-3 py-2 text-sm font-semibold text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer"
-                >
-                  <LogOut className="w-4 h-4" />
-                  Вийти з акаунта
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </header>
+          )}
+        </div>
+      )}
+      </>
       )}
 
-      <main className={`relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 ${presentationMode ? 'pt-4 pb-10' : 'pt-6 sm:pt-8'}`}>
+      <main className={`relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 ${presentationMode ? 'pt-4 pb-10' : 'pt-20 sm:pt-24'}`}>
         <div
           key={
             is404
@@ -698,16 +710,18 @@ export default function App() {
       </footer>
       )}
 
-      <FloatingControls
-        items={navLinks.map((l) => ({ id: l.key, label: l.label }))}
-        activeTab={tab}
-        onSelectTab={(key) => {
-          const found = navLinks.find((l) => l.key === key);
-          if (found) navigate(found.id);
-        }}
-        presentationMode={presentationMode}
-        onTogglePresentation={togglePresentation}
-      />
+      {!mobileMenu && (
+        <FloatingControls
+          items={navLinks.map((l) => ({ id: l.key, label: l.label }))}
+          activeTab={tab}
+          onSelectTab={(key) => {
+            const found = navLinks.find((l) => l.key === key);
+            if (found) navigate(found.id);
+          }}
+          presentationMode={presentationMode}
+          onTogglePresentation={togglePresentation}
+        />
+      )}
 
       <Notifications items={notifications} onDismiss={dismissNotification} />
     </div>

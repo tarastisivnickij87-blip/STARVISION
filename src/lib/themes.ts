@@ -304,7 +304,7 @@ export function applyThemeToDocument(
   root.style.setProperty('--surface', surface);
   root.style.setProperty('--surface-muted', surfaceMuted);
   root.style.setProperty('--surface-hover', surfaceHover);
-  root.style.setProperty('--header-bg', rgba(surface, dark ? 0.62 : 0.72));
+  root.style.setProperty('--header-bg', rgba(surface, dark ? 0.86 : 0.9));
   root.style.setProperty('--ink', ink);
   root.style.setProperty('--ink-secondary', inkSecondary);
   root.style.setProperty('--ink-muted', inkMuted);
