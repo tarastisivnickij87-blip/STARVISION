@@ -236,6 +236,8 @@ export function AdminPanelView({
     teleMode: config.teleMode,
     teleFixedStr: config.teleFixedDistribution.join(', '),
     teleRestrictOwnCountry: config.teleRestrictOwnCountry,
+    teleRequireCode: Boolean(config.teleRequireCode),
+    teleBlockedCount: typeof config.teleBlockedCount === 'number' ? config.teleBlockedCount : 3,
     resultsPublic: config.resultsPublic,
     predictionsOpen: config.predictionsOpen !== false,
     predictionsDeadline: config.predictionsDeadline || '',
@@ -266,6 +268,8 @@ export function AdminPanelView({
       teleMode: config.teleMode,
       teleFixedStr: config.teleFixedDistribution.join(', '),
       teleRestrictOwnCountry: config.teleRestrictOwnCountry,
+      teleRequireCode: Boolean(config.teleRequireCode),
+      teleBlockedCount: typeof config.teleBlockedCount === 'number' ? config.teleBlockedCount : 3,
       resultsPublic: config.resultsPublic,
       predictionsOpen: config.predictionsOpen !== false,
       predictionsDeadline: config.predictionsDeadline || '',
@@ -486,6 +490,8 @@ export function AdminPanelView({
         teleMode: settingsDraft.teleMode,
         teleFixedDistribution: parsedTele.length > 0 ? parsedTele : config.teleFixedDistribution,
         teleRestrictOwnCountry: settingsDraft.teleRestrictOwnCountry,
+        teleRequireCode: settingsDraft.teleRequireCode,
+        teleBlockedCount: settingsDraft.teleBlockedCount,
         resultsPublic: settingsDraft.resultsPublic,
         predictionsOpen: settingsDraft.predictionsOpen,
         predictionsDeadline: settingsDraft.predictionsDeadline,
@@ -1654,7 +1660,13 @@ export function AdminPanelView({
                     checked={settingsDraft.teleOpen}
                     onChange={(v) => setSettingsDraft({ ...settingsDraft, teleOpen: v })}
                     label="Телеголосування"
-                    hint="Прийом кодів глядачів"
+                    hint="Голосування глядачів"
+                  />
+                  <ToggleSwitch
+                    checked={settingsDraft.teleRequireCode}
+                    onChange={(v) => setSettingsDraft({ ...settingsDraft, teleRequireCode: v })}
+                    label="Коди доступу теле"
+                    hint={settingsDraft.teleRequireCode ? 'Потрібні коди' : 'Вимкнено — без кодів'}
                   />
                   <ToggleSwitch
                     checked={settingsDraft.resultsPublic}
@@ -2122,6 +2134,32 @@ export function AdminPanelView({
                         }
                         className="min-input w-full px-3 py-2 text-sm font-tabular"
                       />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                        Заборона на країн-учасниць у телеголосуванні (шт.)
+                      </label>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={settingsDraft.teleBlockedCount}
+                          onChange={(e) =>
+                            setSettingsDraft({
+                              ...settingsDraft,
+                              teleBlockedCount: Math.max(
+                                0,
+                                Math.min(20, Math.floor(Number(e.target.value) || 0))
+                              ),
+                            })
+                          }
+                          className="min-input w-28 px-3 py-2 text-sm font-tabular"
+                        />
+                        <span className="text-[11px] text-[var(--ink-muted)] leading-relaxed flex-1 min-w-[200px]">
+                          Скільки країн-учасниць глядач має заборонити для голосування у своєму бюлетені (напр. 3, або 0 — без заборони). Працює без кодів.
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>

@@ -75,6 +75,8 @@ export interface PersistentContestConfig {
   teleMode: 'fixed' | 'flexible';
   teleFixedDistribution: number[];
   teleRestrictOwnCountry: boolean;
+  teleRequireCode?: boolean;
+  teleBlockedCount?: number;
   resultsPublic: boolean;
   seeded: boolean;
   festiveMode: boolean;
@@ -286,6 +288,7 @@ export interface FirestoreTeleVote {
   id: string;
   code: string;
   homeCountryId: string;
+  blockedCountryIds?: string[];
   voterId: string;
   voterLabel: string;
   allocations: VoteAllocation[];

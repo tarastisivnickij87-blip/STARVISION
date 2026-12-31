@@ -1,12 +1,284 @@
 {
   "version": 1,
   "lastUpdateId": 680993639,
-  "lastSyncedAt": "2026-12-30T19:46:33.100Z",
+  "lastSyncedAt": "2026-12-31T21:18:22.365Z",
   "lastSyncStatus": "ok",
   "lastSyncMessage": "Стрічка каналу актуальна.",
-  "channelTitle": "STARVISION|VIETNAM 🇻🇳",
+  "channelTitle": "STARVISION | VIETNAM 🇻🇳",
   "channelUsername": "star_visionsc",
   "posts": [
+    {
+      "id": "tg_web_star_visionsc_2424",
+      "messageId": 2424,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2424",
+      "text": "Channel name was changed to «STARVISION | VIETNAM 🇻🇳»",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T20:55:41.000Z",
+      "updatedAt": "2026-12-31T21:16:25.282Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2423",
+      "messageId": 2423,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2423",
+      "text": "Ще одні зміни на сайті 🎄\nХоч до нового року 2 години , ми підготували зміни на сайті а саме 👇\n\n— Конкурси тепер відкриваються швидко й без зависань, а фон сторінки плавно підлаштовується під кольори банера сезону.\n— Усі сезони впорядковано по черзі від першого до останнього — і в розділі «Конкурси», і в історії участей кожної країни, і на карті та в рекордах.\n— Прибрали зайві роки з конкурсів — усе стало чистішим і зручнішим.\n— Додали прапори для всіх країн світу: тепер правильний прапор є у Грузії, Колумбії, Киргизстану, Панами, Болівії та всіх інших учасників.\nЗаходьте, переглядайте сезони та історію своїх країн!\n\nПосилання те саме  💫\nhttps://starvision-tau.vercel.app/\n\n#NEWUPDATE #STARVISION",
+      "links": [
+        {
+          "label": "https://starvision-tau.vercel.app/",
+          "url": "https://starvision-tau.vercel.app/"
+        }
+      ],
+      "media": [],
+      "publishedAt": "2026-12-31T20:42:01.000Z",
+      "updatedAt": "2026-12-31T21:16:25.282Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2422",
+      "messageId": 2422,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2422",
+      "text": "Всім дякую за цей тиждень 💫",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:58:39.000Z",
+      "updatedAt": "2026-12-31T21:16:25.282Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2420",
+      "messageId": 2420,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2420",
+      "text": "Повні результати номінацій вже є доступні на опитуваннях 💫",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:57:07.000Z",
+      "updatedAt": "2026-12-31T21:16:25.282Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2419",
+      "messageId": 2419,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2419",
+      "text": "@AndriyA2010 стає переможцем GRAMMY бо 7/17 номінацій його 💫",
+      "links": [
+        {
+          "label": "@AndriyA2010",
+          "url": "https://t.me/AndriyA2010"
+        }
+      ],
+      "media": [],
+      "publishedAt": "2026-12-31T19:50:58.000Z",
+      "updatedAt": "2026-12-31T21:16:25.282Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2417",
+      "messageId": 2417,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2417",
+      "text": "Вітаємо вас з новим роком від власника \"STARVISION\" \n\n🎁У цьому році ми багато чого пройшли, від 1 до 9 сезону, ми щиро надіємося на те що 2027 рік стане переможним роком для нас усіх і ми зможемо побачити мирне небо 💫\n\nВітаємо вас з прийдешнім новим роком 🎄 Дякуємо за те що ви з нами , і продовжуєте нашу історію 🎁\n\n#STARVISION #NEWYEAR #HAPPYNEWYEAR #2027",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:44:30.000Z",
+      "updatedAt": "2026-12-31T21:16:25.282Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2416",
+      "messageId": 2416,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2416",
+      "text": "НАЙКРАЩИЙ РОК-ГУРТ РОКУ ЦЕ : \n\nManeskin",
+      "links": [],
+      "media": [
+        {
+          "type": "photo",
+          "fileId": "web_photo_2416_0",
+          "proxyUrl": "https://cdn4.telesco.pe/file/pRPuSEEoGcGf0qJuO5kX84UqnDIyJKkgpnAMJHLO9RBgBZXaHD4kzAcjQ8dZ47Y_fFSzX1OdZ-hlyQ0uOXvfyy1u7d_c4kMWK5BFksiU-fR7Hl42dD4PmKiu3Apcxc-5Nefp8J5pxEi2OVU0iy6he2UsG1zhM3K0fqJSVhK9a8v2X5r_grTS9GMws2fIMOTMQAyvn41_22XHGpnDFCXjUeYC-zazEknYV62s5gRYC_VM6Yk6XXn8MHFbXBFAcVmmOXQ_31p8LbTCA86kqkrsAvQpVFIfHJ8KM1ayzHFEIa8we7aehgk2DPODEH465WCaIRK_Cp_WuYMizg5uI7DXsg.jpg"
+        }
+      ],
+      "publishedAt": "2026-12-31T19:39:21.000Z",
+      "updatedAt": "2026-12-31T21:16:25.282Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2415",
+      "messageId": 2415,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2415",
+      "text": "І остання номінація у 2027 році!!!\n\nНайкращий рок гурт року це....",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:36:58.000Z",
+      "updatedAt": "2026-12-31T21:16:25.282Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2414",
+      "messageId": 2414,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2414",
+      "text": "НАЙЕНЕРГІЙНІШІ ПІСНІ РОКУ ЦЕ :\n\nJerry Heil - Додай гучності \nDARA - Bad Idea \nJennifer Lopez - On the Floor",
+      "links": [],
+      "media": [
+        {
+          "type": "photo",
+          "fileId": "web_photo_2414_0",
+          "proxyUrl": "https://cdn4.telesco.pe/file/fhWC3DIamsE03D4gpYpawNUsXEPWA3lrRrYWKsmVZcRVz0cIaAbtY3LqagKwYeJVwb47b1kPYCOPZsB6qAuKuJeH4qe5g21Sb-rXGdvxETOfINCgGGhF3h0TZU5DE0KmsbdDDQFIp3NUYF5tYKCyeWrD-6hdMO9-ky_sFMeeNvd7TOsAoa3Wds4hjHgDNA9ZjR8vHPu0oUfEF2zZfxoDAapWvFU9kBHnjkUOUCLwAWUg2sSMLDsVebxA8Fh5wEtBzyIYGLSLFtSdFeR5yJIKymk5UVtd1Q2gdwM7eiFEiNZ2rC2vmvW8ihpprVX-rUXUnC-gU9y2zKk3hSUuXyYPcg.jpg"
+        }
+      ],
+      "publishedAt": "2026-12-31T19:36:00.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2413",
+      "messageId": 2413,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2413",
+      "text": "Найенергійніша пісня року це...",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:34:22.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2412",
+      "messageId": 2412,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2412",
+      "text": "НАЙТАНЮВАЛЬНІША ПІСНЯ РОКУ ЦЕ : \n\nLady Gaga - Dead Dance",
+      "links": [],
+      "media": [
+        {
+          "type": "photo",
+          "fileId": "web_photo_2412_0",
+          "proxyUrl": "https://cdn4.telesco.pe/file/hLXELP4CsLbRu_H9x5CSYxWrOZ-9HKxNlKFGQacm-worihxoFgVoKJAXnfBuh3OwCEQxzo2nCw36bhnj5MlXMk1mB7tAAvlc9TVxnrA-qqrAx0qKTWImVQS4Ai-NdZ2DX6fNsvPTXTHv0Sj2-63VPTeHXJjvRahO9nHg582o3S-bAPo1AwFX26l0V9qpHwJnU3ndEV88nDJl-UrKXMD--xZhPBzttvRWgFNlY-s8aejc5egMNd7Mtd0tGnZ4YB8seHc9_2u4ZIIRXZ63DBtUcww_kCRwCD4qejfMIbIgRma0s6VKC5Eb0RiaaBepT0ZT0rSc5x9HKZBkmGfasFPkog.jpg"
+        }
+      ],
+      "publishedAt": "2026-12-31T19:32:15.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2411",
+      "messageId": 2411,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2411",
+      "text": "Найтанювальніша пісня року це...",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:30:58.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2410",
+      "messageId": 2410,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2410",
+      "text": "НАЙНЕДООЦІНЕНІША ПІСНЯ РОКУ ЦЕ:\n\nJerry Heil - Dark Disco",
+      "links": [],
+      "media": [
+        {
+          "type": "photo",
+          "fileId": "web_photo_2410_0",
+          "proxyUrl": "https://cdn4.telesco.pe/file/lCHVBypA7QqCOwPrOiGdExEZ4MjySCeWRK4RCFoc6M_B5CM0cZ-4mWeVJnMMLTa1Crz8jPLHRrgjARGUc7tEHZFw1NAL1lA2Uo21qTvm25XOIiV9h34aToR8mgqtU_jGpOTHGlJzb8q8XLQQAWxz8fEY5Zgy6Dm0Yk1tJmnxZEE5gANrE02zv6kQYOxkse900kYklp3arO3RpV1w-6KTo3RVRo5tDOeDZrUiT1oUYMYRoKNO5I23PGcjUG2F9fbXRZhTONauCXbhOLYG47UfUBU7KHVFGMvmE5xD6qWKyzhH-ibZRT6hzMlM44FI5r1CqZpY5eRKa-MAkRq6Z1j-rg.jpg"
+        }
+      ],
+      "publishedAt": "2026-12-31T19:29:26.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2409",
+      "messageId": 2409,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2409",
+      "text": "Найнедооціненіша пісня року це....",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:27:57.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2408",
+      "messageId": 2408,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2408",
+      "text": "НАЙКРАЩОЮ ПОП-ІКОНОЮ СТАЄ DARA",
+      "links": [],
+      "media": [
+        {
+          "type": "photo",
+          "fileId": "web_photo_2408_0",
+          "proxyUrl": "https://cdn4.telesco.pe/file/o_ovSQBMRM_VNQaA7ZykgHTt-ax6XyILbATk8LWaFjwJRon6OE46zq5pI34hXzwseVhGsFrSGEx0QIMXk7k9WhHqHFqkgMjmZcHYqGgi1Vf8fnn2x073O2-_ukTjjdGfQOdWwdbupxkNjeAUU2l-stdfDjPz041eyISzkgN1hAhwNF8eIpyjFiLKU8BgmMiN2F2V61awqZhAJxXj_pm3IGqzj4P-lknw5zr-8vClSpSPp7mTNOw8G5Sj57RQIa2twMXbMmNEyOvpNDO_t5pLcfBEgVPQ16y_mQhSCDDuqcDZlAqEYmiJN1gq6QG9f4dgW82TzLjZFqEdCtXyAnmRaA.jpg"
+        }
+      ],
+      "publishedAt": "2026-12-31T19:27:02.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2407",
+      "messageId": 2407,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2407",
+      "text": "Найкращою поп-іконою року стає...",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:25:49.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2406",
+      "messageId": 2406,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2406",
+      "text": "НАЙКРАЩІ ПЕРЕМОЖНІ АРТИСТИ ЦЕ:\n\nLady Gaga \nFIINKA\nBaby Lasagna",
+      "links": [],
+      "media": [
+        {
+          "type": "photo",
+          "fileId": "web_photo_2406_0",
+          "proxyUrl": "https://cdn4.telesco.pe/file/JiDrNPdKtsoUKfiiJMgQPvaxzIb3PGipCg3kpq6CJ1VdffB8qgaBQr0Fkb3EEbIcjCIsTZL1zwbLky_-nKaQ4CKouMTUqltBrRjzdidZcYkXYhiTOhidJsolxoAhNYcVY5jMA97-OhTnF9x5FoarZ-y8Lc2ovLgbOFQURn8C-uuc7OtzmvsC1oMgXMiRcusUtUvsc2g6xnqf_xstOxzZlua8VAGGoTKh3XOzYEctHIi_Hf6Tfcf71zDHond75OxXN1TPH6v-EicDFgaCCVyvz5bVtfM5gKt0mbpwlikpz84q20qX6c4eW-v0JX_Un_0hzQlPzM21zx3X9B1GuYoTYg.jpg"
+        }
+      ],
+      "publishedAt": "2026-12-31T19:23:32.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2405",
+      "messageId": 2405,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2405",
+      "text": "Найкращий переможний артист це...",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:22:03.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2404",
+      "messageId": 2404,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2404",
+      "text": "НАЙКРАЩИЙ КЛІП РОКУ ЦЕ: \nRihanna - Diamonds",
+      "links": [],
+      "media": [
+        {
+          "type": "photo",
+          "fileId": "web_photo_2404_0",
+          "proxyUrl": "https://cdn4.telesco.pe/file/jfe_Udss8IOsRrvbkytlad_qNqCTEnbsn9xgmtGcqkMTGbuLeJctqcwCYluZDDbyah9K8sVW6hm-fhRtQl9vTSQ8a4wa0YaAKfN8yEP7ADOF1gzWQ0zud-hZKbI40tMHvhSNyU1qHesX5GCkLD58DmdnOgSOx7XEe1hsRWFIAopSSAcK5W9Lxlxzl_hnTwd-o2S7LiLEqhNLCtLVuZRwldNdzbewYv17rSuhNZ6jRqDQOjCPu1BYKBlmowtkkVtwxtMwD068BxOSVJGMXz0KJj8X99H2uucNxrxW4m_p2ciDQGkBwnkyLru7Z9Rj9NlTXg176w5oqUSPCeUhXv1ryQ.jpg"
+        }
+      ],
+      "publishedAt": "2026-12-31T19:20:46.000Z",
+      "updatedAt": "2026-12-31T21:16:25.281Z"
+    },
+    {
+      "id": "tg_web_star_visionsc_2403",
+      "messageId": 2403,
+      "channelUsername": "star_visionsc",
+      "postUrl": "https://t.me/star_visionsc/2403",
+      "text": "Найкращий кліп року це....",
+      "links": [],
+      "media": [],
+      "publishedAt": "2026-12-31T19:19:44.000Z",
+      "updatedAt": "2026-12-31T21:16:25.280Z"
+    },
     {
       "id": "tg_web_star_visionsc_2365",
       "messageId": 2365,

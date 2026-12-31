@@ -24,6 +24,8 @@
         "teleMode": { "type": "string", "enum": ["fixed", "flexible"] },
         "teleFixedDistribution": { "type": "array" },
         "teleRestrictOwnCountry": { "type": "boolean" },
+        "teleRequireCode": { "type": "boolean" },
+        "teleBlockedCount": { "type": "number", "minimum": 0, "maximum": 20 },
         "resultsPublic": { "type": "boolean" },
         "seeded": { "type": "boolean" },
         "festiveMode": { "type": "boolean" },
@@ -227,6 +229,7 @@
       "properties": {
         "code": { "type": "string", "maxLength": 32 },
         "homeCountryId": { "type": "string", "maxLength": 64 },
+        "blockedCountryIds": { "type": "array", "maxItems": 20, "items": { "type": "string", "maxLength": 64 } },
         "voterId": { "type": "string", "maxLength": 128 },
         "voterLabel": { "type": "string", "maxLength": 80 },
         "allocations": { "type": "array" },

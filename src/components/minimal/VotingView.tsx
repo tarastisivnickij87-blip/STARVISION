@@ -17,6 +17,7 @@ import {
 import { useFirebase } from '../../lib/FirebaseContext';
 import {
   submitJuryBallot,
+  submitOpenTeleVote,
   submitTeleVoteAtomic,
   verifyVotingCodeDoc,
 } from '../../lib/firestoreService';
@@ -31,7 +32,7 @@ interface VotingViewProps {
 }
 
 export function VotingView({ onSignIn, notify }: VotingViewProps) {
-  const { user, profile, isAdmin, config, countries, juryVotes } = useFirebase();
+  const { user, profile, isAdmin, config, countries, juryVotes, teleVotes } = useFirebase();
   const [mode, setMode] = useState<'jury' | 'tele'>('jury');
   const [passportModal, setPassportModal] = useState<{
     template: 'voted' | 'passport';
@@ -202,20 +203,91 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
   };
 
   // Televote state
+  const teleRequireCode = Boolean(config.teleRequireCode);
+  const rawTeleBlockedLimit =
+    typeof config.teleBlockedCount === 'number' ? config.teleBlockedCount : 3;
+  const teleBlockedLimit = Math.min(
+    Math.max(0, countries.length - 1),
+    Math.max(0, Math.floor(rawTeleBlockedLimit))
+  );
+
   const [codeInput, setCodeInput] = useState('');
   const [verifiedCode, setVerifiedCode] = useState<FirestoreVotingCode | null>(null);
+  const [teleBlockedIds, setTeleBlockedIds] = useState<string[]>([]);
+  const [teleBlockedConfirmed, setTeleBlockedConfirmed] = useState(false);
+  const [teleBlockedSearch, setTeleBlockedSearch] = useState('');
+  const [teleSubmittedNow, setTeleSubmittedNow] = useState(false);
   const [teleMap, setTeleMap] = useState<Record<number, string>>({});
   const [activeTeleSlotIdx, setActiveTeleSlotIdx] = useState<number>(0);
   const [teleFlex, setTeleFlex] = useState<Record<string, number>>({});
   const [teleSearch, setTeleSearch] = useState('');
   const [teleBusy, setTeleBusy] = useState(false);
 
+  const adminLockedTeleBlocks = useMemo(() => {
+    if (!user || isAdmin) return [];
+    const validIds = new Set(countries.map((c) => c.id));
+    return (profile?.blockedCountryIds || []).filter((id) => validIds.has(id));
+  }, [user, isAdmin, profile?.blockedCountryIds, countries]);
+
+  useEffect(() => {
+    if (teleRequireCode) return;
+    if (adminLockedTeleBlocks.length === 0) return;
+    setTeleBlockedIds((prev) => {
+      const merged = Array.from(new Set([...adminLockedTeleBlocks, ...prev])).filter((id) =>
+        countries.some((c) => c.id === id)
+      );
+      return teleBlockedLimit > 0 ? merged.slice(0, Math.max(teleBlockedLimit, adminLockedTeleBlocks.length)) : adminLockedTeleBlocks;
+    });
+  }, [adminLockedTeleBlocks, countries, teleBlockedLimit, teleRequireCode]);
+
+  const effectiveTeleBlockedIds = useMemo(() => {
+    if (teleRequireCode) return [];
+    const validIds = new Set(countries.map((c) => c.id));
+    return Array.from(new Set([...adminLockedTeleBlocks, ...teleBlockedIds])).filter((id) =>
+      validIds.has(id)
+    );
+  }, [teleRequireCode, countries, adminLockedTeleBlocks, teleBlockedIds]);
+
+  const effectiveTeleBlockedSet = useMemo(
+    () => new Set(effectiveTeleBlockedIds),
+    [effectiveTeleBlockedIds]
+  );
+
+  const existingOpenBallot = useMemo(() => {
+    if (!user) return null;
+    return teleVotes.find((v) => v.id === `open_${user.uid}`) || null;
+  }, [user, teleVotes]);
+
+  const needsBlockedSelection =
+    !teleRequireCode &&
+    teleBlockedLimit > 0 &&
+    !teleBlockedConfirmed &&
+    adminLockedTeleBlocks.length < teleBlockedLimit;
+
+  const canVoteTele = teleRequireCode
+    ? Boolean(verifiedCode)
+    : Boolean(user) && !existingOpenBallot && !teleSubmittedNow && !needsBlockedSelection;
+
+  const filteredBlockedPicker = useMemo(() => {
+    const q = teleBlockedSearch.trim().toLowerCase();
+    if (!q) return countries;
+    return countries.filter(
+      (c) =>
+        c.nameUk.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(q) ||
+        c.artist.toLowerCase().includes(q)
+    );
+  }, [countries, teleBlockedSearch]);
+
   const teleEligible = useMemo(() => {
-    if (config.teleRestrictOwnCountry && verifiedCode?.homeCountryId) {
-      return countries.filter((c) => c.id !== verifiedCode.homeCountryId);
+    if (teleRequireCode) {
+      if (config.teleRestrictOwnCountry && verifiedCode?.homeCountryId) {
+        return countries.filter((c) => c.id !== verifiedCode.homeCountryId);
+      }
+      return countries;
     }
-    return countries;
-  }, [countries, config.teleRestrictOwnCountry, verifiedCode]);
+    return countries.filter((c) => !effectiveTeleBlockedSet.has(c.id));
+  }, [countries, teleRequireCode, config.teleRestrictOwnCountry, verifiedCode, effectiveTeleBlockedSet]);
 
   const filteredTeleEligible = useMemo(() => {
     const q = teleSearch.trim().toLowerCase();
@@ -338,8 +410,63 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     }
   };
 
+  const handleToggleTeleBlocked = (countryId: string) => {
+    if (adminLockedTeleBlocks.includes(countryId)) {
+      notify('info', 'Закріплено адміністратором', 'Цю країну вже заборонено для вашого акаунта.');
+      return;
+    }
+    setTeleBlockedIds((prev) => {
+      if (prev.includes(countryId)) {
+        return prev.filter((id) => id !== countryId);
+      }
+      if (effectiveTeleBlockedIds.length >= teleBlockedLimit) {
+        notify(
+          'validation',
+          'Ліміт досягнуто',
+          `Потрібно обрати рівно ${teleBlockedLimit} країн-учасниць.`
+        );
+        return prev;
+      }
+      return [...prev, countryId];
+    });
+  };
+
+  const handleConfirmTeleBlocked = () => {
+    if (effectiveTeleBlockedIds.length < teleBlockedLimit) {
+      notify(
+        'validation',
+        'Оберіть ще країни',
+        `Оберіть ${teleBlockedLimit} країн-учасниць, за які не можна голосувати.`
+      );
+      return;
+    }
+    // Clear any previously assigned points that belonged to newly blocked countries
+    const blocked = new Set(effectiveTeleBlockedIds);
+    setTeleMap((prev) => {
+      const next: Record<number, string> = {};
+      Object.entries(prev).forEach(([k, cid]) => {
+        if (cid && !blocked.has(cid)) next[Number(k)] = cid;
+      });
+      return next;
+    });
+    setTeleFlex((prev) => {
+      const next: Record<string, number> = {};
+      Object.entries(prev).forEach(([cid, val]) => {
+        if (!blocked.has(cid) && val > 0) next[cid] = val;
+      });
+      return next;
+    });
+    setActiveTeleSlotIdx(0);
+    setTeleBlockedConfirmed(true);
+  };
+
   const handleSubmitTele = async () => {
-    if (!verifiedCode || !teleReady) return;
+    if (!teleReady) return;
+    if (teleRequireCode && !verifiedCode) return;
+    if (!teleRequireCode && !user) {
+      onSignIn();
+      return;
+    }
     setTeleBusy(true);
     try {
       const allocations: VoteAllocation[] =
@@ -347,19 +474,49 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
           ? teleSlots.map((pts, idx) => ({ countryId: teleMap[idx], points: pts }))
           : flexEntries.map(([countryId, points]) => ({ countryId, points }));
 
-      await submitTeleVoteAtomic({
-        code: verifiedCode.code,
-        homeCountryId: verifiedCode.homeCountryId,
-        voterLabel: profile?.displayName || verifiedCode.label || 'Глядач',
-        allocations,
-      });
-      const homeCountryId = verifiedCode.homeCountryId;
-      setVerifiedCode(null);
-      setCodeInput('');
-      setTeleMap({});
-      setTeleFlex({});
-      notify('success', 'Голос зараховано', 'Ваш телеголос збережено у хмарній базі даних.');
-      setPassportModal({ template: 'voted', countryId: homeCountryId || undefined });
+      if (teleRequireCode && verifiedCode) {
+        await submitTeleVoteAtomic({
+          code: verifiedCode.code,
+          homeCountryId: verifiedCode.homeCountryId,
+          voterLabel: profile?.displayName || verifiedCode.label || 'Глядач',
+          allocations,
+        });
+        const homeCountryId = verifiedCode.homeCountryId;
+        setVerifiedCode(null);
+        setCodeInput('');
+        setTeleMap({});
+        setTeleFlex({});
+        notify('success', 'Голос зараховано', 'Ваш телеголос збережено у хмарній базі даних.');
+        setPassportModal({ template: 'voted', countryId: homeCountryId || undefined });
+      } else {
+        if (teleBlockedLimit > 0 && effectiveTeleBlockedIds.length < teleBlockedLimit) {
+          notify(
+            'validation',
+            'Вкажіть заборонені країни',
+            `Оберіть ${teleBlockedLimit} країн-учасниць, за які не можна голосувати.`
+          );
+          return;
+        }
+        const hasBlocked = allocations.some((a) => effectiveTeleBlockedSet.has(a.countryId));
+        if (hasBlocked) {
+          notify(
+            'voting',
+            'Заборонена країна',
+            'Не можна голосувати за обрані заборонені країни-учасниці.'
+          );
+          return;
+        }
+        await submitOpenTeleVote({
+          voterLabel: profile?.displayName || user?.displayName || 'Глядач',
+          blockedCountryIds: effectiveTeleBlockedIds,
+          allocations,
+        });
+        setTeleSubmittedNow(true);
+        setTeleMap({});
+        setTeleFlex({});
+        notify('success', 'Голос зараховано', 'Ваш телеголос збережено у хмарній базі даних.');
+        setPassportModal({ template: 'voted', countryId: effectiveTeleBlockedIds[0] || undefined });
+      }
     } catch (err) {
       notify(
         'voting',
@@ -774,7 +931,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
             </div>
           )}
 
-          {!verifiedCode ? (
+          {teleRequireCode && !verifiedCode ? (
             <form
               onSubmit={handleVerifyCode}
               className="min-card p-6 sm:p-8 max-w-2xl mx-auto space-y-5"
@@ -811,27 +968,188 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                 </button>
               </div>
             </form>
-          ) : (
-            <div className="space-y-4">
-              {/* Verified Code Banner */}
-              <div className="min-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 text-xs">
-                  <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0" />
-                  <span className="font-bold text-[var(--ink)] font-tabular">
-                    Код підтверджено: {verifiedCode.code}
-                  </span>
-                  {verifiedCode.label && (
-                    <span className="text-[var(--ink-muted)]">· {verifiedCode.label}</span>
-                  )}
+          ) : !teleRequireCode && !user ? (
+            <div className="min-card p-8 sm:p-10 text-center max-w-2xl mx-auto space-y-4">
+              <Tv className="w-8 h-8 text-[var(--accent)] mx-auto" />
+              <div className="space-y-1">
+                <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+                  Відкрите телеголосування (без кодів)
+                </h2>
+                <p className="text-sm text-[var(--ink-muted)] max-w-md mx-auto">
+                  Увійдіть через Google, щоб проголосувати без коду (1 голос на акаунт).
+                  {teleBlockedLimit > 0
+                    ? ` Перед голосуванням оберіть ${teleBlockedLimit} країн-учасниць, за які не можна голосувати.`
+                    : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onSignIn}
+                className="min-btn-primary px-5 py-2.5 text-sm cursor-pointer"
+              >
+                Увійти через Google
+              </button>
+            </div>
+          ) : !teleRequireCode && (existingOpenBallot || teleSubmittedNow) ? (
+            <div className="min-card p-8 text-center max-w-2xl mx-auto space-y-4">
+              <CheckCircle2 className="w-9 h-9 text-[var(--ok)] mx-auto" />
+              <div className="space-y-1">
+                <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+                  Ваш телеголос зараховано
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)]">
+                  Ви вже подали свій бюлетень у відкритому телеголосуванні.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  setPassportModal({
+                    template: 'voted',
+                    countryId:
+                      existingOpenBallot?.homeCountryId || effectiveTeleBlockedIds[0] || undefined,
+                  })
+                }
+                className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
+              >
+                <IdCard className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>Картка PNG «Я проголосував»</span>
+              </button>
+            </div>
+          ) : !teleRequireCode && needsBlockedSelection ? (
+            <div className="min-card p-5 sm:p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                <div className="space-y-1">
+                  <h2 className="font-display text-base sm:text-lg font-bold text-[var(--ink)]">
+                    Оберіть заборонені країни-учасниці
+                  </h2>
+                  <p className="text-xs text-[var(--ink-muted)]">
+                    За обрані країни ({teleBlockedLimit}) не можна буде голосувати у вашому бюлетені.
+                  </p>
                 </div>
+                <div className="font-tabular text-xs font-extrabold text-[var(--accent)] shrink-0">
+                  Обрано: {effectiveTeleBlockedIds.length} / {teleBlockedLimit}
+                </div>
+              </div>
+
+              <div className="relative max-w-sm">
+                <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={teleBlockedSearch}
+                  onChange={(e) => setTeleBlockedSearch(e.target.value)}
+                  placeholder="Пошук країни..."
+                  className="min-input w-full pl-8 pr-3 py-2 text-xs"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {filteredBlockedPicker.map((c) => {
+                  const selected = effectiveTeleBlockedSet.has(c.id);
+                  const adminLocked = adminLockedTeleBlocks.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      disabled={!config.teleOpen}
+                      onClick={() => handleToggleTeleBlocked(c.id)}
+                      className={`text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2 cursor-pointer disabled:opacity-50 ${
+                        selected
+                          ? 'border-[var(--danger)] bg-[var(--danger-bg)] text-[var(--danger)]'
+                          : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <CountryFlag code={c.code} size="md" />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[var(--ink)] truncate">
+                            {c.nameUk}
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                            {c.artist}
+                          </div>
+                        </div>
+                      </div>
+                      {selected && (
+                        <span className="text-[11px] font-bold shrink-0">
+                          {adminLocked ? 'Блок' : 'Заборонено'}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[var(--border)]">
                 <button
                   type="button"
-                  onClick={() => setVerifiedCode(null)}
-                  className="text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                  disabled={teleBlockedIds.length === 0}
+                  onClick={() => setTeleBlockedIds(adminLockedTeleBlocks)}
+                  className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer disabled:opacity-40"
                 >
-                  Ввести інший код
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Скинути вибір</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!config.teleOpen || effectiveTeleBlockedIds.length < teleBlockedLimit}
+                  onClick={handleConfirmTeleBlocked}
+                  className="min-btn-primary px-5 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-45"
+                >
+                  Перейти до голосування →
                 </button>
               </div>
+            </div>
+          ) : canVoteTele ? (
+            <div className="space-y-4">
+              {/* Top status banner */}
+              {teleRequireCode && verifiedCode ? (
+                <div className="min-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 text-xs">
+                    <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0" />
+                    <span className="font-bold text-[var(--ink)] font-tabular">
+                      Код підтверджено: {verifiedCode.code}
+                    </span>
+                    {verifiedCode.label && (
+                      <span className="text-[var(--ink-muted)]">· {verifiedCode.label}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setVerifiedCode(null)}
+                    className="text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                  >
+                    Ввести інший код
+                  </button>
+                </div>
+              ) : (
+                <div className="min-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0" />
+                    <span className="font-bold text-[var(--ink)]">
+                      Телеголосування без кодів
+                    </span>
+                    {effectiveTeleBlockedIds.length > 0 && (
+                      <span className="text-[var(--danger)] font-semibold">
+                        · Заборонено:{' '}
+                        {effectiveTeleBlockedIds
+                          .map((id) => countryById.get(id)?.nameUk)
+                          .filter(Boolean)
+                          .join(', ')}
+                      </span>
+                    )}
+                  </div>
+                  {teleBlockedLimit > 0 && adminLockedTeleBlocks.length < teleBlockedLimit && (
+                    <button
+                      type="button"
+                      onClick={() => setTeleBlockedConfirmed(false)}
+                      className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      Змінити заборонені
+                    </button>
+                  )}
+                </div>
+              )}
 
               {config.teleMode === 'fixed' ? (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -1168,7 +1486,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                 </div>
               )}
             </div>
-          )}
+          ) : null}
         </div>
       )}
 

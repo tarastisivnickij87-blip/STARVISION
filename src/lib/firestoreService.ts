@@ -90,6 +90,8 @@ export function makeDefaultConfig(): PersistentContestConfig {
     teleMode: 'fixed',
     teleFixedDistribution: [...DEFAULT_TELE_FIXED_60_8],
     teleRestrictOwnCountry: true,
+    teleRequireCode: false,
+    teleBlockedCount: 3,
     resultsPublic: true,
     seeded: false,
     countdownEnabled: false,
@@ -299,6 +301,8 @@ export async function saveContestConfig(next: Omit<PersistentContestConfig, 'upd
         .filter((n) => Number.isFinite(n) && n > 0)
         .slice(0, 20),
       teleRestrictOwnCountry: Boolean(next.teleRestrictOwnCountry),
+      teleRequireCode: Boolean(next.teleRequireCode),
+      teleBlockedCount: Math.max(0, Math.min(20, Math.floor(Number(next.teleBlockedCount ?? 3)))),
       resultsPublic: Boolean(next.resultsPublic),
       seeded: Boolean(next.seeded),
       festiveMode: Boolean(next.festiveMode),
@@ -854,6 +858,32 @@ export async function submitTeleVoteAtomic(input: {
     await batch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `teleVotes/${voteId}`);
+  }
+}
+
+export async function submitOpenTeleVote(input: {
+  voterLabel: string;
+  blockedCountryIds: string[];
+  allocations: VoteAllocation[];
+}) {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Увійдіть через Google, щоб проголосувати.');
+  const voteId = `open_${uid}`;
+  const cleanBlocked = Array.from(
+    new Set(input.blockedCountryIds.map((id) => clampStr(id, 64)).filter(Boolean))
+  ).slice(0, 20);
+  try {
+    await setDoc(doc(db, 'teleVotes', voteId), {
+      code: 'OPEN',
+      homeCountryId: cleanBlocked[0] || '',
+      blockedCountryIds: cleanBlocked,
+      voterId: uid,
+      voterLabel: clampStr(input.voterLabel || 'Глядач', 80),
+      allocations: input.allocations,
+      submittedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `teleVotes/${voteId}`);
   }
 }
 

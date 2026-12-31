@@ -148,6 +148,7 @@ service cloud.firestore {
           'snowEnabled', 'lightsEnabled', 'ornamentsEnabled',
           'countdownEnabled', 'countdownTitle', 'countdownTarget', 'countdownFinishedText',
           'predictionsOpen', 'predictionsDeadline',
+          'teleRequireCode', 'teleBlockedCount',
           'updatedAt'
         ])
         && data.contestName is string && data.contestName.size() > 0 && data.contestName.size() <= 80
@@ -169,6 +170,8 @@ service cloud.firestore {
         && data.teleMode in ['fixed', 'flexible']
         && isValidNumList(data.teleFixedDistribution, 20)
         && data.teleRestrictOwnCountry is bool
+        && (!('teleRequireCode' in data) || data.teleRequireCode is bool)
+        && (!('teleBlockedCount' in data) || (data.teleBlockedCount is number && data.teleBlockedCount >= 0 && data.teleBlockedCount <= 20))
         && data.resultsPublic is bool
         && data.seeded is bool
         && data.festiveMode is bool
@@ -404,10 +407,11 @@ service cloud.firestore {
           'code', 'homeCountryId', 'voterId', 'voterLabel', 'allocations', 'submittedAt'
         ])
         && data.keys().hasOnly([
-          'code', 'homeCountryId', 'voterId', 'voterLabel', 'allocations', 'submittedAt'
+          'code', 'homeCountryId', 'blockedCountryIds', 'voterId', 'voterLabel', 'allocations', 'submittedAt'
         ])
         && data.code is string && data.code.size() >= 4 && data.code.size() <= 32 && data.code.matches('^[A-Z0-9_\\-]+$')
         && data.homeCountryId is string && data.homeCountryId.size() <= 64
+        && (!('blockedCountryIds' in data) || isValidStrList(data.blockedCountryIds, 20))
         && isValidId(data.voterId)
         && data.voterLabel is string && data.voterLabel.size() <= 80
         && isValidAllocList(data.allocations, 100)
@@ -1030,11 +1034,25 @@ service cloud.firestore {
         && isValidTeleVote(incoming())
         && incoming().voterId == request.auth.uid
         && incoming().submittedAt == request.time
-        && exists(/databases/$(database)/documents/votingCodes/$(incoming().code))
-        && get(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.used == false
-        && get(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.revoked == false
-        && getAfter(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.used == true
-        && getAfter(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.usedBy == request.auth.uid;
+        && (
+          (
+            exists(/databases/$(database)/documents/votingCodes/$(incoming().code))
+            && get(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.used == false
+            && get(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.revoked == false
+            && getAfter(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.used == true
+            && getAfter(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.usedBy == request.auth.uid
+          )
+          || (
+            voteId == 'open_' + request.auth.uid
+            && incoming().code == 'OPEN'
+            && exists(/databases/$(database)/documents/config/main)
+            && get(/databases/$(database)/documents/config/main).data.teleOpen == true
+            && (
+              !('teleRequireCode' in get(/databases/$(database)/documents/config/main).data)
+              || get(/databases/$(database)/documents/config/main).data.teleRequireCode == false
+            )
+          )
+        );
       allow update: if false;
       allow delete: if isAdmin() && isValidId(voteId);
     }
