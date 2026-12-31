@@ -91,12 +91,12 @@ function MediaGrid({
             <button
               key={img.fileId}
               type="button"
-              onClick={() => onOpenImage(img.proxyUrl, img.fileName || 'Фото з Живої стрічки')}
+              onClick={() => onOpenImage(img.proxyUrl, img.fileName || 'Фото з Новин')}
               className="group relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] cursor-zoom-in block w-full"
             >
               <img
                 src={img.proxyUrl}
-                alt={img.fileName || 'Медіа з Живої стрічки'}
+                alt={img.fileName || 'Медіа з Новин'}
                 loading="lazy"
                 className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
                   photos.length === 1 ? 'max-h-[480px]' : 'h-48 sm:h-56'
@@ -304,7 +304,7 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
               </div>
 
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--ink)] leading-tight">
-                Жива стрічка
+                Новини
               </h1>
 
               {telegramStatus.channelTitle && (
@@ -435,7 +435,7 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
         <section className="lg:col-span-8 min-w-0 space-y-4">
           {telegramLoading ? (
             <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
-              Підключення до Живої стрічки...
+              Підключення до Новин...
             </div>
           ) : !telegramStatus.configured && telegramPosts.length === 0 ? (
             <div className="min-card p-6 sm:p-8 space-y-5">
@@ -443,7 +443,7 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
                 <Terminal className="w-5 h-5 text-[var(--accent)] shrink-0 mt-0.5" />
                 <div className="space-y-1.5">
                   <h2 className="font-display text-lg font-bold text-[var(--ink)]">
-                    Жива стрічка ще не підключена
+                    Стрічка новин ще не підключена
                   </h2>
                   <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
                     {telegramStatus.lastSyncMessage ||
@@ -480,7 +480,7 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
               <div className="space-y-1.5">
                 <p className="text-sm font-bold text-[var(--ink)]">
                   {telegramPosts.length === 0
-                    ? `Стрічка «${telegramStatus.channelTitle || 'Жива стрічка'}» підключена — очікуємо пости`
+                    ? `Стрічка «${telegramStatus.channelTitle || 'Новини'}» підключена — очікуємо пости`
                     : 'За вибраним фільтром дописів не знайдено'}
                 </p>
                 <p className="text-xs text-[var(--ink-muted)] max-w-xl mx-auto leading-relaxed">
@@ -514,7 +514,7 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] border-b border-[var(--border)] pb-3">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-display font-bold text-[var(--ink)]">
-                        {telegramStatus.channelTitle || 'Жива стрічка'}
+                        {telegramStatus.channelTitle || 'Новини'}
                       </span>
                       {post.channelUsername && (
                         <span className="font-mono text-[11px]">@{post.channelUsername}</span>

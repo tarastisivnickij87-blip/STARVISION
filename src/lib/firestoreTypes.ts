@@ -321,6 +321,7 @@ export interface FirestoreArchive {
   juryBallotsCount: number;
   teleBallotsCount: number;
   public: boolean;
+  designImageUrl?: string;
   archivedAt?: Timestamp;
 }
 

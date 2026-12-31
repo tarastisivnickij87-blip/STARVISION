@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Globe, Globe2, Newspaper, Palette, Pin, Radio, RefreshCw, Sparkles, Trophy } from 'lucide-react';
+import { ArrowRight, Globe, Globe2, Newspaper, Palette, Radio, RefreshCw, Sparkles, Trophy } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { computeSeasonFacts, getFreshnessBadge } from '../../lib/contestAwards';
-import { formatTimestamp } from '../../lib/firestoreTypes';
 import { useI18n } from '../../lib/i18n';
+import type { TelegramPost } from '../../lib/telegramClient';
 import { ScrollReveal } from '../ScrollReveal';
 import { EventCountdownCard } from './EventCountdownCard';
 import type { ExtrasSubTab } from './InteractiveExtrasView';
@@ -14,7 +14,6 @@ export type NavTab =
   | 'archive'
   | 'countries'
   | 'profiles'
-  | 'contests'
   | 'records'
   | 'extras'
   | 'telegram'
@@ -25,11 +24,56 @@ export type NavTab =
   | 'admin';
 
 interface OverviewViewProps {
-  onNavigate: (tab: NavTab, contestsSubTab?: 'contests' | 'news', extrasSubTab?: ExtrasSubTab) => void;
+  onNavigate: (tab: NavTab, extrasSubTab?: ExtrasSubTab) => void;
   onSignIn: () => void;
   onOpenTheme: () => void;
   onOpenTelegramAdmin?: () => void;
   onOpenCountdownSettings?: () => void;
+}
+
+function formatTelegramPostDate(iso?: string): string {
+  if (!iso) return '';
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleDateString('uk-UA', {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
+function getTelegramPreview(post: TelegramPost): { headline: string; body: string } {
+  const lines = (post.text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length > 0) {
+    return {
+      headline: lines[0],
+      body: lines.slice(1).join(' '),
+    };
+  }
+
+  const photos = post.media.filter((m) => m.type === 'photo').length;
+  const videos = post.media.filter((m) => m.type === 'video' || m.type === 'animation').length;
+  const audios = post.media.filter((m) => m.type === 'audio').length;
+  const docs = post.media.filter((m) => m.type === 'document').length;
+  const parts: string[] = [];
+  if (photos) parts.push(photos > 1 ? `Фото (${photos})` : 'Фото');
+  if (videos) parts.push(videos > 1 ? `Відео (${videos})` : 'Відео');
+  if (audios) parts.push(audios > 1 ? `Аудіо (${audios})` : 'Аудіо');
+  if (docs) parts.push(docs > 1 ? `Файли (${docs})` : 'Файл');
+
+  return {
+    headline: parts.length > 0 ? parts.join(' · ') : 'Допис у Telegram',
+    body: post.links[0]?.label || post.links[0]?.url || '',
+  };
 }
 
 export function OverviewView({
@@ -44,8 +88,7 @@ export function OverviewView({
     isAdmin,
     config,
     countries,
-    contests,
-    news,
+    telegramPosts,
     archives,
     juryVotes,
     teleVotes,
@@ -54,7 +97,7 @@ export function OverviewView({
   } = useFirebase();
   const { t } = useI18n();
 
-  const topNews = news.slice(0, 3);
+  const topNews = useMemo(() => telegramPosts.slice(0, 5), [telegramPosts]);
 
   const seasonFacts = useMemo(() => {
     const jurySubmittedCount = countries.filter(
@@ -118,10 +161,10 @@ export function OverviewView({
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('contests', 'contests')}
+              onClick={() => onNavigate('archive')}
               className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Історія конкурсів
+              Архів і результати
             </button>
             {!user && (
               <button
@@ -158,7 +201,7 @@ export function OverviewView({
               </div>
               <button
                 type="button"
-                onClick={() => onNavigate('contests', 'news')}
+                onClick={() => onNavigate('telegram')}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer whitespace-nowrap shrink-0"
               >
                 <span>Усі новини</span>
@@ -168,37 +211,39 @@ export function OverviewView({
 
             {topNews.length === 0 ? (
               <div className="py-6 text-xs text-[var(--ink-muted)] leading-relaxed">
-                Поки що немає публікацій. Адміністратори та куратори можуть додавати новини конкурсу.
+                Поки що немає публікацій у Telegram. Щойно з’являться нові дописи в каналі, вони автоматично відобразяться тут.
               </div>
             ) : (
               <div className="divide-y divide-[var(--border)] flex-1">
                 {topNews.map((post) => {
-                  const fresh = getFreshnessBadge(post.createdAt, post.updatedAt);
+                  const fresh = getFreshnessBadge(post.publishedAt, post.editedAt || post.publishedAt);
+                  const preview = getTelegramPreview(post);
                   return (
-                  <button
-                    key={post.id}
-                    type="button"
-                    onClick={() => onNavigate('contests', 'news')}
-                    className="w-full text-left py-3 first:pt-1 last:pb-1 space-y-1 group cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate inline-flex items-center gap-1.5">
-                        {post.pinned && <Pin className="w-3 h-3 text-[var(--accent)] shrink-0" />}
-                        <span className="truncate">{post.title}</span>
-                        {fresh && (
-                          <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
-                            {fresh === 'new' ? t('badge.new') : t('badge.updated')}
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-[11px] font-tabular text-[var(--ink-muted)] shrink-0">
-                        {formatTimestamp(post.createdAt)}
-                      </span>
-                    </div>
-                    <p className="text-xs text-[var(--ink-secondary)] line-clamp-2 leading-relaxed">
-                      {post.body}
-                    </p>
-                  </button>
+                    <button
+                      key={post.id}
+                      type="button"
+                      onClick={() => onNavigate('telegram')}
+                      className="w-full text-left py-2.5 first:pt-1 last:pb-1 space-y-0.5 group cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate inline-flex items-center gap-1.5 min-w-0">
+                          <span className="truncate">{preview.headline}</span>
+                          {fresh && (
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                              {fresh === 'new' ? t('badge.new') : t('badge.updated')}
+                            </span>
+                          )}
+                        </span>
+                        <span className="text-[11px] font-tabular text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
+                          {formatTelegramPostDate(post.publishedAt)}
+                        </span>
+                      </div>
+                      {preview.body && (
+                        <p className="text-xs text-[var(--ink-secondary)] line-clamp-1 leading-relaxed">
+                          {preview.body}
+                        </p>
+                      )}
+                    </button>
                   );
                 })}
               </div>
@@ -231,15 +276,15 @@ export function OverviewView({
 
           <button
             type="button"
-            onClick={() => onNavigate('contests', 'contests')}
+            onClick={() => onNavigate('archive')}
             className="min-card sv-glass-hover px-5 py-4 text-left cursor-pointer group transition-all"
           >
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] group-hover:text-[var(--accent)] transition-colors">
-              <span>Історія конкурсів</span>
+              <span>Архів конкурсів</span>
               <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
             </div>
             <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">
-              {contests.length}
+              {archives.length}
             </div>
           </button>
 
@@ -313,7 +358,7 @@ export function OverviewView({
 
           <button
             type="button"
-            onClick={() => onNavigate('extras', undefined, 'duplicates')}
+            onClick={() => onNavigate('extras', 'duplicates')}
             className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
           >
             <div className="flex items-center justify-between">
@@ -340,7 +385,7 @@ export function OverviewView({
               <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
             </div>
             <div className="font-display text-base font-extrabold text-[var(--ink)]">
-              {isAdmin ? 'Налаштування Живої стрічки' : 'Жива стрічка'}
+              {isAdmin ? 'Налаштування Новин' : 'Новини'}
             </div>
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
               {isAdmin

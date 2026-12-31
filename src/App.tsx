@@ -11,7 +11,6 @@ import { AdminPanelView, AdminSection } from './components/minimal/AdminPanelVie
 import { ArchiveHistoryView } from './components/minimal/ArchiveHistoryView';
 import { ChatsView } from './components/minimal/ChatsView';
 import { ComplaintsView } from './components/minimal/ComplaintsView';
-import { ContestsNewsView } from './components/minimal/ContestsNewsView';
 import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
 import { FloatingControls } from './components/minimal/FloatingControls';
 import { ExtrasSubTab, InteractiveExtrasView } from './components/minimal/InteractiveExtrasView';
@@ -47,7 +46,6 @@ export default function App() {
   });
   const [presentationMode, setPresentationMode] = useState(false);
   const [tab, setTab] = useState<NavTab>('home');
-  const [contestsSubTab, setContestsSubTab] = useState<'contests' | 'news'>('contests');
   const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('duplicates');
   const [adminSection, setAdminSection] = useState<AdminSection>('users');
   const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(null);
@@ -155,16 +153,10 @@ export default function App() {
 
   const navigate = (
     next: NavTab,
-    subTab?: 'contests' | 'news',
     nextExtrasSub?: ExtrasSubTab
   ) => {
     setIs404(false);
     setTab(next);
-    if (next === 'contests') {
-      setContestsSubTab(subTab ?? 'contests');
-    } else {
-      setContestsSubTab('contests');
-    }
     if (next === 'extras' && nextExtrasSub) {
       setExtrasSubTab(nextExtrasSub);
     }
@@ -207,7 +199,6 @@ export default function App() {
     key: string;
     id: NavTab;
     label: string;
-    subTab?: 'contests' | 'news';
     dot?: boolean;
   }> = [
     { key: 'home', id: 'home', label: t('nav.home') },
@@ -217,10 +208,8 @@ export default function App() {
     { key: 'results', id: 'results', label: t('nav.results') },
     { key: 'records', id: 'records', label: t('nav.records') },
     { key: 'archive', id: 'archive', label: t('nav.archive') },
-    { key: 'contests', id: 'contests', label: 'Конкурси', subTab: 'contests' },
-    { key: 'news', id: 'contests', label: 'Новини', subTab: 'news' },
-    { key: 'extras', id: 'extras', label: t('nav.extras') },
     { key: 'telegram', id: 'telegram', label: t('nav.telegram') },
+    { key: 'extras', id: 'extras', label: t('nav.extras') },
     { key: 'voting', id: 'voting', label: t('nav.voting') },
     { key: 'chats', id: 'chats', label: t('nav.chats') },
     { key: 'complaints', id: 'complaints', label: t('nav.complaints') },
@@ -229,13 +218,7 @@ export default function App() {
       : []),
   ];
 
-  const isNavLinkActive = (link: (typeof navLinks)[number]) => {
-    if (link.id !== tab) return false;
-    if (link.id === 'contests' && link.subTab) {
-      return contestsSubTab === link.subTab;
-    }
-    return true;
-  };
+  const isNavLinkActive = (link: (typeof navLinks)[number]) => link.id === tab;
 
   const effectiveAppearance = previewAppearance || appearance;
   const customBgUrl = effectiveAppearance.bgImage?.trim() || '';
@@ -304,7 +287,7 @@ export default function App() {
                 <button
                   key={link.key}
                   type="button"
-                  onClick={() => navigate(link.id, link.subTab)}
+                  onClick={() => navigate(link.id)}
                   className={`whitespace-nowrap shrink-0 cursor-pointer pb-1 border-b-2 transition-all flex items-center gap-1 ${
                     active
                       ? 'text-[var(--ink)] border-[var(--accent)]'
@@ -431,7 +414,7 @@ export default function App() {
                 <button
                   key={link.key}
                   type="button"
-                  onClick={() => navigate(link.id, link.subTab)}
+                  onClick={() => navigate(link.id)}
                   className={`block w-full text-left rounded-xl px-3 py-2 text-sm font-semibold cursor-pointer transition-colors ${
                     active
                       ? 'bg-[var(--surface-muted)] text-[var(--ink)]'
@@ -494,11 +477,9 @@ export default function App() {
           key={
             is404
               ? 'not-found'
-              : tab === 'contests'
-                ? `${tab}-${contestsSubTab}`
-                : tab === 'extras'
-                  ? `${tab}-${extrasSubTab}`
-                  : tab
+              : tab === 'extras'
+                ? `${tab}-${extrasSubTab}`
+                : tab
           }
           className="sv-view-enter"
         >
@@ -532,7 +513,11 @@ export default function App() {
             />
           )}
           {tab === 'archive' && (
-            <ArchiveHistoryView initialArchiveId={linkedArchiveId} notify={notify} />
+            <ArchiveHistoryView
+              initialArchiveId={linkedArchiveId}
+              onClearInitialArchive={() => setLinkedArchiveId(null)}
+              notify={notify}
+            />
           )}
           {tab === 'countries' && (
             <CountryHistoriesView
@@ -549,9 +534,6 @@ export default function App() {
               onSignIn={handleSignIn}
               notify={notify}
             />
-          )}
-          {tab === 'contests' && (
-            <ContestsNewsView initialSubTab={contestsSubTab} notify={notify} />
           )}
           {tab === 'chats' && (
             <ChatsView onSignIn={handleSignIn} onOpenProfile={openProfile} notify={notify} />
@@ -593,7 +575,7 @@ export default function App() {
                   className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)] hover:text-[var(--accent)] cursor-pointer whitespace-nowrap"
                 >
                   <Radio className="w-3.5 h-3.5" />
-                  Жива стрічка
+                  Новини
                 </button>
                 <button
                   type="button"
@@ -651,10 +633,10 @@ export default function App() {
 
       <FloatingControls
         items={navLinks.map((l) => ({ id: l.key, label: l.label }))}
-        activeTab={tab === 'contests' ? contestsSubTab : tab}
+        activeTab={tab}
         onSelectTab={(key) => {
           const found = navLinks.find((l) => l.key === key);
-          if (found) navigate(found.id, found.subTab);
+          if (found) navigate(found.id);
         }}
         presentationMode={presentationMode}
         onTogglePresentation={togglePresentation}

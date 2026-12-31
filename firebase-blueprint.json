@@ -255,6 +255,7 @@
         "juryBallotsCount": { "type": "number" },
         "teleBallotsCount": { "type": "number" },
         "public": { "type": "boolean" },
+        "designImageUrl": { "type": "string", "maxLength": 300000 },
         "archivedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "contestName", "contestYear", "winnerTotalPoints", "standings", "public", "archivedAt"]

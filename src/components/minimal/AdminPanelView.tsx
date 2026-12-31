@@ -694,7 +694,7 @@ export function AdminPanelView({
     { id: 'countries', label: 'Країни та журі', Icon: Flag, badge: countries.length },
     { id: 'codes', label: 'Коди глядачів', Icon: Ticket },
     { id: 'theme', label: 'Дизайн і фон', Icon: Palette },
-    { id: 'telegram', label: 'Жива стрічка і TG', Icon: Radio },
+    { id: 'telegram', label: 'Новини і TG', Icon: Radio },
     { id: 'quizzes', label: 'Вікторини', Icon: HelpCircle, badge: quizzes.length },
     {
       id: 'complaints',

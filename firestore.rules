@@ -425,7 +425,8 @@ service cloud.firestore {
           'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
           'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
           'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
-          'juryBallotsCount', 'teleBallotsCount', 'public', 'archivedAt'
+          'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl',
+          'archivedAt'
         ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 120
         && data.contestName is string && data.contestName.size() <= 80
@@ -443,6 +444,18 @@ service cloud.firestore {
         && data.juryBallotsCount is number && data.juryBallotsCount >= 0
         && data.teleBallotsCount is number && data.teleBallotsCount >= 0
         && data.public is bool
+        && (
+          !('designImageUrl' in data)
+          || (
+            data.designImageUrl is string
+            && data.designImageUrl.size() <= 300000
+            && (
+              data.designImageUrl == ''
+              || data.designImageUrl.matches('^https://[^\\s"<>()]+$')
+              || data.designImageUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')
+            )
+          )
+        )
         && data.archivedAt is timestamp;
     }
 
@@ -1039,7 +1052,7 @@ service cloud.firestore {
           'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
           'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
           'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
-          'juryBallotsCount', 'teleBallotsCount', 'public'
+          'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl'
         ]);
       allow delete: if isAdmin() && isValidId(archiveId);
     }

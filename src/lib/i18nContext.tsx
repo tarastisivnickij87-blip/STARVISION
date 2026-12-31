@@ -7,7 +7,7 @@ const LANG_STORAGE_KEY = 'sv09_ui_lang';
 const MESSAGES = {
   uk: {
     'nav.home': 'Огляд',
-    'nav.telegram': 'Жива стрічка',
+    'nav.telegram': 'Новини',
     'nav.voting': 'Голосування',
     'nav.results': 'Таблиця',
     'nav.records': 'Рекорди',

@@ -2,20 +2,17 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
+  ArrowRight,
   ArrowUp,
   ArrowUpRight,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
   Globe,
   ListOrdered,
-  Medal,
   Pencil,
   Plus,
   Search,
   Shuffle,
   Trash2,
-  Trophy,
   Users,
   Wrench,
   X,
@@ -38,6 +35,7 @@ import { COUNTRY_LOOKUP, resolveCountryEntry } from '../../lib/telegramSongParse
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
+import { CountryDetailData, CountryDetailPage } from './CountryDetailPage';
 import { EntryReviewsPanel } from './EntryReviewsPanel';
 import { ReactionWall } from './ReactionWall';
 
@@ -61,29 +59,7 @@ interface CountryEntryHistory {
   totalPoints: number;
 }
 
-interface AggregatedCountry {
-  key: string;
-  countryId: string;
-  code: string;
-  nameUk: string;
-  nameEn: string;
-  debutYear: string;
-  broadcaster: string;
-  profileNotes: string;
-  milestones: string;
-  bestResultNote: string;
-  isCurrent: boolean;
-  currentArtist?: string;
-  currentSong?: string;
-  currentPoints?: number;
-  currentRank?: number;
-  appearances: number;
-  wins: number;
-  podiums: number;
-  bestRank: number | null;
-  totalPoints: number;
-  entries: CountryEntryHistory[];
-}
+type AggregatedCountry = CountryDetailData;
 
 interface CurrentCountryDraft {
   existingId?: string;
@@ -137,15 +113,15 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('points');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [selectedCountryKey, setSelectedCountryKey] = useState<string | null>(null);
   const [orderBusy, setOrderBusy] = useState(false);
 
   useEffect(() => {
-    applyCountryFlagGlow(expandedKey);
+    applyCountryFlagGlow(selectedCountryKey);
     return () => {
       applyCountryFlagGlow(null);
     };
-  }, [expandedKey]);
+  }, [selectedCountryKey]);
   const [editing, setEditing] = useState<{
     countryId: string;
     code: string;
@@ -284,6 +260,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
       const item = ensure(c.code, c.id, c.nameUk, c.nameEn);
       const row = liveStanding.leaderboard.find((r) => r.country.id === c.id);
       item.isCurrent = true;
+      item.currentCountryDocId = c.id;
       item.currentArtist = c.artist;
       item.currentSong = c.songTitle;
       item.currentPoints = config.resultsPublic ? row?.totalPoints ?? 0 : undefined;
@@ -376,6 +353,16 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
       return a.nameUk.localeCompare(b.nameUk, 'uk');
     });
   }, [aggregated, search, filterMode, sortBy]);
+
+  const selectedCountry = useMemo(
+    () => (selectedCountryKey ? aggregated.find((c) => c.key === selectedCountryKey) || null : null),
+    [selectedCountryKey, aggregated]
+  );
+
+  const openCountryPage = (key: string) => {
+    setSelectedCountryKey(key);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const openEditCurrentByCode = (code: string) => {
     const target = normalizeIsoAlpha2(code);
@@ -558,6 +545,75 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
 
   return (
     <div className="space-y-8 pb-16">
+      {selectedCountry ? (
+        <CountryDetailPage
+          country={selectedCountry}
+          contestYear={config.contestYear}
+          isAdmin={isAdmin}
+          onBack={() => {
+            setSelectedCountryKey(null);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenArchive={onOpenArchive}
+          onEditProfile={() =>
+            setEditing({
+              countryId: selectedCountry.countryId,
+              code: selectedCountry.code,
+              nameUk: selectedCountry.nameUk,
+              nameEn: selectedCountry.nameEn,
+              debutYear: selectedCountry.debutYear,
+              broadcaster: selectedCountry.broadcaster,
+              profileNotes: selectedCountry.profileNotes,
+              milestones: selectedCountry.milestones,
+              bestResultNote: selectedCountry.bestResultNote,
+              public: true,
+            })
+          }
+          onEditCurrentCountry={() => openEditCurrentByCode(selectedCountry.code)}
+          onAddParticipation={() =>
+            setParticipationModal({
+              mode: 'add',
+              archiveId: archives[0]?.id || '__new__',
+              newSeasonTitle: config.contestName,
+              newSeasonYear: config.contestYear,
+              standingIndex: -1,
+              countryId: selectedCountry.countryId,
+              code: selectedCountry.code,
+              nameUk: selectedCountry.nameUk,
+              nameEn: selectedCountry.nameEn,
+              artist: '',
+              songTitle: '',
+              rank: 1,
+              juryPoints: 0,
+              telePoints: 0,
+              totalPoints: 0,
+            })
+          }
+          onEditParticipation={(e) =>
+            setParticipationModal({
+              mode: 'edit',
+              archiveId: e.archiveId,
+              newSeasonTitle: e.archiveTitle,
+              newSeasonYear: e.year,
+              standingIndex: e.standingIndex,
+              countryId: selectedCountry.countryId,
+              code: selectedCountry.code,
+              nameUk: selectedCountry.nameUk,
+              nameEn: selectedCountry.nameEn,
+              artist: e.artist,
+              songTitle: e.songTitle,
+              rank: e.rank,
+              juryPoints: e.juryPoints,
+              telePoints: e.telePoints,
+              totalPoints: e.totalPoints,
+            })
+          }
+          onDeleteParticipation={(entry) => handleDeleteParticipation(selectedCountry.nameUk, entry)}
+          onSignIn={onSignIn}
+          notify={notify}
+        />
+      ) : (
+        <>
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
         <div className="space-y-1.5">
           <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
@@ -892,10 +948,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                             )}
                             <button
                               type="button"
-                              onClick={() => {
-                                setExpandedKey(normalizeIsoAlpha2(c.code));
-                                setViewTab('history');
-                              }}
+                              onClick={() => openCountryPage(normalizeIsoAlpha2(c.code))}
                               className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
                             >
                               <span>Історія</span>
@@ -926,7 +979,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                   <div
                     key={c.id}
                     onMouseEnter={() => applyCountryFlagGlow(c.code)}
-                    onMouseLeave={() => applyCountryFlagGlow(expandedKey)}
+                    onMouseLeave={() => applyCountryFlagGlow(selectedCountryKey)}
                     className="min-card sv-card-hover p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
@@ -1083,275 +1136,132 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filtered.map((c, idx) => {
-                const expanded = expandedKey === c.key;
-                return (
-                  <ScrollReveal key={c.key} delayMs={Math.min((idx % 4) * 45, 160)}>
-                    <article className="min-card sv-glass-hover overflow-hidden flex flex-col h-full">
-                      <div className="p-5 space-y-4">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <CountryFlag code={c.code} size="md" />
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-2">
-                                <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--ink)] truncate">
-                                  {c.nameUk}
-                                </h2>
-                                <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-                                  {c.code}
-                                </span>
-                              </div>
-                              <div className="text-xs text-[var(--ink-muted)] truncate">
-                                {c.debutYear ? `Дебют: ${c.debutYear}` : c.isCurrent ? 'Учасник поточного сезону' : 'Учасник архіву'}
-                                {c.broadcaster ? ` · ${c.broadcaster}` : ''}
-                              </div>
-                            </div>
+              {filtered.map((c, idx) => (
+                <ScrollReveal key={c.key} delayMs={Math.min((idx % 4) * 45, 160)}>
+                  <article className="min-card sv-glass-hover p-5 space-y-4 flex flex-col h-full">
+                    <div className="flex items-start justify-between gap-3">
+                      <button
+                        type="button"
+                        onClick={() => openCountryPage(c.key)}
+                        className="flex items-center gap-3 min-w-0 text-left group cursor-pointer"
+                      >
+                        <CountryFlag code={c.code} size="md" />
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate">
+                              {c.nameUk}
+                            </h2>
+                            <span className="font-mono text-[11px] text-[var(--ink-muted)]">
+                              {c.code}
+                            </span>
                           </div>
+                          <div className="text-xs text-[var(--ink-muted)] truncate">
+                            {c.debutYear
+                              ? `Дебют: ${c.debutYear}`
+                              : c.isCurrent
+                                ? 'Учасник поточного сезону'
+                                : 'Учасник архіву'}
+                            {c.broadcaster ? ` · ${c.broadcaster}` : ''}
+                          </div>
+                        </div>
+                      </button>
 
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditing({
+                              countryId: c.countryId,
+                              code: c.code,
+                              nameUk: c.nameUk,
+                              nameEn: c.nameEn,
+                              debutYear: c.debutYear,
+                              broadcaster: c.broadcaster,
+                              profileNotes: c.profileNotes,
+                              milestones: c.milestones,
+                              bestResultNote: c.bestResultNote,
+                              public: true,
+                            })
+                          }
+                          className="p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)] cursor-pointer shrink-0"
+                          title="Редагувати профіль країни"
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Clean numeric stats strip */}
+                    <div className="grid grid-cols-4 gap-2 pt-2 border-t border-[var(--border)] text-center">
+                      <div>
+                        <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
+                          {c.appearances}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-muted)]">Участей</div>
+                      </div>
+                      <div>
+                        <div className="font-tabular text-lg font-extrabold text-[var(--accent)]">
+                          {c.wins}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-muted)]">Перемог</div>
+                      </div>
+                      <div>
+                        <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
+                          {c.bestRank ?? '—'}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-muted)]">Найкраще</div>
+                      </div>
+                      <div>
+                        <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
+                          {c.totalPoints}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-muted)]">Балів</div>
+                      </div>
+                    </div>
+
+                    {c.isCurrent && c.currentArtist && (
+                      <div className="text-xs text-[var(--ink-secondary)] flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-muted)] px-3.5 py-2">
+                        <span className="truncate">
+                          <strong className="text-[var(--ink)]">{config.contestYear}:</strong>{' '}
+                          {c.currentArtist} — «{c.currentSong}»
+                        </span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          {c.currentPoints !== undefined && (
+                            <span className="font-tabular font-bold text-[var(--accent)]">
+                              {c.currentPoints} б.
+                            </span>
+                          )}
                           {isAdmin && (
                             <button
                               type="button"
-                              onClick={() =>
-                                setEditing({
-                                  countryId: c.countryId,
-                                  code: c.code,
-                                  nameUk: c.nameUk,
-                                  nameEn: c.nameEn,
-                                  debutYear: c.debutYear,
-                                  broadcaster: c.broadcaster,
-                                  profileNotes: c.profileNotes,
-                                  milestones: c.milestones,
-                                  bestResultNote: c.bestResultNote,
-                                  public: true,
-                                })
-                              }
-                              className="p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)] cursor-pointer shrink-0"
-                              title="Редагувати профіль країни"
+                              onClick={() => openEditCurrentByCode(c.code)}
+                              className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
+                              title="Змінити поточного артиста та пісню"
                             >
-                              <Pencil className="w-4 h-4" />
+                              <Pencil className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>
-
-                        {/* Clean numeric stats strip */}
-                        <div className="grid grid-cols-4 gap-2 pt-2 border-t border-[var(--border)] text-center">
-                          <div>
-                            <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
-                              {c.appearances}
-                            </div>
-                            <div className="text-[11px] text-[var(--ink-muted)]">Участей</div>
-                          </div>
-                          <div>
-                            <div className="font-tabular text-lg font-extrabold text-[var(--accent)]">
-                              {c.wins}
-                            </div>
-                            <div className="text-[11px] text-[var(--ink-muted)]">Перемог</div>
-                          </div>
-                          <div>
-                            <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
-                              {c.bestRank ?? '—'}
-                            </div>
-                            <div className="text-[11px] text-[var(--ink-muted)]">Найкраще</div>
-                          </div>
-                          <div>
-                            <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
-                              {c.totalPoints}
-                            </div>
-                            <div className="text-[11px] text-[var(--ink-muted)]">Балів</div>
-                          </div>
-                        </div>
-
-                        {c.isCurrent && c.currentArtist && (
-                          <div className="text-xs text-[var(--ink-secondary)] flex items-center justify-between gap-2 rounded-xl bg-[var(--surface-muted)] px-3.5 py-2">
-                            <span className="truncate">
-                              <strong className="text-[var(--ink)]">{config.contestYear}:</strong>{' '}
-                              {c.currentArtist} — «{c.currentSong}»
-                            </span>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {c.currentPoints !== undefined && (
-                                <span className="font-tabular font-bold text-[var(--accent)]">
-                                  {c.currentPoints} б.
-                                </span>
-                              )}
-                              {isAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() => openEditCurrentByCode(c.code)}
-                                  className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent)] cursor-pointer"
-                                  title="Змінити поточного артиста та пісню"
-                                >
-                                  <Pencil className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setExpandedKey(expanded ? null : c.key)}
-                          className="w-full flex items-center justify-between text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink)] pt-1 cursor-pointer"
-                        >
-                          <span>
-                            {expanded ? 'Сховати історію виступів' : `Участі та артисти (${c.entries.length})`}
-                          </span>
-                          {expanded ? (
-                            <ChevronUp className="w-4 h-4" />
-                          ) : (
-                            <ChevronDown className="w-4 h-4" />
-                          )}
-                        </button>
                       </div>
+                    )}
 
-                      {expanded && (
-                        <div className="border-t border-[var(--border)] bg-[var(--surface-muted)] p-5 space-y-4">
-                          {(c.profileNotes || c.milestones || c.bestResultNote) && (
-                            <div className="space-y-2.5 text-xs">
-                              {c.bestResultNote && (
-                                <div className="flex items-center gap-2 text-[var(--ink)] font-semibold">
-                                  <Trophy className="w-3.5 h-3.5 text-[var(--gold)] shrink-0" />
-                                  <span>{c.bestResultNote}</span>
-                                </div>
-                              )}
-                              {c.profileNotes && (
-                                <p className="text-[var(--ink-secondary)] leading-relaxed whitespace-pre-wrap">
-                                  {c.profileNotes}
-                                </p>
-                              )}
-                              {c.milestones && (
-                                <div className="rounded-xl border border-[var(--border)] bg-[var(--glass-bg)] p-3 space-y-1">
-                                  <div className="font-bold text-[var(--ink)] flex items-center gap-1.5">
-                                    <Medal className="w-3.5 h-3.5 text-[var(--accent)]" />
-                                    Ключові віхи
-                                  </div>
-                                  <p className="text-[var(--ink-secondary)] whitespace-pre-wrap">
-                                    {c.milestones}
-                                  </p>
-                                </div>
-                              )}
-                            </div>
-                          )}
-
-                          <div className="space-y-2">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="text-xs font-bold text-[var(--ink)]">
-                                Виступи в архіві ({c.entries.length})
-                              </div>
-                              {isAdmin && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setParticipationModal({
-                                      mode: 'add',
-                                      archiveId: archives[0]?.id || '__new__',
-                                      newSeasonTitle: config.contestName,
-                                      newSeasonYear: config.contestYear,
-                                      standingIndex: -1,
-                                      countryId: c.countryId,
-                                      code: c.code,
-                                      nameUk: c.nameUk,
-                                      nameEn: c.nameEn,
-                                      artist: '',
-                                      songTitle: '',
-                                      rank: 1,
-                                      juryPoints: 0,
-                                      telePoints: 0,
-                                      totalPoints: 0,
-                                    })
-                                  }
-                                  className="min-btn-secondary inline-flex items-center gap-1 px-2.5 py-1 text-[11px] cursor-pointer"
-                                >
-                                  <Plus className="w-3 h-3 text-[var(--accent)]" />
-                                  <span>Додати участь</span>
-                                </button>
-                              )}
-                            </div>
-
-                            {c.entries.length > 0 ? (
-                              <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--glass-bg)] overflow-hidden">
-                                {c.entries.map((e, eIdx) => (
-                                  <div
-                                    key={`${c.key}_${e.archiveId}_${e.standingIndex}_${eIdx}`}
-                                    className="px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-xs"
-                                  >
-                                    <div className="min-w-0">
-                                      <div className="font-semibold text-[var(--ink)] truncate">
-                                        <span className="font-tabular text-[var(--accent)] mr-1.5">
-                                          {e.year}
-                                        </span>
-                                        {e.artist} — «{e.songTitle}»
-                                      </div>
-                                      <div className="text-[var(--ink-muted)] font-tabular">
-                                        {e.archiveTitle} · #{e.rank} місце · Журі {e.juryPoints} · Глядачі{' '}
-                                        {e.telePoints} ·{' '}
-                                        <strong className="text-[var(--ink)]">{e.totalPoints} б.</strong>
-                                      </div>
-                                    </div>
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      {isAdmin && (
-                                        <>
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              setParticipationModal({
-                                                mode: 'edit',
-                                                archiveId: e.archiveId,
-                                                newSeasonTitle: e.archiveTitle,
-                                                newSeasonYear: e.year,
-                                                standingIndex: e.standingIndex,
-                                                countryId: c.countryId,
-                                                code: c.code,
-                                                nameUk: c.nameUk,
-                                                nameEn: c.nameEn,
-                                                artist: e.artist,
-                                                songTitle: e.songTitle,
-                                                rank: e.rank,
-                                                juryPoints: e.juryPoints,
-                                                telePoints: e.telePoints,
-                                                totalPoints: e.totalPoints,
-                                              })
-                                            }
-                                            className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer"
-                                            title="Змінити артиста, пісню, місце та бали"
-                                          >
-                                            <Pencil className="w-3.5 h-3.5" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => handleDeleteParticipation(c.nameUk, e)}
-                                            className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--danger)] hover:bg-[var(--surface-muted)] cursor-pointer"
-                                            title="Видалити цю участь із сезону"
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                          </button>
-                                        </>
-                                      )}
-                                      <button
-                                        type="button"
-                                        onClick={() => onOpenArchive(e.archiveId)}
-                                        className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline cursor-pointer pl-1"
-                                      >
-                                        <span>Архів</span>
-                                        <ArrowUpRight className="w-3.5 h-3.5" />
-                                      </button>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <p className="text-xs text-[var(--ink-muted)]">
-                                Для цієї країни ще немає збережених архівних виступів.
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </article>
-                  </ScrollReveal>
-                );
-              })}
+                    <div className="pt-1 mt-auto">
+                      <button
+                        type="button"
+                        onClick={() => openCountryPage(c.key)}
+                        className="min-btn-primary w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs cursor-pointer"
+                      >
+                        <span>Участі та профіль ({c.entries.length})</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </article>
+                </ScrollReveal>
+              ))}
             </div>
           )}
+        </>
+      )}
         </>
       )}
 

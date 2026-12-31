@@ -2,9 +2,9 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
+  ArrowLeft,
+  ArrowRight,
   Award,
-  ChevronDown,
-  ChevronUp,
   ListOrdered,
   MapPin,
   Palette,
@@ -24,6 +24,7 @@ import {
   repairAllArchivesAndCountries,
   saveContestHistory,
 } from '../../lib/firestoreService';
+import { SeasonDesignBanner } from './ArchiveDesignTab';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
 import {
   computeFirestoreLeaderboard,
@@ -37,6 +38,7 @@ import { ScrollReveal } from '../ScrollReveal';
 
 interface ArchiveHistoryViewProps {
   initialArchiveId?: string | null;
+  onClearInitialArchive?: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -76,7 +78,11 @@ const EMPTY_FORM = {
   public: true,
 };
 
-export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryViewProps) {
+export function ArchiveHistoryView({
+  initialArchiveId,
+  onClearInitialArchive,
+  notify,
+}: ArchiveHistoryViewProps) {
   const {
     isAdmin,
     config,
@@ -88,9 +94,9 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
     countryHistories,
   } = useFirebase();
 
+  const [selectedEditionKey, setSelectedEditionKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [yearFilter, setYearFilter] = useState('all');
-  const [expandedKey, setExpandedKey] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [repairing, setRepairing] = useState(false);
@@ -166,8 +172,21 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
   useEffect(() => {
     if (!initialArchiveId) return;
     const match = editions.find((e) => e.archive?.id === initialArchiveId);
-    if (match) setExpandedKey(match.key);
-  }, [initialArchiveId, editions]);
+    if (match) {
+      setSelectedEditionKey(match.key);
+      onClearInitialArchive?.();
+    }
+  }, [initialArchiveId, editions, onClearInitialArchive]);
+
+  const selectedEdition = useMemo(
+    () => (selectedEditionKey ? editions.find((e) => e.key === selectedEditionKey) || null : null),
+    [selectedEditionKey, editions]
+  );
+
+  const openEditionPage = (key: string) => {
+    setSelectedEditionKey(key);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   const years = useMemo(
     () => Array.from(new Set(editions.map((e) => e.year).filter(Boolean))).sort((a, b) => b.localeCompare(a)),
@@ -267,500 +286,629 @@ export function ArchiveHistoryView({ initialArchiveId, notify }: ArchiveHistoryV
 
   return (
     <div className="space-y-8 pb-16">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
-        <div className="space-y-1.5">
-          <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
-            <Archive className="w-3.5 h-3.5" />
-            <span>Повна історія конкурсу</span>
-          </div>
-          <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
-            Архів випусків
-          </h1>
-          <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
-            Усі минулі та поточний сезони: повні таблиці балів (журі + телеголосування), слогани, етапи, візуальне оформлення, трофеї, учасники та ключові моменти.
-          </p>
-        </div>
+      {selectedEdition ? (
+        <div className="space-y-6 sv-enter">
+          {/* Top Back Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedEditionKey(null);
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Назад до архіву</span>
+            </button>
 
-        {isAdmin && (
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {archives.length > 0 && (
+            <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
               <button
                 type="button"
-                disabled={repairing}
-                onClick={async () => {
-                  setRepairing(true);
-                  try {
-                    const res = await repairAllArchivesAndCountries({
-                      archives,
-                      countries,
-                      countryHistories,
-                    });
-                    const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
-                    notify(
-                      total > 0 ? 'success' : 'info',
-                      total > 0 ? 'Країни виправлено' : 'Усе вже в порядку',
-                      total > 0
-                        ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
-                        : 'Усі коди та назви країн в архіві вже коректні.'
-                    );
-                  } catch (err) {
-                    notify(
-                      'error',
-                      'Помилка виправлення',
-                      err instanceof Error ? err.message : 'Спробуйте ще раз.'
-                    );
-                  } finally {
-                    setRepairing(false);
-                  }
-                }}
-                className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+                onClick={() => setSelectedEditionKey(null)}
+                className="hover:text-[var(--accent)] cursor-pointer"
               >
-                <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>{repairing ? 'Виправлення...' : 'Виправити країни в архіві'}</span>
+                Архів випусків
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                setCreatingArchiveMeta({
-                  contestName: config.contestName,
-                  contestYear: config.contestYear,
-                  hostCity: config.hostCity,
-                  hostCountry: config.hostCountry,
-                })
-              }
-              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
-            >
-              <ListOrdered className="w-4 h-4 text-[var(--accent)]" />
-              <span>Додати результати сезону</span>
-            </button>
-            <button
-              type="button"
-              onClick={openCreate}
-              className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Додати запис історії</span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Live current season snapshot card */}
-      <section className="min-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
-          <div>
-            <div className="text-xs font-semibold text-[var(--ok)]">Поточний активний сезон</div>
-            <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--ink)] mt-0.5">
-              {config.contestName} · <span className="font-tabular">{config.contestYear}</span>
-            </h2>
-            <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-              {config.hostCity}, {config.hostCountry} — {config.slogan}
-            </p>
-          </div>
-          {config.resultsPublic && currentStanding.winner && (
-            <div className="flex items-center gap-3 shrink-0">
-              <CountryFlag code={currentStanding.winner.country.code} size="md" />
-              <div className="text-right">
-                <div className="text-xs text-[var(--ink-muted)]">Поточний лідер</div>
-                <div className="font-display text-sm font-bold text-[var(--ink)]">
-                  {currentStanding.winner.country.nameUk}{' '}
-                  <span className="font-tabular text-[var(--accent)]">
-                    {currentStanding.winner.totalPoints}
-                  </span>
-                </div>
-              </div>
+              <span>/</span>
+              <span className="font-semibold text-[var(--ink)]">{selectedEdition.title}</span>
             </div>
-          )}
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
-          <div>
-            <div className="text-[var(--ink-muted)]">Учасників</div>
-            <div className="font-tabular text-lg font-bold text-[var(--ink)]">{countries.length}</div>
           </div>
-          <div>
-            <div className="text-[var(--ink-muted)]">Голосів журі</div>
-            <div className="font-tabular text-lg font-bold text-[var(--ink)]">{juryVotes.length}</div>
-          </div>
-          <div>
-            <div className="text-[var(--ink-muted)]">Телеголосів</div>
-            <div className="font-tabular text-lg font-bold text-[var(--ink)]">{teleVotes.length}</div>
-          </div>
-          <div>
-            <div className="text-[var(--ink-muted)]">Архівних випусків</div>
-            <div className="font-tabular text-lg font-bold text-[var(--ink)]">{editions.length}</div>
-          </div>
-        </div>
-      </section>
 
-      {/* Search & Year Filter */}
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => setYearFilter('all')}
-            className={`px-3.5 py-2 text-xs rounded-xl cursor-pointer ${
-              yearFilter === 'all' ? 'min-btn-primary' : 'min-btn-secondary'
-            }`}
-          >
-            Усі роки ({editions.length})
-          </button>
-          {years.map((yr) => (
-            <button
-              key={yr}
-              type="button"
-              onClick={() => setYearFilter(yr)}
-              className={`px-3.5 py-2 text-xs rounded-xl font-tabular cursor-pointer ${
-                yearFilter === yr ? 'min-btn-primary' : 'min-btn-secondary'
-              }`}
-            >
-              {yr}
-            </button>
-          ))}
-        </div>
+          {/* Dedicated Season Hero Card with Design Banner on Top */}
+          <section className="min-card overflow-hidden">
+            {selectedEdition.archive && (
+              <SeasonDesignBanner
+                archive={selectedEdition.archive}
+                isAdmin={isAdmin}
+                notify={notify}
+              />
+            )}
 
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Пошук випуску, міста, переможця..."
-            className="min-input w-full pl-9 pr-3 py-2 text-sm"
-          />
-        </div>
-      </div>
+            <div className="p-5 sm:p-7 space-y-4">
+              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+              <div className="space-y-2 min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
+                  <span className="font-tabular font-bold text-[var(--accent)]">
+                    {selectedEdition.year}
+                  </span>
+                  {selectedEdition.edition && (
+                    <>
+                      <span>·</span>
+                      <span>{selectedEdition.edition}</span>
+                    </>
+                  )}
+                  {(selectedEdition.hostCity || selectedEdition.hostCountry) && (
+                    <>
+                      <span>·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5" />
+                        {selectedEdition.hostCity}
+                        {selectedEdition.hostCity && selectedEdition.hostCountry ? ', ' : ''}
+                        {selectedEdition.hostCountry}
+                      </span>
+                    </>
+                  )}
+                </div>
 
-      {/* Editions List */}
-      {filteredEditions.length === 0 ? (
-        <div className="min-card p-10 text-center space-y-2">
-          <Archive className="w-8 h-8 text-[var(--ink-muted)] mx-auto opacity-60" />
-          <p className="text-sm font-semibold text-[var(--ink)]">
-            {editions.length === 0
-              ? 'Історичні архіви ще не додано'
-              : 'За вашим запитом нічого не знайдено'}
-          </p>
-          <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto">
-            Адміністратор може архівувати завершений сезон у розділі «Адмін → Архів та база» або додати розширену історію випусків прямо тут.
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {filteredEditions.map((ed, idx) => {
-            const expanded = expandedKey === ed.key;
-            return (
-              <ScrollReveal key={ed.key} delayMs={Math.min(idx * 45, 180)}>
-                <article className="min-card sv-glass-hover overflow-hidden">
-                <div className="p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                  <div className="space-y-1.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
-                      <span className="font-tabular font-bold text-[var(--accent)]">{ed.year}</span>
-                      {ed.edition && (
-                        <>
-                          <span>·</span>
-                          <span>{ed.edition}</span>
-                        </>
-                      )}
-                      {(ed.hostCity || ed.hostCountry) && (
-                        <>
-                          <span>·</span>
-                          <span className="inline-flex items-center gap-1">
-                            <MapPin className="w-3.5 h-3.5" />
-                            {ed.hostCity}
-                            {ed.hostCity && ed.hostCountry ? ', ' : ''}
-                            {ed.hostCountry}
-                          </span>
-                        </>
-                      )}
-                    </div>
+                <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
+                  {selectedEdition.title}
+                </h1>
 
-                    <h2 className="font-display text-lg sm:text-xl font-extrabold text-[var(--ink)]">
-                      {ed.title}
-                    </h2>
+                {selectedEdition.slogan && (
+                  <p className="text-sm italic text-[var(--ink-secondary)]">
+                    «{selectedEdition.slogan}»
+                  </p>
+                )}
+              </div>
 
-                    {ed.slogan && (
-                      <p className="text-xs sm:text-sm italic text-[var(--ink-secondary)]">
-                        «{ed.slogan}»
-                      </p>
-                    )}
-
-                    {ed.archive && (
-                      <div className="pt-1 flex flex-wrap items-center gap-2.5 text-xs text-[var(--ink-secondary)]">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
-                          <Trophy className="w-3.5 h-3.5 text-[var(--gold)]" />
-                          Переможець:
-                        </span>
-                        <CountryFlag code={ed.archive.winnerCode} size="sm" />
-                        <span className="font-semibold text-[var(--ink)]">
-                          {ed.archive.winnerNameUk}
-                        </span>
-                        <span>— {ed.archive.winnerArtist} («{ed.archive.winnerSong}»)</span>
-                        <span className="font-tabular font-bold text-[var(--accent)]">
-                          {ed.archive.winnerTotalPoints} б.
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {isAdmin && ed.archive && (
-                      <button
-                        type="button"
-                        onClick={() => setEditingArchive(ed.archive!)}
-                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
-                        title="Редагувати назву сезону, учасників, місця та бали"
-                      >
-                        <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        <span>Учасники й місця</span>
-                      </button>
-                    )}
-                    {isAdmin && !ed.archive && ed.history && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCreatingArchiveMeta({
-                            linkHistory: ed.history,
-                            title: ed.title,
-                            contestName: ed.title,
-                            contestYear: ed.year,
-                            hostCity: ed.hostCity,
-                            hostCountry: ed.hostCountry,
-                          })
-                        }
-                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
-                        title="Створити таблицю балів і місць для цього випуску"
-                      >
-                        <Plus className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        <span>Додати результати</span>
-                      </button>
-                    )}
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => openEdit(ed)}
-                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        <span>Опис</span>
-                      </button>
-                    )}
-                    {isAdmin && ed.archive && (
-                      confirmDeleteArchiveId === ed.archive.id ? (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await deleteArchive(ed.archive!.id);
-                                setConfirmDeleteArchiveId(null);
-                                notify('success', 'Видалено', `Сезон «${ed.archive!.title}» видалено з архіву.`);
-                              } catch (err) {
-                                notify(
-                                  'error',
-                                  'Помилка',
-                                  err instanceof Error ? err.message : 'Не вдалося видалити сезон.'
-                                );
-                              }
-                            }}
-                            className="min-btn-danger px-2.5 py-2 text-xs cursor-pointer"
-                          >
-                            Точно видалити?
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteArchiveId(null)}
-                            className="min-btn-secondary px-2 py-2 text-xs cursor-pointer"
-                            aria-label="Скасувати видалення"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      ) : (
+              {isAdmin && (
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {selectedEdition.archive && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingArchive(selectedEdition.archive!)}
+                      className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+                    >
+                      <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Учасники й місця</span>
+                    </button>
+                  )}
+                  {!selectedEdition.archive && selectedEdition.history && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCreatingArchiveMeta({
+                          linkHistory: selectedEdition.history,
+                          title: selectedEdition.title,
+                          contestName: selectedEdition.title,
+                          contestYear: selectedEdition.year,
+                          hostCity: selectedEdition.hostCity,
+                          hostCountry: selectedEdition.hostCountry,
+                        })
+                      }
+                      className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Додати результати</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openEdit(selectedEdition)}
+                    className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Опис</span>
+                  </button>
+                  {selectedEdition.archive && (
+                    confirmDeleteArchiveId === selectedEdition.archive.id ? (
+                      <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteArchiveId(ed.archive!.id)}
-                          className="min-btn-danger inline-flex items-center gap-1 px-2.5 py-2 text-xs cursor-pointer"
-                          title="Видалити сезон з архіву"
+                          onClick={async () => {
+                            try {
+                              await deleteArchive(selectedEdition.archive!.id);
+                              setConfirmDeleteArchiveId(null);
+                              if (!selectedEdition.history) setSelectedEditionKey(null);
+                              notify(
+                                'success',
+                                'Видалено',
+                                `Сезон «${selectedEdition.archive!.title}» видалено з архіву.`
+                              );
+                            } catch (err) {
+                              notify(
+                                'error',
+                                'Помилка',
+                                err instanceof Error ? err.message : 'Не вдалося видалити сезон.'
+                              );
+                            }
+                          }}
+                          className="min-btn-danger px-2.5 py-2 text-xs cursor-pointer"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          Точно видалити?
                         </button>
-                      )
-                    )}
-                    {isAdmin && ed.history && !ed.archive && (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteArchiveId(null)}
+                          className="min-btn-secondary px-2 py-2 text-xs cursor-pointer"
+                          aria-label="Скасувати видалення"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ) : (
                       <button
                         type="button"
-                        onClick={async () => {
-                          try {
-                            await deleteContestHistory(ed.history!.id);
-                            notify('success', 'Видалено', 'Запис історії видалено.');
-                          } catch (err) {
-                            notify(
-                              'error',
-                              'Помилка',
-                              err instanceof Error ? err.message : 'Не вдалося видалити запис історії.'
-                            );
-                          }
-                        }}
+                        onClick={() => setConfirmDeleteArchiveId(selectedEdition.archive!.id)}
                         className="min-btn-danger inline-flex items-center gap-1 px-2.5 py-2 text-xs cursor-pointer"
-                        title="Видалити метадані"
+                        title="Видалити сезон з архіву"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
-                    )}
+                    )
+                  )}
+                  {selectedEdition.history && !selectedEdition.archive && (
                     <button
                       type="button"
-                      onClick={() => setExpandedKey(expanded ? null : ed.key)}
-                      className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
+                      onClick={async () => {
+                        try {
+                          await deleteContestHistory(selectedEdition.history!.id);
+                          setSelectedEditionKey(null);
+                          notify('success', 'Видалено', 'Запис історії видалено.');
+                        } catch (err) {
+                          notify(
+                            'error',
+                            'Помилка',
+                            err instanceof Error ? err.message : 'Не вдалося видалити запис історії.'
+                          );
+                        }
+                      }}
+                      className="min-btn-danger inline-flex items-center gap-1 px-2.5 py-2 text-xs cursor-pointer"
+                      title="Видалити метадані"
                     >
-                      <span>{expanded ? 'Згорнути' : 'Деталі та результати'}</span>
-                      {expanded ? (
-                        <ChevronUp className="w-3.5 h-3.5" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5" />
-                      )}
+                      <Trash2 className="w-3.5 h-3.5" />
                     </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {selectedEdition.archive && selectedEdition.archive.winnerNameUk && (
+              <div className="pt-4 border-t border-[var(--border)] flex flex-wrap items-center gap-2.5 text-sm text-[var(--ink-secondary)]">
+                <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                  <Trophy className="w-4 h-4 text-[var(--gold)]" />
+                  Переможець:
+                </span>
+                <CountryFlag code={selectedEdition.archive.winnerCode} size="sm" />
+                <span className="font-bold text-[var(--ink)]">
+                  {selectedEdition.archive.winnerNameUk}
+                </span>
+                <span>
+                  — {selectedEdition.archive.winnerArtist} («{selectedEdition.archive.winnerSong}»)
+                </span>
+                <span className="font-tabular font-extrabold text-[var(--accent)]">
+                  {selectedEdition.archive.winnerTotalPoints} б.
+                </span>
+              </div>
+            )}
+            </div>
+          </section>
+
+          <div className="space-y-6">
+              {/* Metadata Grid */}
+              {(selectedEdition.stages ||
+                selectedEdition.brandingNotes ||
+                selectedEdition.trophyTitle ||
+                selectedEdition.keyMoments ||
+                selectedEdition.participantsSummary) && (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                  {selectedEdition.stages && (
+                    <div className="min-card p-5 space-y-1.5">
+                      <div className="text-xs font-bold text-[var(--ink-muted)] flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        Етапи конкурсу
+                      </div>
+                      <p className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap">
+                        {selectedEdition.stages}
+                      </p>
+                    </div>
+                  )}
+                  {selectedEdition.trophyTitle && (
+                    <div className="min-card p-5 space-y-1.5">
+                      <div className="text-xs font-bold text-[var(--ink-muted)] flex items-center gap-1.5">
+                        <Award className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        Трофей / нагорода
+                      </div>
+                      <p className="text-xs sm:text-sm text-[var(--ink)]">
+                        {selectedEdition.trophyTitle}
+                      </p>
+                    </div>
+                  )}
+                  {selectedEdition.brandingNotes && (
+                    <div className="min-card p-5 space-y-1.5">
+                      <div className="text-xs font-bold text-[var(--ink-muted)] flex items-center gap-1.5">
+                        <Palette className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        Візуальний стиль та брендинг
+                      </div>
+                      <p className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap">
+                        {selectedEdition.brandingNotes}
+                      </p>
+                    </div>
+                  )}
+                  {selectedEdition.participantsSummary && (
+                    <div className="min-card p-5 space-y-1.5">
+                      <div className="text-xs font-bold text-[var(--ink-muted)]">Учасники</div>
+                      <p className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap">
+                        {selectedEdition.participantsSummary}
+                      </p>
+                    </div>
+                  )}
+                  {selectedEdition.keyMoments && (
+                    <div className="md:col-span-2 min-card p-5 space-y-1.5">
+                      <div className="text-xs font-bold text-[var(--ink-muted)]">
+                        Ключові моменти
+                      </div>
+                      <p className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap leading-relaxed">
+                        {selectedEdition.keyMoments}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Full Archived Standings Table */}
+              {selectedEdition.archive && selectedEdition.archive.standings.length > 0 ? (
+                <section className="min-card overflow-hidden">
+                  <div className="p-4 sm:p-5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                    <span className="font-display font-bold text-base text-[var(--ink)]">
+                      Підсумкова таблиця балів
+                    </span>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-tabular">
+                        Бюлетенів журі: {selectedEdition.archive.juryBallotsCount} · Телеголосів:{' '}
+                        {selectedEdition.archive.teleBallotsCount} · Збережено:{' '}
+                        {formatTimestamp(selectedEdition.archive.archivedAt)}
+                      </span>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingArchive(selectedEdition.archive!)}
+                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Редагувати таблицю та місця</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto min-scroll">
+                    <table className="w-full text-left border-collapse text-sm">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs text-[var(--ink-muted)]">
+                          <th className="py-3 px-4 w-12">№</th>
+                          <th className="py-3 px-4">Країна</th>
+                          <th className="py-3 px-4">Артист · Пісня</th>
+                          <th className="py-3 px-4 text-right">Журі</th>
+                          <th className="py-3 px-4 text-right">Глядачі</th>
+                          <th className="py-3 px-4 text-right">Разом</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {selectedEdition.archive.standings.map((row, idx) => (
+                          <tr
+                            key={`${selectedEdition.key}_${row.countryId}_${row.rank}_${idx}`}
+                            className="hover:bg-[var(--surface-hover)] transition-colors"
+                          >
+                            <td className="py-2.5 px-4 font-tabular font-bold text-xs">
+                              {row.rank}
+                            </td>
+                            <td className="py-2.5 px-4">
+                              <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
+                                <CountryFlag code={row.code} size="sm" />
+                                <span>{row.nameUk}</span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-4 text-[var(--ink-secondary)]">
+                              <span className="text-[var(--ink)] font-medium">{row.artist}</span>{' '}
+                              · «{row.songTitle}»
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-tabular text-xs">
+                              {row.juryPoints}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-tabular text-xs">
+                              {row.telePoints}
+                            </td>
+                            <td className="py-2.5 px-4 text-right font-tabular font-bold text-[var(--accent)]">
+                              {row.totalPoints}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
+              ) : (
+                <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
+                  Таблиця результатів для цього сезону поки порожня.
+                </div>
+              )}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
+            <div className="space-y-1.5">
+              <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
+                <Archive className="w-3.5 h-3.5" />
+                <span>Повна історія конкурсу</span>
+              </div>
+              <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
+                Архів випусків
+              </h1>
+              <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
+                Оберіть сезон, щоб відкрити його окрему сторінку з банером дизайну, описом і таблицею результатів.
+              </p>
+            </div>
+
+            {isAdmin && (
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {archives.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={repairing}
+                    onClick={async () => {
+                      setRepairing(true);
+                      try {
+                        const res = await repairAllArchivesAndCountries({
+                          archives,
+                          countries,
+                          countryHistories,
+                        });
+                        const total =
+                          res.updatedArchives + res.updatedCountries + res.updatedHistories;
+                        notify(
+                          total > 0 ? 'success' : 'info',
+                          total > 0 ? 'Країни виправлено' : 'Усе вже в порядку',
+                          total > 0
+                            ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
+                            : 'Усі коди та назви країн в архіві вже коректні.'
+                        );
+                      } catch (err) {
+                        notify(
+                          'error',
+                          'Помилка виправлення',
+                          err instanceof Error ? err.message : 'Спробуйте ще раз.'
+                        );
+                      } finally {
+                        setRepairing(false);
+                      }
+                    }}
+                    className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+                  >
+                    <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>{repairing ? 'Виправлення...' : 'Виправити країни в архіві'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCreatingArchiveMeta({
+                      contestName: config.contestName,
+                      contestYear: config.contestYear,
+                      hostCity: config.hostCity,
+                      hostCountry: config.hostCountry,
+                    })
+                  }
+                  className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+                >
+                  <ListOrdered className="w-4 h-4 text-[var(--accent)]" />
+                  <span>Додати результати сезону</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openCreate}
+                  className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Додати запис історії</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Live current season snapshot card */}
+          <section className="min-card p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+              <div>
+                <div className="text-xs font-semibold text-[var(--ok)]">Поточний активний сезон</div>
+                <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--ink)] mt-0.5">
+                  {config.contestName} · <span className="font-tabular">{config.contestYear}</span>
+                </h2>
+                <p className="text-xs text-[var(--ink-muted)] mt-0.5">
+                  {config.hostCity}, {config.hostCountry} — {config.slogan}
+                </p>
+              </div>
+              {config.resultsPublic && currentStanding.winner && (
+                <div className="flex items-center gap-3 shrink-0">
+                  <CountryFlag code={currentStanding.winner.country.code} size="md" />
+                  <div className="text-right">
+                    <div className="text-xs text-[var(--ink-muted)]">Поточний лідер</div>
+                    <div className="font-display text-sm font-bold text-[var(--ink)]">
+                      {currentStanding.winner.country.nameUk}{' '}
+                      <span className="font-tabular text-[var(--accent)]">
+                        {currentStanding.winner.totalPoints}
+                      </span>
+                    </div>
                   </div>
                 </div>
+              )}
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
+              <div>
+                <div className="text-[var(--ink-muted)]">Учасників</div>
+                <div className="font-tabular text-lg font-bold text-[var(--ink)]">{countries.length}</div>
+              </div>
+              <div>
+                <div className="text-[var(--ink-muted)]">Голосів журі</div>
+                <div className="font-tabular text-lg font-bold text-[var(--ink)]">{juryVotes.length}</div>
+              </div>
+              <div>
+                <div className="text-[var(--ink-muted)]">Телеголосів</div>
+                <div className="font-tabular text-lg font-bold text-[var(--ink)]">{teleVotes.length}</div>
+              </div>
+              <div>
+                <div className="text-[var(--ink-muted)]">Архівних випусків</div>
+                <div className="font-tabular text-lg font-bold text-[var(--ink)]">{editions.length}</div>
+              </div>
+            </div>
+          </section>
 
-                {expanded && (
-                  <div className="border-t border-[var(--border)] bg-[var(--surface-muted)] p-5 sm:p-6 space-y-6">
-                    {/* Metadata grid */}
-                    {(ed.stages || ed.brandingNotes || ed.trophyTitle || ed.keyMoments || ed.participantsSummary) && (
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                        {ed.stages && (
-                          <div className="rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)] p-4 space-y-1">
-                            <div className="text-xs font-bold text-[var(--ink-muted)] flex items-center gap-1.5">
-                              <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
-                              Етапи конкурсу
-                            </div>
-                            <p className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap">
-                              {ed.stages}
-                            </p>
-                          </div>
-                        )}
-                        {ed.trophyTitle && (
-                          <div className="rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)] p-4 space-y-1">
-                            <div className="text-xs font-bold text-[var(--ink-muted)] flex items-center gap-1.5">
-                              <Award className="w-3.5 h-3.5 text-[var(--accent)]" />
-                              Трофей / нагорода
-                            </div>
-                            <p className="text-xs sm:text-sm text-[var(--ink)]">{ed.trophyTitle}</p>
-                          </div>
-                        )}
-                        {ed.brandingNotes && (
-                          <div className="rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)] p-4 space-y-1">
-                            <div className="text-xs font-bold text-[var(--ink-muted)] flex items-center gap-1.5">
-                              <Palette className="w-3.5 h-3.5 text-[var(--accent)]" />
-                              Візуальний стиль та брендинг
-                            </div>
-                            <p className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap">
-                              {ed.brandingNotes}
-                            </p>
-                          </div>
-                        )}
-                        {ed.participantsSummary && (
-                          <div className="rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)] p-4 space-y-1">
-                            <div className="text-xs font-bold text-[var(--ink-muted)]">Учасники</div>
-                            <p className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap">
-                              {ed.participantsSummary}
-                            </p>
-                          </div>
-                        )}
-                        {ed.keyMoments && (
-                          <div className="md:col-span-2 rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)] p-4 space-y-1">
-                            <div className="text-xs font-bold text-[var(--ink-muted)]">
-                              Ключові моменти
-                            </div>
-                            <p className="text-xs sm:text-sm text-[var(--ink)] whitespace-pre-wrap leading-relaxed">
-                              {ed.keyMoments}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    )}
+          {/* Search & Year Filter */}
+          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => setYearFilter('all')}
+                className={`px-3.5 py-2 text-xs rounded-xl cursor-pointer ${
+                  yearFilter === 'all' ? 'min-btn-primary' : 'min-btn-secondary'
+                }`}
+              >
+                Усі роки ({editions.length})
+              </button>
+              {years.map((yr) => (
+                <button
+                  key={yr}
+                  type="button"
+                  onClick={() => setYearFilter(yr)}
+                  className={`px-3.5 py-2 text-xs rounded-xl font-tabular cursor-pointer ${
+                    yearFilter === yr ? 'min-btn-primary' : 'min-btn-secondary'
+                  }`}
+                >
+                  {yr}
+                </button>
+              ))}
+            </div>
 
-                    {/* Full Archived Standings Breakdown */}
-                    {ed.archive && ed.archive.standings.length > 0 && (
-                      <div className="space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-                          <span className="font-display font-bold text-sm text-[var(--ink)]">
-                            Підсумкова таблиця балів
-                          </span>
-                          <div className="flex flex-wrap items-center gap-2.5">
-                            <span className="font-tabular">
-                              Бюлетенів журі: {ed.archive.juryBallotsCount} · Телеголосів:{' '}
-                              {ed.archive.teleBallotsCount} · Збережено:{' '}
-                              {formatTimestamp(ed.archive.archivedAt)}
+            <div className="relative w-full sm:w-80">
+              <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Пошук випуску, міста, переможця..."
+                className="min-input w-full pl-9 pr-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          {/* Editions List (each opens a dedicated page) */}
+          {filteredEditions.length === 0 ? (
+            <div className="min-card p-10 text-center space-y-2">
+              <Archive className="w-8 h-8 text-[var(--ink-muted)] mx-auto opacity-60" />
+              <p className="text-sm font-semibold text-[var(--ink)]">
+                {editions.length === 0
+                  ? 'Історичні архіви ще не додано'
+                  : 'За вашим запитом нічого не знайдено'}
+              </p>
+              <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto">
+                Адміністратор може архівувати завершений сезон у розділі «Адмін → Архів та база» або додати розширену історію випусків прямо тут.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredEditions.map((ed, idx) => (
+                <ScrollReveal key={ed.key} delayMs={Math.min(idx * 45, 180)}>
+                  <article className="min-card sv-glass-hover p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="flex items-start gap-4 min-w-0">
+                      {ed.archive?.designImageUrl?.trim() && (
+                        <button
+                          type="button"
+                          onClick={() => openEditionPage(ed.key)}
+                          className="hidden sm:block w-24 h-16 rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--surface-muted)] shrink-0 cursor-pointer group"
+                          title={`Відкрити ${ed.title}`}
+                        >
+                          <img
+                            src={ed.archive.designImageUrl}
+                            alt={`Банер ${ed.title}`}
+                            loading="lazy"
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                        </button>
+                      )}
+
+                      <div className="space-y-1.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
+                          <span className="font-tabular font-bold text-[var(--accent)]">{ed.year}</span>
+                          {ed.edition && (
+                            <>
+                              <span>·</span>
+                              <span>{ed.edition}</span>
+                            </>
+                          )}
+                          {(ed.hostCity || ed.hostCountry) && (
+                            <>
+                              <span>·</span>
+                              <span className="inline-flex items-center gap-1">
+                                <MapPin className="w-3.5 h-3.5" />
+                                {ed.hostCity}
+                                {ed.hostCity && ed.hostCountry ? ', ' : ''}
+                                {ed.hostCountry}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => openEditionPage(ed.key)}
+                          className="text-left font-display text-lg sm:text-xl font-extrabold text-[var(--ink)] hover:text-[var(--accent)] transition-colors cursor-pointer block"
+                        >
+                          {ed.title}
+                        </button>
+
+                        {ed.slogan && (
+                          <p className="text-xs sm:text-sm italic text-[var(--ink-secondary)]">
+                            «{ed.slogan}»
+                          </p>
+                        )}
+
+                        {ed.archive && ed.archive.winnerNameUk && (
+                          <div className="pt-1 flex flex-wrap items-center gap-2.5 text-xs text-[var(--ink-secondary)]">
+                            <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                              <Trophy className="w-3.5 h-3.5 text-[var(--gold)]" />
+                              Переможець:
                             </span>
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                onClick={() => setEditingArchive(ed.archive!)}
-                                className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
-                              >
-                                <Pencil className="w-3 h-3" />
-                                <span>Редагувати таблицю та місця</span>
-                              </button>
-                            )}
+                            <CountryFlag code={ed.archive.winnerCode} size="sm" />
+                            <span className="font-semibold text-[var(--ink)]">
+                              {ed.archive.winnerNameUk}
+                            </span>
+                            <span>— {ed.archive.winnerArtist} («{ed.archive.winnerSong}»)</span>
+                            <span className="font-tabular font-bold text-[var(--accent)]">
+                              {ed.archive.winnerTotalPoints} б.
+                            </span>
                           </div>
-                        </div>
-
-                        <div className="overflow-x-auto min-scroll rounded-2xl border border-[var(--border)] bg-[var(--glass-bg)]">
-                          <table className="w-full text-left border-collapse text-sm">
-                            <thead>
-                              <tr className="border-b border-[var(--border)] text-xs text-[var(--ink-muted)]">
-                                <th className="py-2.5 px-4 w-12">№</th>
-                                <th className="py-2.5 px-4">Країна</th>
-                                <th className="py-2.5 px-4">Артист · Пісня</th>
-                                <th className="py-2.5 px-4 text-right">Журі</th>
-                                <th className="py-2.5 px-4 text-right">Глядачі</th>
-                                <th className="py-2.5 px-4 text-right">Разом</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[var(--border)]">
-                              {ed.archive.standings.map((row, idx) => (
-                                <tr
-                                  key={`${ed.key}_${row.countryId}_${row.rank}_${idx}`}
-                                  className="hover:bg-[var(--surface-hover)] transition-colors"
-                                >
-                                  <td className="py-2.5 px-4 font-tabular font-bold text-xs">
-                                    {row.rank}
-                                  </td>
-                                  <td className="py-2.5 px-4">
-                                    <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
-                                      <CountryFlag code={row.code} size="sm" />
-                                      <span>{row.nameUk}</span>
-                                    </div>
-                                  </td>
-                                  <td className="py-2.5 px-4 text-[var(--ink-secondary)]">
-                                    <span className="text-[var(--ink)] font-medium">
-                                      {row.artist}
-                                    </span>{' '}
-                                    · «{row.songTitle}»
-                                  </td>
-                                  <td className="py-2.5 px-4 text-right font-tabular text-xs">
-                                    {row.juryPoints}
-                                  </td>
-                                  <td className="py-2.5 px-4 text-right font-tabular text-xs">
-                                    {row.telePoints}
-                                  </td>
-                                  <td className="py-2.5 px-4 text-right font-tabular font-bold text-[var(--accent)]">
-                                    {row.totalPoints}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-                )}
-                </article>
-              </ScrollReveal>
-            );
-          })}
-        </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openEditionPage(ed.key)}
+                        className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
+                      >
+                        <span>Відкрити сезон</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </article>
+                </ScrollReveal>
+              ))}
+            </div>
+          )}
+        </>
       )}
 
       {/* Admin Editor Modal */}

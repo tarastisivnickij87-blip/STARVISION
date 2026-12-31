@@ -1216,6 +1216,28 @@ export function isTelegramArchive(archive: Pick<FirestoreArchive, 'id'>): boolea
   return typeof archive.id === 'string' && archive.id.startsWith('tg_arch_');
 }
 
+export async function updateArchiveDesignImage(archiveId: string, designImageUrl: string) {
+  const id = safeId(archiveId);
+  const rawImg = String(designImageUrl ?? '').trim();
+  const isValidImg =
+    rawImg === '' ||
+    /^https:\/\/[^\s"<>()]+$/i.test(rawImg) ||
+    /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(rawImg);
+  if (!isValidImg) {
+    throw new Error('Оберіть файл JPG/PNG/WebP або коректне посилання https://');
+  }
+  if (rawImg.length > 300000) {
+    throw new Error('Зображення занадто велике після стиснення. Спробуйте інше фото.');
+  }
+  try {
+    await updateDoc(doc(db, 'archives', id), {
+      designImageUrl: rawImg,
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `archives/${id}`);
+  }
+}
+
 export async function deleteArchive(id: string) {
   try {
     await deleteDoc(doc(db, 'archives', id));
