@@ -39,7 +39,6 @@ import { compareSeasons, extractSeasonNumber } from '../../lib/seasonOrder';
 import { extractBannerThemeFromImage, getCachedBannerTheme } from '../../lib/themes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
-import { ScrollReveal } from '../ScrollReveal';
 
 interface ArchiveHistoryViewProps {
   initialArchiveId?: string | null;
@@ -912,8 +911,10 @@ export function ArchiveHistoryView({
                 const fullIndex = editions.findIndex((e) => e.key === ed.key);
                 const canReorder = isAdmin && !search.trim() && editions.length > 1;
                 return (
-                <ScrollReveal key={ed.key} delayMs={Math.min(idx * 30, 120)}>
-                  <article className="min-card sv-glass-hover p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                  <article
+                    key={ed.key}
+                    className="min-card sv-card-perf sv-glass-hover p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
                     <div className="flex items-start gap-4 min-w-0">
                       <div className="font-tabular text-sm font-extrabold text-[var(--accent)] pt-0.5 w-7 shrink-0 text-center">
                         #{fullIndex >= 0 ? fullIndex + 1 : idx + 1}
@@ -1021,7 +1022,6 @@ export function ArchiveHistoryView({
                       </button>
                     </div>
                   </article>
-                </ScrollReveal>
                 );
               })}
             </div>

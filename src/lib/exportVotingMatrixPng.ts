@@ -1,3 +1,4 @@
+import * as FlagStrings from 'country-flag-icons/string/3x2';
 import { normalizeIsoAlpha2 } from './countryIsoMap';
 import {
   FirestoreCountry,
@@ -83,6 +84,64 @@ const CANVAS_FLAG_PATTERNS: Record<string, FlagColors> = {
   XK: { type: 'badge', colors: ['#244AA5', '#D0A650'] },
 };
 
+const SUBNATIONAL_FLAG_SVGS: Record<string, string> = {
+  ENG: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="48" height="32"><rect width="36" height="24" fill="#FFFFFF"/><rect x="15.2" y="0" width="5.6" height="24" fill="#CE1124"/><rect x="0" y="9.2" width="36" height="5.6" fill="#CE1124"/></svg>',
+  SCT: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="48" height="32"><rect width="36" height="24" fill="#0065BD"/><path d="M0 0L36 24M36 0L0 24" stroke="#FFFFFF" stroke-width="4.8"/></svg>',
+  WLS: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="48" height="32"><rect width="36" height="12" fill="#FFFFFF"/><rect y="12" width="36" height="12" fill="#00AB39"/><circle cx="18" cy="12" r="4.5" fill="#D30731"/></svg>',
+  NIR: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 24" width="48" height="32"><rect width="36" height="24" fill="#FFFFFF"/><rect x="15.6" y="0" width="4.8" height="24" fill="#CF142B"/><rect x="0" y="9.6" width="36" height="4.8" fill="#CF142B"/><circle cx="18" cy="12" r="3" fill="#FFFFFF" stroke="#CF142B" stroke-width="0.8"/></svg>',
+};
+
+const FLAG_SVG_MAP = FlagStrings as unknown as Record<string, string | undefined>;
+const flagImageCache = new Map<string, HTMLImageElement | null>();
+
+function getFlagSvgString(iso: string): string | null {
+  if (!iso || iso === 'TV') return null;
+  if (SUBNATIONAL_FLAG_SVGS[iso]) return SUBNATIONAL_FLAG_SVGS[iso];
+  const raw = FLAG_SVG_MAP[iso];
+  if (!raw || typeof raw !== 'string') return null;
+  // Inspect only the root <svg ...> opening tag (inner <rect> elements may have width/height)
+  return raw.replace(/^<svg\b([^>]*)>/, (full, attrs: string) => {
+    const hasW = /\swidth=/.test(attrs);
+    const hasH = /\sheight=/.test(attrs);
+    if (hasW && hasH) return full;
+    const extra = `${hasW ? '' : ' width="66"'}${hasH ? '' : ' height="44"'}`;
+    return `<svg${attrs}${extra}>`;
+  });
+}
+
+function loadSingleFlagImage(iso: string): Promise<void> {
+  if (!iso || iso === 'TV' || flagImageCache.has(iso)) return Promise.resolve();
+  const svg = getFlagSvgString(iso);
+  if (!svg) {
+    flagImageCache.set(iso, null);
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve) => {
+    const img = new Image();
+    img.decoding = 'sync';
+    const done = (ok: boolean) => {
+      flagImageCache.set(iso, ok ? img : null);
+      resolve();
+    };
+    img.onload = () => done(true);
+    img.onerror = () => done(false);
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
+}
+
+async function preloadFlagImages(rawCodes: string[]): Promise<void> {
+  if (typeof Image === 'undefined') return;
+  const uniqueIso = new Set<string>();
+  for (const raw of rawCodes) {
+    const iso = normalizeIsoAlpha2(raw || '');
+    if (iso && iso !== 'TV' && !flagImageCache.has(iso)) {
+      uniqueIso.add(iso);
+    }
+  }
+  if (uniqueIso.size === 0) return;
+  await Promise.all(Array.from(uniqueIso).map((iso) => loadSingleFlagImage(iso)));
+}
+
 function drawMiniFlagOnCanvas(
   ctx: CanvasRenderingContext2D,
   rawCode: string,
@@ -93,6 +152,7 @@ function drawMiniFlagOnCanvas(
   borderColor: string
 ) {
   const iso = normalizeIsoAlpha2(rawCode || '');
+  const cachedImg = flagImageCache.get(iso);
   const pattern = CANVAS_FLAG_PATTERNS[iso];
 
   ctx.save();
@@ -100,7 +160,9 @@ function drawMiniFlagOnCanvas(
   ctx.roundRect(x, y, w, h, 3);
   ctx.clip();
 
-  if (!pattern) {
+  if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
+    ctx.drawImage(cachedImg, x, y, w, h);
+  } else if (!pattern) {
     ctx.fillStyle = '#1E293B';
     ctx.fillRect(x, y, w, h);
     ctx.fillStyle = '#E2BD5D';
@@ -275,6 +337,11 @@ export async function exportVotingMatrixToPng(params: {
   teleBallotsCount: number;
 }): Promise<string> {
   const { mode, rows, columns, config, maxJuryScore, juryBallotsCount, teleBallotsCount } = params;
+
+  await preloadFlagImages([
+    ...rows.map((r) => r.country.code),
+    ...columns.map((c) => c.code),
+  ]);
 
   const isDark =
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
@@ -713,6 +780,8 @@ export async function exportStandingsToPng(params: {
 }): Promise<string> {
   const { title, subtitle, rows, focusMetric = 'total', filenameSlug, footerText } = params;
 
+  await preloadFlagImages(rows.map((r) => r.code));
+
   const isDark =
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   const bgColor = resolveCssColor('--bg', isDark ? '#0B1120' : '#F3F5F9');
@@ -915,6 +984,9 @@ export async function exportRecordsToPng(params: {
   footerText?: string;
 }): Promise<string> {
   const { title, subtitle, rows, footerText } = params;
+
+  await preloadFlagImages(rows.map((r) => r.code));
+
   const isDark =
     typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   const bgColor = resolveCssColor('--bg', isDark ? '#0B1120' : '#F3F5F9');

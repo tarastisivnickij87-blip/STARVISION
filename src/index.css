@@ -34,7 +34,7 @@
   --glass-outer-border: rgba(15, 23, 42, 0.1);
   --glass-highlight: rgba(255, 255, 255, 0.94);
   --glass-shadow: 0 22px 50px -24px rgba(15, 23, 42, 0.28), 0 6px 18px -8px rgba(15, 23, 42, 0.12);
-  --glass-blur: 24px;
+  --glass-blur: 14px;
   --tg-highlight-a: #B91C1C;
   --tg-highlight-b: #3B82F6;
 
@@ -132,6 +132,7 @@
   z-index: 0;
   pointer-events: none;
   overflow: hidden;
+  contain: strict;
 }
 
 .sv-ambient-canvas::before,
@@ -140,50 +141,64 @@
   content: '';
   position: absolute;
   border-radius: 9999px;
-  will-change: transform, opacity;
 }
 
 .sv-ambient-canvas::before {
-  width: 78vw;
-  height: 70vh;
-  top: -20vh;
-  left: -16vw;
-  filter: blur(68px);
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 52%, transparent), transparent 66%);
-  animation: sv-aurora-drift-a 14s ease-in-out infinite;
+  width: 82vw;
+  height: 76vh;
+  top: -24vh;
+  left: -20vw;
+  background: radial-gradient(
+    circle at 42% 45%,
+    color-mix(in srgb, var(--tg-highlight-a) 34%, transparent) 0%,
+    color-mix(in srgb, var(--tg-highlight-a) 16%, transparent) 38%,
+    transparent 70%
+  );
 }
 
 .sv-ambient-canvas::after {
-  width: 76vw;
-  height: 68vh;
-  bottom: -22vh;
-  right: -14vw;
-  filter: blur(72px);
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 48%, transparent), transparent 66%);
-  animation: sv-aurora-drift-b 18s ease-in-out infinite;
+  width: 80vw;
+  height: 74vh;
+  bottom: -24vh;
+  right: -18vw;
+  background: radial-gradient(
+    circle at 58% 55%,
+    color-mix(in srgb, var(--tg-highlight-b) 32%, transparent) 0%,
+    color-mix(in srgb, var(--tg-highlight-b) 14%, transparent) 40%,
+    transparent 70%
+  );
 }
 
 .sv-ambient-stream {
-  width: 62vw;
-  height: 56vh;
-  top: 24vh;
-  left: 18vw;
-  filter: blur(80px);
+  width: 68vw;
+  height: 60vh;
+  top: 22vh;
+  left: 16vw;
+  opacity: 0.72;
   background: radial-gradient(
     ellipse at center,
-    color-mix(in srgb, var(--accent) 36%, transparent) 0%,
-    color-mix(in srgb, var(--gold) 24%, transparent) 45%,
+    color-mix(in srgb, var(--accent) 22%, transparent) 0%,
+    color-mix(in srgb, var(--gold) 14%, transparent) 42%,
     transparent 72%
   );
-  animation: sv-aurora-drift-c 12s ease-in-out infinite;
 }
 
 html.dark .sv-ambient-canvas::before {
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-a) 62%, transparent), transparent 66%);
+  background: radial-gradient(
+    circle at 42% 45%,
+    color-mix(in srgb, var(--tg-highlight-a) 44%, transparent) 0%,
+    color-mix(in srgb, var(--tg-highlight-a) 18%, transparent) 38%,
+    transparent 70%
+  );
 }
 
 html.dark .sv-ambient-canvas::after {
-  background: radial-gradient(circle, color-mix(in srgb, var(--tg-highlight-b) 56%, transparent), transparent 66%);
+  background: radial-gradient(
+    circle at 58% 55%,
+    color-mix(in srgb, var(--tg-highlight-b) 40%, transparent) 0%,
+    color-mix(in srgb, var(--tg-highlight-b) 16%, transparent) 40%,
+    transparent 70%
+  );
 }
 
 @keyframes sv-bg-drift {
@@ -201,42 +216,48 @@ html.dark .sv-ambient-canvas::after {
 /* Custom admin background photo layer behind Liquid Glass surfaces */
 .sv-design-photo {
   position: fixed;
-  inset: -36px;
+  inset: -24px;
   z-index: 0;
   pointer-events: none;
   background-size: cover;
   background-position: center;
-  filter: blur(22px) saturate(125%);
-  opacity: 0.36;
-  transform: scale(1.08);
-  transition: opacity 420ms ease, filter 320ms ease;
-  will-change: transform;
+  filter: blur(14px) saturate(118%);
+  opacity: 0.34;
+  transform: scale(1.04);
+  transition: opacity 320ms ease;
+  contain: strict;
 }
 
 .sv-design-photo-live {
-  animation: sv-bg-drift 18s ease-in-out infinite;
+  /* Keep static to avoid continuous full-viewport GPU blur recompositing */
+  opacity: 0.38;
 }
 
 html.dark .sv-design-photo {
-  opacity: 0.44;
+  opacity: 0.42;
 }
 
 /* Liquid Glass & solid modal components inside @layer components so utility overrides work reliably */
 @layer components {
   .min-card {
     background: var(--glass-bg);
-    backdrop-filter: blur(var(--glass-blur)) saturate(175%);
-    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(175%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(135%);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(135%);
     border: 1px solid var(--glass-outer-border);
     border-top-color: var(--glass-border);
     border-left-color: color-mix(in srgb, var(--glass-border) 65%, transparent);
     border-radius: 22px;
     box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 rgba(255, 255, 255, 0.14);
     transition:
-      transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-      background-color 220ms ease,
-      border-color 220ms ease,
-      box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1);
+      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 200ms ease,
+      border-color 200ms ease,
+      box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .sv-card-perf {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 128px;
   }
 
   .sv-modal-card {
@@ -282,32 +303,32 @@ html.dark .sv-design-photo {
 
   .sv-glass-bar {
     background: var(--header-bg);
-    backdrop-filter: blur(22px) saturate(165%);
-    -webkit-backdrop-filter: blur(22px) saturate(165%);
+    backdrop-filter: blur(14px) saturate(135%);
+    -webkit-backdrop-filter: blur(14px) saturate(135%);
     border-bottom: 1px solid var(--glass-outer-border);
     box-shadow: 0 8px 28px -22px rgba(15, 23, 42, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.28);
   }
 
   .sv-glass-footer {
     background: var(--glass-bg-strong);
-    backdrop-filter: blur(18px) saturate(150%);
-    -webkit-backdrop-filter: blur(18px) saturate(150%);
+    backdrop-filter: blur(12px) saturate(130%);
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
     border-top: 1px solid var(--glass-outer-border);
     box-shadow: inset 0 1px 0 var(--glass-highlight);
   }
 
   .sv-glass {
-    background: color-mix(in srgb, var(--surface) 84%, transparent);
-    backdrop-filter: blur(22px) saturate(155%);
-    -webkit-backdrop-filter: blur(22px) saturate(155%);
+    background: color-mix(in srgb, var(--surface) 88%, transparent);
+    backdrop-filter: blur(12px) saturate(130%);
+    -webkit-backdrop-filter: blur(12px) saturate(130%);
     border: 1px solid var(--border-strong);
     box-shadow: var(--glass-shadow), inset 0 1px 0 color-mix(in srgb, var(--surface) 60%, rgba(255, 255, 255, 0.25));
   }
 
   .sv-glass-matte {
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    backdrop-filter: blur(28px) saturate(165%);
-    -webkit-backdrop-filter: blur(28px) saturate(165%);
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    backdrop-filter: blur(16px) saturate(135%);
+    -webkit-backdrop-filter: blur(16px) saturate(135%);
     border: 1px solid var(--border-strong);
     box-shadow:
       0 20px 44px -16px rgba(2, 6, 23, 0.36),
@@ -685,6 +706,18 @@ html[data-flag-glow='on'] .sv-ambient-canvas::after {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+@media (max-width: 768px) {
+  :root {
+    --glass-blur: 10px;
+  }
+  .sv-glass-hover::after {
+    display: none;
+  }
+  .sv-glass-hover:hover {
+    transform: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
