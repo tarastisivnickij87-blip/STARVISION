@@ -910,7 +910,10 @@ export async function exportStandingsToPng(params: {
 
     ctx.fillStyle = inkSecondary;
     ctx.font = '500 11.5px "Montserrat", system-ui, sans-serif';
-    const entryText = `${row.artist} · «${row.songTitle}»`;
+    const artist = (row.artist || '').trim();
+    const song = (row.songTitle || '').trim();
+    const entryText =
+      artist && song ? `${artist} · «${song}»` : artist || (song ? `«${song}»` : '—');
     ctx.fillText(truncateText(ctx, entryText, 370), tableX + 290, ry + rowH / 2);
 
     ctx.textAlign = 'right';

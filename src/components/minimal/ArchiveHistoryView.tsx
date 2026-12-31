@@ -7,6 +7,7 @@ import {
   ArrowRight,
   ArrowUp,
   Award,
+  Download,
   ListOrdered,
   MapPin,
   Palette,
@@ -36,6 +37,7 @@ import {
   formatTimestamp,
 } from '../../lib/firestoreTypes';
 import { compareSeasons, extractSeasonNumber } from '../../lib/seasonOrder';
+import { exportStandingsToPng } from '../../lib/exportVotingMatrixPng';
 import { extractBannerThemeFromImage, getCachedBannerTheme } from '../../lib/themes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
@@ -107,6 +109,7 @@ export function ArchiveHistoryView({
   const [saving, setSaving] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [repairing, setRepairing] = useState(false);
+  const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
   const [creatingArchiveMeta, setCreatingArchiveMeta] = useState<{
@@ -346,6 +349,52 @@ export function ArchiveHistoryView({
       sortOrder: ed.sortOrder,
     });
     setFormOpen(true);
+  };
+
+  const handleExportEditionPng = async (ed: UnifiedEdition) => {
+    const standings = ed.archive?.standings || [];
+    if (standings.length === 0) {
+      notify('info', 'Немає результатів', 'Додайте таблицю результатів цього сезону, щоб зробити PNG.');
+      return;
+    }
+    setExportingKey(ed.key);
+    try {
+      const sortedRows = [...standings].sort((a, b) => a.rank - b.rank);
+      const subtitleParts = [
+        ed.edition,
+        [ed.hostCity, ed.hostCountry].filter(Boolean).join(', '),
+        ed.slogan ? `«${ed.slogan}»` : '',
+      ].filter(Boolean);
+      const seasonNum = extractSeasonNumber(ed.title) ?? extractSeasonNumber(ed.edition);
+      const slugBase = seasonNum !== null ? `season-${seasonNum}` : ed.archive?.id.slice(0, 10) || 'season';
+
+      const filename = await exportStandingsToPng({
+        title: ed.title,
+        subtitle: subtitleParts.join(' · ') || 'Підсумкові результати конкурсу',
+        rows: sortedRows.map((row) => ({
+          rank: row.rank,
+          code: row.code,
+          nameUk: row.nameUk,
+          artist: row.artist || '',
+          songTitle: row.songTitle || '',
+          juryPoints: row.juryPoints,
+          telePoints: row.telePoints,
+          totalPoints: row.totalPoints,
+        })),
+        focusMetric: 'total',
+        filenameSlug: `starvision-${slugBase}`,
+        footerText: config.footerText || config.mainTitle || 'STAR VISION',
+      });
+      notify('success', 'PNG збережено', `Файл ${filename} завантажено.`);
+    } catch (err) {
+      notify(
+        'error',
+        'Помилка експорту PNG',
+        err instanceof Error ? err.message : 'Не вдалося сформувати зображення.'
+      );
+    } finally {
+      setExportingKey(null);
+    }
   };
 
   const handleSubmit = async (e: FormEvent) => {
@@ -665,6 +714,17 @@ export function ArchiveHistoryView({
                         {selectedEdition.archive.teleBallotsCount} · Збережено:{' '}
                         {formatTimestamp(selectedEdition.archive.archivedAt)}
                       </span>
+                      <button
+                        type="button"
+                        disabled={exportingKey === selectedEdition.key}
+                        onClick={() => handleExportEditionPng(selectedEdition)}
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer disabled:opacity-50"
+                      >
+                        <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>
+                          {exportingKey === selectedEdition.key ? 'Створення PNG...' : 'Зробити PNG'}
+                        </span>
+                      </button>
                       {isAdmin && (
                         <button
                           type="button"
@@ -1011,6 +1071,18 @@ export function ArchiveHistoryView({
                             <ArrowDown className="w-3.5 h-3.5" />
                           </button>
                         </div>
+                      )}
+                      {ed.archive && ed.archive.standings.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={exportingKey === ed.key}
+                          onClick={() => handleExportEditionPng(ed)}
+                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer disabled:opacity-50"
+                          title={`Зробити PNG для «${ed.title}»`}
+                        >
+                          <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                          <span>{exportingKey === ed.key ? 'Створення...' : 'Зробити PNG'}</span>
+                        </button>
                       )}
                       <button
                         type="button"
