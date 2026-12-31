@@ -31,6 +31,7 @@ import {
   updateArchiveStandingRow,
 } from '../../lib/firestoreService';
 import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
+import { compareSeasons } from '../../lib/seasonOrder';
 import { COUNTRY_LOOKUP, resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
@@ -305,9 +306,27 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
       item.bestResultNote = prof.bestResultNote;
     }
 
-    // Sort internal entries by year descending
+    // Sort internal entries from 1st to 9th (matching «Конкурси» order)
+    const archiveById = new Map(archives.map((a) => [a.id, a]));
     for (const item of map.values()) {
-      item.entries.sort((a, b) => b.year.localeCompare(a.year));
+      item.entries.sort((a, b) => {
+        const archA = archiveById.get(a.archiveId);
+        const archB = archiveById.get(b.archiveId);
+        return compareSeasons(
+          {
+            sortOrder: archA?.sortOrder,
+            title: a.archiveTitle,
+            year: a.year,
+            archivedAt: archA?.archivedAt,
+          },
+          {
+            sortOrder: archB?.sortOrder,
+            title: b.archiveTitle,
+            year: b.year,
+            archivedAt: archB?.archivedAt,
+          }
+        );
+      });
     }
 
     return Array.from(map.values());
@@ -480,7 +499,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
         await createManualArchive({
           title,
           contestName: title,
-          contestYear: participationModal.newSeasonYear.trim() || String(new Date().getFullYear()),
+          contestYear: participationModal.newSeasonYear.trim(),
           hostCity: config.hostCity,
           hostCountry: config.hostCountry,
           standings: [rowPayload],
@@ -575,7 +594,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
               mode: 'add',
               archiveId: archives[0]?.id || '__new__',
               newSeasonTitle: config.contestName,
-              newSeasonYear: config.contestYear,
+              newSeasonYear: '',
               standingIndex: -1,
               countryId: selectedCountry.countryId,
               code: selectedCountry.code,
@@ -1532,51 +1551,42 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                       }
                       className="min-input w-full px-3 py-2 text-sm"
                     >
-                      {archives.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.title} ({a.contestYear})
-                        </option>
-                      ))}
+                      {[...archives]
+                        .sort((a, b) =>
+                          compareSeasons(
+                            { sortOrder: a.sortOrder, title: a.title, year: a.contestYear, archivedAt: a.archivedAt },
+                            { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
+                          )
+                        )
+                        .map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.title}
+                          </option>
+                        ))}
                       <option value="__new__">+ Створити новий архівний сезон</option>
                     </select>
                   </label>
                 ) : (
                   <div className="rounded-xl bg-[var(--surface-muted)] px-3 py-2 text-[var(--ink-secondary)]">
-                    Сезон: <strong className="text-[var(--ink)]">{participationModal.newSeasonTitle}</strong> ({participationModal.newSeasonYear})
+                    Сезон: <strong className="text-[var(--ink)]">{participationModal.newSeasonTitle}</strong>
                   </div>
                 )}
 
                 {participationModal.mode === 'add' && participationModal.archiveId === '__new__' && (
-                  <div className="grid grid-cols-3 gap-3">
-                    <label className="space-y-1 col-span-2">
-                      <span className="font-semibold text-[var(--ink-secondary)]">Назва нового сезону</span>
-                      <input
-                        required
-                        value={participationModal.newSeasonTitle}
-                        onChange={(e) =>
-                          setParticipationModal({
-                            ...participationModal,
-                            newSeasonTitle: e.target.value,
-                          })
-                        }
-                        className="min-input w-full px-3 py-2 text-sm"
-                      />
-                    </label>
-                    <label className="space-y-1">
-                      <span className="font-semibold text-[var(--ink-secondary)]">Рік</span>
-                      <input
-                        required
-                        value={participationModal.newSeasonYear}
-                        onChange={(e) =>
-                          setParticipationModal({
-                            ...participationModal,
-                            newSeasonYear: e.target.value,
-                          })
-                        }
-                        className="min-input w-full px-3 py-2 text-sm font-tabular"
-                      />
-                    </label>
-                  </div>
+                  <label className="block space-y-1">
+                    <span className="font-semibold text-[var(--ink-secondary)]">Назва нового сезону</span>
+                    <input
+                      required
+                      value={participationModal.newSeasonTitle}
+                      onChange={(e) =>
+                        setParticipationModal({
+                          ...participationModal,
+                          newSeasonTitle: e.target.value,
+                        })
+                      }
+                      className="min-input w-full px-3 py-2 text-sm"
+                    />
+                  </label>
                 )}
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

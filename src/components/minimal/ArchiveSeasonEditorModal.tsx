@@ -35,8 +35,13 @@ export function ArchiveSeasonEditorModal({
   const [contestName, setContestName] = useState(
     archive?.contestName || initialMeta?.contestName || 'STAR VISION'
   );
-  const [contestYear, setContestYear] = useState(
-    archive?.contestYear || initialMeta?.contestYear || String(new Date().getFullYear())
+  const [contestYear] = useState(
+    archive?.contestYear || initialMeta?.contestYear || ''
+  );
+  const [sortOrderStr, setSortOrderStr] = useState(
+    typeof archive?.sortOrder === 'number' && archive.sortOrder > 0
+      ? String(archive.sortOrder)
+      : ''
   );
   const [hostCity, setHostCity] = useState(archive?.hostCity || initialMeta?.hostCity || '');
   const [hostCountry, setHostCountry] = useState(
@@ -148,35 +153,40 @@ export function ArchiveSeasonEditorModal({
         if (a.rank !== b.rank) return a.rank - b.rank;
         return b.totalPoints - a.totalPoints;
       });
+      const parsedOrder = sortOrderStr.trim()
+        ? Math.max(0, Math.min(999, Math.round(Number(sortOrderStr) || 0)))
+        : undefined;
       if (isCreate) {
         const newId = await createManualArchive({
           title: title.trim(),
           contestName: contestName.trim() || title.trim(),
-          contestYear: contestYear.trim() || String(new Date().getFullYear()),
+          contestYear: contestYear.trim(),
           hostCity: hostCity.trim(),
           hostCountry: hostCountry.trim(),
           standings: ordered,
           juryBallotsCount,
           teleBallotsCount,
           public: isPublic,
+          ...(parsedOrder !== undefined ? { sortOrder: parsedOrder } : {}),
         });
         await onCreated?.(newId);
         notify(
           'success',
           'Сезон створено',
-          'Новий сезон із результатами додано в архів, на карту та в рекорди.'
+          'Новий сезон із результатами додано в конкурси, на карту та в рекорди.'
         );
       } else {
         await updateArchiveDetails(archive.id, {
           title: title.trim(),
           contestName: contestName.trim() || title.trim(),
-          contestYear: contestYear.trim() || String(new Date().getFullYear()),
+          contestYear: contestYear.trim(),
           hostCity: hostCity.trim(),
           hostCountry: hostCountry.trim(),
           standings: ordered,
           juryBallotsCount,
           teleBallotsCount,
           public: isPublic,
+          ...(parsedOrder !== undefined ? { sortOrder: parsedOrder } : {}),
         });
         notify(
           'success',
@@ -259,14 +269,19 @@ export function ArchiveSeasonEditorModal({
               />
             </label>
             <label className="block space-y-1 text-xs">
-              <span className="font-semibold text-[var(--ink-secondary)]">Рік</span>
+              <span className="font-semibold text-[var(--ink-secondary)]">№ порядку (1–9...)</span>
               <input
-                value={contestYear}
-                onChange={(e) => setContestYear(e.target.value)}
+                type="number"
+                min={1}
+                max={999}
+                value={sortOrderStr}
+                onChange={(e) => setSortOrderStr(e.target.value)}
                 className="min-input w-full px-3 py-2 text-sm font-tabular"
-                placeholder="2025"
+                placeholder="Авто"
               />
             </label>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <label className="block space-y-1 text-xs">
               <span className="font-semibold text-[var(--ink-secondary)]">Місто проведення</span>
               <input

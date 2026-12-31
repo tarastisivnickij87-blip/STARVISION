@@ -19,6 +19,7 @@
     "@types/pngjs": "^6.0.5",
     "@types/topojson-client": "^3.1.5",
     "@vitejs/plugin-react": "^6.1.1",
+    "country-flag-icons": "^1.6.22",
     "d3-geo": "^3.1.2",
     "dotenv": "^17.2.3",
     "eslint": "^10.17.0",

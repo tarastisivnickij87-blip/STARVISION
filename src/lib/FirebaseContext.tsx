@@ -567,7 +567,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   };
 
   const setSeasonBannerTheme = useCallback((next: SeasonBannerThemeOverride | null) => {
-    setSeasonBannerThemeState(next);
+    setSeasonBannerThemeState((prev) => {
+      if (prev === next) return prev;
+      if (prev && next && prev.cacheKey === next.cacheKey) return prev;
+      if (!prev && !next) return prev;
+      return next;
+    });
   }, []);
 
   useEffect(() => {

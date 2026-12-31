@@ -2,8 +2,10 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Award,
   ListOrdered,
   MapPin,
@@ -23,6 +25,7 @@ import {
   deleteContestHistory,
   repairAllArchivesAndCountries,
   saveContestHistory,
+  saveSeasonsOrder,
 } from '../../lib/firestoreService';
 import { SeasonDesignBanner } from './ArchiveDesignTab';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
@@ -32,7 +35,8 @@ import {
   FirestoreArchive,
   formatTimestamp,
 } from '../../lib/firestoreTypes';
-import { extractBannerThemeFromImage } from '../../lib/themes';
+import { compareSeasons, extractSeasonNumber } from '../../lib/seasonOrder';
+import { extractBannerThemeFromImage, getCachedBannerTheme } from '../../lib/themes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
@@ -59,6 +63,7 @@ interface UnifiedEdition {
   trophyTitle: string;
   keyMoments: string;
   participantsSummary: string;
+  sortOrder?: number;
 }
 
 const EMPTY_FORM = {
@@ -77,6 +82,7 @@ const EMPTY_FORM = {
   keyMoments: '',
   participantsSummary: '',
   public: true,
+  sortOrder: undefined as number | undefined,
 };
 
 export function ArchiveHistoryView({
@@ -98,9 +104,9 @@ export function ArchiveHistoryView({
 
   const [selectedEditionKey, setSelectedEditionKey] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [yearFilter, setYearFilter] = useState('all');
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reordering, setReordering] = useState(false);
   const [repairing, setRepairing] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
@@ -145,6 +151,10 @@ export function ArchiveHistoryView({
         trophyTitle: hist.trophyTitle,
         keyMoments: hist.keyMoments,
         participantsSummary: hist.participantsSummary,
+        sortOrder:
+          typeof hist.sortOrder === 'number' && hist.sortOrder > 0
+            ? hist.sortOrder
+            : linked?.sortOrder,
       });
     }
 
@@ -165,10 +175,28 @@ export function ArchiveHistoryView({
         trophyTitle: '',
         keyMoments: '',
         participantsSummary: `${arch.standings.length} учасників`,
+        sortOrder: arch.sortOrder,
       });
     }
 
-    return list.sort((a, b) => b.year.localeCompare(a.year));
+    return list.sort((a, b) =>
+      compareSeasons(
+        {
+          sortOrder: a.sortOrder,
+          edition: a.edition,
+          title: a.title,
+          year: a.year,
+          archivedAt: a.archive?.archivedAt,
+        },
+        {
+          sortOrder: b.sortOrder,
+          edition: b.edition,
+          title: b.title,
+          year: b.year,
+          archivedAt: b.archive?.archivedAt,
+        }
+      )
+    );
   }, [archives, contestHistories]);
 
   useEffect(() => {
@@ -192,36 +220,85 @@ export function ArchiveHistoryView({
       setSeasonBannerTheme(null);
       return;
     }
+    const cached = getCachedBannerTheme(activeBannerUrl);
+    if (cached !== undefined) {
+      setSeasonBannerTheme(cached);
+      return () => setSeasonBannerTheme(null);
+    }
     let cancelled = false;
-    extractBannerThemeFromImage(activeBannerUrl).then((extracted) => {
-      if (!cancelled) {
-        setSeasonBannerTheme(extracted);
-      }
-    });
+    // Defer image pixel sampling slightly so the season page paints instantly with zero freeze
+    const timer = window.setTimeout(() => {
+      extractBannerThemeFromImage(activeBannerUrl).then((extracted) => {
+        if (!cancelled) {
+          setSeasonBannerTheme(extracted);
+        }
+      });
+    }, 30);
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
       setSeasonBannerTheme(null);
     };
   }, [selectedEditionKey, activeBannerUrl, setSeasonBannerTheme]);
 
   const openEditionPage = (key: string) => {
     setSelectedEditionKey(key);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   };
 
-  const years = useMemo(
-    () => Array.from(new Set(editions.map((e) => e.year).filter(Boolean))).sort((a, b) => b.localeCompare(a)),
-    [editions]
-  );
+  const persistOrderedEditions = async (ordered: UnifiedEdition[], successMsg: string) => {
+    setReordering(true);
+    try {
+      await saveSeasonsOrder(
+        ordered.map((ed, i) => ({
+          archiveId: ed.archive?.id,
+          historyId: ed.history?.id,
+          sortOrder: i + 1,
+        }))
+      );
+      notify('success', 'Порядок збережено', successMsg);
+    } catch (err) {
+      notify(
+        'error',
+        'Помилка сортування',
+        err instanceof Error ? err.message : 'Не вдалося оновити порядок сезонів.'
+      );
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const moveEdition = async (index: number, delta: -1 | 1) => {
+    const target = index + delta;
+    if (target < 0 || target >= editions.length || reordering) return;
+    const next = [...editions];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved);
+    await persistOrderedEditions(next, `«${moved.title}» переміщено на позицію #${target + 1}.`);
+  };
+
+  const autoOrderOneToNine = async () => {
+    if (editions.length < 2 || reordering) return;
+    const next = [...editions].sort((a, b) => {
+      const aNum = extractSeasonNumber(a.edition, a.title);
+      const bNum = extractSeasonNumber(b.edition, b.title);
+      if (aNum !== null && bNum !== null && aNum !== bNum) return aNum - bNum;
+      if (aNum !== null && bNum === null) return -1;
+      if (bNum !== null && aNum === null) return 1;
+      const aTime = a.archive?.archivedAt?.toMillis?.() ?? 0;
+      const bTime = b.archive?.archivedAt?.toMillis?.() ?? 0;
+      if (aTime > 0 && bTime > 0 && aTime !== bTime) return aTime - bTime;
+      return a.title.localeCompare(b.title, 'uk', { numeric: true });
+    });
+    await persistOrderedEditions(next, 'Усі сезони упорядковано від першого до останнього.');
+  };
 
   const filteredEditions = useMemo(() => {
     const q = search.trim().toLowerCase();
     return editions.filter((ed) => {
-      if (yearFilter !== 'all' && ed.year !== yearFilter) return false;
       if (!q) return true;
       return (
         ed.title.toLowerCase().includes(q) ||
-        ed.year.toLowerCase().includes(q) ||
         ed.slogan.toLowerCase().includes(q) ||
         ed.hostCity.toLowerCase().includes(q) ||
         ed.hostCountry.toLowerCase().includes(q) ||
@@ -236,13 +313,13 @@ export function ArchiveHistoryView({
         )
       );
     });
-  }, [editions, search, yearFilter]);
+  }, [editions, search]);
 
   const openCreate = () => {
     setForm({
       ...EMPTY_FORM,
       contestName: config.contestName,
-      year: config.contestYear,
+      year: '',
       hostCity: config.hostCity,
       hostCountry: config.hostCountry,
       hostCountryCode: config.hostCountryCode,
@@ -267,14 +344,15 @@ export function ArchiveHistoryView({
       keyMoments: ed.keyMoments,
       participantsSummary: ed.participantsSummary,
       public: ed.history ? ed.history.public : true,
+      sortOrder: ed.sortOrder,
     });
     setFormOpen(true);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!form.contestName.trim() || !form.year.trim()) {
-      notify('validation', 'Заповніть обов’язкові поля', 'Вкажіть назву конкурсу та рік.');
+    if (!form.contestName.trim()) {
+      notify('validation', 'Заповніть обов’язкові поля', 'Вкажіть назву конкурсу.');
       return;
     }
     setSaving(true);
@@ -295,8 +373,9 @@ export function ArchiveHistoryView({
         keyMoments: form.keyMoments,
         participantsSummary: form.participantsSummary,
         public: form.public,
+        ...(typeof form.sortOrder === 'number' ? { sortOrder: form.sortOrder } : {}),
       });
-      notify('success', 'Архів збережено', `Випуск «${form.contestName} (${form.year})» оновлено.`);
+      notify('success', 'Конкурс збережено', `Випуск «${form.contestName}» оновлено.`);
       setFormOpen(false);
     } catch (err) {
       notify('error', 'Помилка збереження', err instanceof Error ? err.message : 'Спробуйте ще раз.');
@@ -349,28 +428,24 @@ export function ArchiveHistoryView({
             <div className="p-5 sm:p-7 space-y-4">
               <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
               <div className="space-y-2 min-w-0">
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
-                  <span className="font-tabular font-bold text-[var(--accent)]">
-                    {selectedEdition.year}
-                  </span>
-                  {selectedEdition.edition && (
-                    <>
+                {(selectedEdition.edition || selectedEdition.hostCity || selectedEdition.hostCountry) && (
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
+                    {selectedEdition.edition && (
+                      <span className="font-semibold text-[var(--accent)]">{selectedEdition.edition}</span>
+                    )}
+                    {selectedEdition.edition && (selectedEdition.hostCity || selectedEdition.hostCountry) && (
                       <span>·</span>
-                      <span>{selectedEdition.edition}</span>
-                    </>
-                  )}
-                  {(selectedEdition.hostCity || selectedEdition.hostCountry) && (
-                    <>
-                      <span>·</span>
+                    )}
+                    {(selectedEdition.hostCity || selectedEdition.hostCountry) && (
                       <span className="inline-flex items-center gap-1">
                         <MapPin className="w-3.5 h-3.5" />
                         {selectedEdition.hostCity}
                         {selectedEdition.hostCity && selectedEdition.hostCountry ? ', ' : ''}
                         {selectedEdition.hostCountry}
                       </span>
-                    </>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
 
                 <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
                   {selectedEdition.title}
@@ -403,7 +478,7 @@ export function ArchiveHistoryView({
                           linkHistory: selectedEdition.history,
                           title: selectedEdition.title,
                           contestName: selectedEdition.title,
-                          contestYear: selectedEdition.year,
+                          contestYear: '',
                           hostCity: selectedEdition.hostCity,
                           hostCountry: selectedEdition.hostCountry,
                         })
@@ -717,7 +792,7 @@ export function ArchiveHistoryView({
                   onClick={() =>
                     setCreatingArchiveMeta({
                       contestName: config.contestName,
-                      contestYear: config.contestYear,
+                      contestYear: '',
                       hostCity: config.hostCity,
                       hostCountry: config.hostCountry,
                     })
@@ -745,7 +820,7 @@ export function ArchiveHistoryView({
               <div>
                 <div className="text-xs font-semibold text-[var(--ok)]">Поточний активний сезон</div>
                 <h2 className="font-display text-lg sm:text-xl font-bold text-[var(--ink)] mt-0.5">
-                  {config.contestName} · <span className="font-tabular">{config.contestYear}</span>
+                  {config.contestName}
                 </h2>
                 <p className="text-xs text-[var(--ink-muted)] mt-0.5">
                   {config.hostCity}, {config.hostCountry} — {config.slogan}
@@ -786,30 +861,24 @@ export function ArchiveHistoryView({
             </div>
           </section>
 
-          {/* Search & Year Filter */}
+          {/* Search & Auto-Order */}
           <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setYearFilter('all')}
-                className={`px-3.5 py-2 text-xs rounded-xl cursor-pointer ${
-                  yearFilter === 'all' ? 'min-btn-primary' : 'min-btn-secondary'
-                }`}
-              >
-                Усі роки ({editions.length})
-              </button>
-              {years.map((yr) => (
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="text-xs font-semibold text-[var(--ink-muted)]">
+                Усього сезонів: <span className="font-tabular text-[var(--ink)]">{editions.length}</span>
+              </div>
+              {isAdmin && editions.length > 1 && (
                 <button
-                  key={yr}
                   type="button"
-                  onClick={() => setYearFilter(yr)}
-                  className={`px-3.5 py-2 text-xs rounded-xl font-tabular cursor-pointer ${
-                    yearFilter === yr ? 'min-btn-primary' : 'min-btn-secondary'
-                  }`}
+                  disabled={reordering}
+                  onClick={autoOrderOneToNine}
+                  className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
+                  title="Автоматично розставити сезони від 1-го до останнього"
                 >
-                  {yr}
+                  <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  <span>{reordering ? 'Збереження...' : 'Упорядкувати 1→9'}</span>
                 </button>
-              ))}
+              )}
             </div>
 
             <div className="relative w-full sm:w-80">
@@ -839,10 +908,16 @@ export function ArchiveHistoryView({
             </div>
           ) : (
             <div className="space-y-4">
-              {filteredEditions.map((ed, idx) => (
-                <ScrollReveal key={ed.key} delayMs={Math.min(idx * 45, 180)}>
+              {filteredEditions.map((ed, idx) => {
+                const fullIndex = editions.findIndex((e) => e.key === ed.key);
+                const canReorder = isAdmin && !search.trim() && editions.length > 1;
+                return (
+                <ScrollReveal key={ed.key} delayMs={Math.min(idx * 30, 120)}>
                   <article className="min-card sv-glass-hover p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="flex items-start gap-4 min-w-0">
+                      <div className="font-tabular text-sm font-extrabold text-[var(--accent)] pt-0.5 w-7 shrink-0 text-center">
+                        #{fullIndex >= 0 ? fullIndex + 1 : idx + 1}
+                      </div>
                       {ed.archive?.designImageUrl?.trim() && (
                         <button
                           type="button"
@@ -854,32 +929,29 @@ export function ArchiveHistoryView({
                             src={ed.archive.designImageUrl}
                             alt={`Банер ${ed.title}`}
                             loading="lazy"
+                            decoding="async"
                             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                           />
                         </button>
                       )}
 
                       <div className="space-y-1.5 min-w-0">
-                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
-                          <span className="font-tabular font-bold text-[var(--accent)]">{ed.year}</span>
-                          {ed.edition && (
-                            <>
-                              <span>·</span>
-                              <span>{ed.edition}</span>
-                            </>
-                          )}
-                          {(ed.hostCity || ed.hostCountry) && (
-                            <>
-                              <span>·</span>
+                        {(ed.edition || ed.hostCity || ed.hostCountry) && (
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
+                            {ed.edition && (
+                              <span className="font-semibold text-[var(--accent)]">{ed.edition}</span>
+                            )}
+                            {ed.edition && (ed.hostCity || ed.hostCountry) && <span>·</span>}
+                            {(ed.hostCity || ed.hostCountry) && (
                               <span className="inline-flex items-center gap-1">
                                 <MapPin className="w-3.5 h-3.5" />
                                 {ed.hostCity}
                                 {ed.hostCity && ed.hostCountry ? ', ' : ''}
                                 {ed.hostCountry}
                               </span>
-                            </>
-                          )}
-                        </div>
+                            )}
+                          </div>
+                        )}
 
                         <button
                           type="button"
@@ -915,6 +987,30 @@ export function ArchiveHistoryView({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {canReorder && (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={reordering || fullIndex <= 0}
+                            onClick={() => moveEdition(fullIndex, -1)}
+                            className="min-btn-secondary p-2 rounded-xl disabled:opacity-35 cursor-pointer"
+                            title="Підняти вище"
+                            aria-label="Підняти сезон вище"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={reordering || fullIndex < 0 || fullIndex >= editions.length - 1}
+                            onClick={() => moveEdition(fullIndex, 1)}
+                            className="min-btn-secondary p-2 rounded-xl disabled:opacity-35 cursor-pointer"
+                            title="Опустити нижче"
+                            aria-label="Опустити сезон нижче"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
                       <button
                         type="button"
                         onClick={() => openEditionPage(ed.key)}
@@ -926,7 +1022,8 @@ export function ArchiveHistoryView({
                     </div>
                   </article>
                 </ScrollReveal>
-              ))}
+                );
+              })}
             </div>
           )}
         </>
@@ -962,23 +1059,13 @@ export function ArchiveHistoryView({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <label className="space-y-1">
+              <label className="space-y-1 sm:col-span-2">
                 <span className="font-semibold text-[var(--ink-secondary)]">Назва конкурсу *</span>
                 <input
                   type="text"
                   required
                   value={form.contestName}
                   onChange={(e) => setForm({ ...form, contestName: e.target.value })}
-                  className="min-input w-full px-3 py-2 text-sm"
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="font-semibold text-[var(--ink-secondary)]">Рік *</span>
-                <input
-                  type="text"
-                  required
-                  value={form.year}
-                  onChange={(e) => setForm({ ...form, year: e.target.value })}
                   className="min-input w-full px-3 py-2 text-sm"
                 />
               </label>
@@ -1002,11 +1089,18 @@ export function ArchiveHistoryView({
                   className="min-input w-full px-3 py-2 text-sm"
                 >
                   <option value="">Без прив’язки</option>
-                  {archives.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.title} ({a.contestYear})
-                    </option>
-                  ))}
+                  {[...archives]
+                    .sort((a, b) =>
+                      compareSeasons(
+                        { sortOrder: a.sortOrder, title: a.title, year: a.contestYear, archivedAt: a.archivedAt },
+                        { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
+                      )
+                    )
+                    .map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.title}
+                      </option>
+                    ))}
                 </select>
               </label>
               <label className="space-y-1">
@@ -1152,6 +1246,7 @@ export function ArchiveHistoryView({
                 keyMoments: hist.keyMoments,
                 participantsSummary: hist.participantsSummary,
                 public: hist.public,
+                ...(typeof hist.sortOrder === 'number' ? { sortOrder: hist.sortOrder } : {}),
               });
             } catch (err) {
               notify(

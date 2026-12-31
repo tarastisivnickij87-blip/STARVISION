@@ -426,7 +426,7 @@ service cloud.firestore {
           'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
           'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
           'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl',
-          'archivedAt'
+          'sortOrder', 'archivedAt'
         ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 120
         && data.contestName is string && data.contestName.size() <= 80
@@ -456,6 +456,7 @@ service cloud.firestore {
             )
           )
         )
+        && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999))
         && data.archivedAt is timestamp;
     }
 
@@ -470,12 +471,12 @@ service cloud.firestore {
           'archiveId', 'contestName', 'edition', 'year', 'slogan',
           'hostCity', 'hostCountry', 'hostCountryCode', 'stages',
           'brandingNotes', 'trophyTitle', 'keyMoments',
-          'participantsSummary', 'public', 'updatedAt'
+          'participantsSummary', 'public', 'sortOrder', 'updatedAt'
         ])
         && data.archiveId is string && data.archiveId.size() <= 128
         && data.contestName is string && data.contestName.size() > 0 && data.contestName.size() <= 100
         && data.edition is string && data.edition.size() <= 32
-        && data.year is string && data.year.size() > 0 && data.year.size() <= 12
+        && data.year is string && data.year.size() <= 12
         && data.slogan is string && data.slogan.size() <= 200
         && data.hostCity is string && data.hostCity.size() <= 80
         && data.hostCountry is string && data.hostCountry.size() <= 80
@@ -486,6 +487,7 @@ service cloud.firestore {
         && data.keyMoments is string && data.keyMoments.size() <= 1200
         && data.participantsSummary is string && data.participantsSummary.size() <= 600
         && data.public is bool
+        && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999))
         && data.updatedAt is timestamp;
     }
 
@@ -1052,7 +1054,8 @@ service cloud.firestore {
           'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
           'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
           'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
-          'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl'
+          'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl',
+          'sortOrder'
         ]);
       allow delete: if isAdmin() && isValidId(archiveId);
     }
@@ -1072,7 +1075,7 @@ service cloud.firestore {
           'archiveId', 'contestName', 'edition', 'year', 'slogan',
           'hostCity', 'hostCountry', 'hostCountryCode', 'stages',
           'brandingNotes', 'trophyTitle', 'keyMoments',
-          'participantsSummary', 'public', 'updatedAt'
+          'participantsSummary', 'public', 'sortOrder', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(editionId);
     }

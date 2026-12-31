@@ -1059,7 +1059,7 @@ export async function createArchiveWithId(
   const baseData = {
     title: clampStr(payload.title, 120) || 'Архівний сезон',
     contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
-    contestYear: clampStr(payload.contestYear, 12) || String(new Date().getFullYear()),
+    contestYear: clampStr(payload.contestYear, 12),
     hostCity: clampStr(payload.hostCity, 80),
     hostCountry: clampStr(payload.hostCountry, 80),
     winnerCountryId,
@@ -1131,24 +1131,29 @@ export async function updateArchiveDetails(
     juryBallotsCount: number;
     teleBallotsCount: number;
     public: boolean;
+    sortOrder?: number;
   }
 ) {
   const id = safeId(archiveId);
   const standings = sanitizeStandingsList(payload.standings);
   const winner = pickWinnerFromStandings(standings);
+  const updateData: Record<string, unknown> = {
+    title: clampStr(payload.title, 120) || 'Архівний сезон',
+    contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
+    contestYear: clampStr(payload.contestYear, 12),
+    hostCity: clampStr(payload.hostCity, 80),
+    hostCountry: clampStr(payload.hostCountry, 80),
+    ...winner,
+    standings,
+    juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
+    teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
+    public: Boolean(payload.public),
+  };
+  if (typeof payload.sortOrder === 'number' && Number.isFinite(payload.sortOrder)) {
+    updateData.sortOrder = Math.max(0, Math.min(999, Math.round(payload.sortOrder)));
+  }
   try {
-    await updateDoc(doc(db, 'archives', id), {
-      title: clampStr(payload.title, 120) || 'Архівний сезон',
-      contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
-      contestYear: clampStr(payload.contestYear, 12) || String(new Date().getFullYear()),
-      hostCity: clampStr(payload.hostCity, 80),
-      hostCountry: clampStr(payload.hostCountry, 80),
-      ...winner,
-      standings,
-      juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
-      teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
-      public: Boolean(payload.public),
-    });
+    await updateDoc(doc(db, 'archives', id), updateData);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `archives/${id}`);
   }
@@ -1188,24 +1193,29 @@ export async function createManualArchive(payload: {
   juryBallotsCount: number;
   teleBallotsCount: number;
   public: boolean;
+  sortOrder?: number;
 }): Promise<string> {
   const id = `arch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
   const standings = sanitizeStandingsList(payload.standings);
   const winner = pickWinnerFromStandings(standings);
+  const data: Record<string, unknown> = {
+    title: clampStr(payload.title, 120) || 'Архівний сезон',
+    contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
+    contestYear: clampStr(payload.contestYear, 12),
+    hostCity: clampStr(payload.hostCity, 80),
+    hostCountry: clampStr(payload.hostCountry, 80),
+    ...winner,
+    standings,
+    juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
+    teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
+    public: Boolean(payload.public),
+    archivedAt: serverTimestamp(),
+  };
+  if (typeof payload.sortOrder === 'number' && Number.isFinite(payload.sortOrder)) {
+    data.sortOrder = Math.max(0, Math.min(999, Math.round(payload.sortOrder)));
+  }
   try {
-    await setDoc(doc(db, 'archives', id), {
-      title: clampStr(payload.title, 120) || 'Архівний сезон',
-      contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
-      contestYear: clampStr(payload.contestYear, 12) || String(new Date().getFullYear()),
-      hostCity: clampStr(payload.hostCity, 80),
-      hostCountry: clampStr(payload.hostCountry, 80),
-      ...winner,
-      standings,
-      juryBallotsCount: Math.max(0, Math.round(Number(payload.juryBallotsCount) || 0)),
-      teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
-      public: Boolean(payload.public),
-      archivedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'archives', id), data);
     return id;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, `archives/${id}`);
@@ -1235,6 +1245,32 @@ export async function updateArchiveDesignImage(archiveId: string, designImageUrl
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `archives/${id}`);
+  }
+}
+
+export async function saveSeasonsOrder(
+  items: Array<{ archiveId?: string; historyId?: string; sortOrder: number }>
+) {
+  if (items.length === 0) return;
+  try {
+    const batch = writeBatch(db);
+    for (const item of items) {
+      const safeOrder = Math.max(0, Math.min(999, Math.round(item.sortOrder)));
+      if (item.archiveId) {
+        batch.update(doc(db, 'archives', safeId(item.archiveId)), {
+          sortOrder: safeOrder,
+        });
+      }
+      if (item.historyId) {
+        batch.update(doc(db, 'contestHistory', safeId(item.historyId)), {
+          sortOrder: safeOrder,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'archives/sortOrder');
   }
 }
 
@@ -1291,26 +1327,31 @@ export async function saveContestHistory(input: {
   keyMoments: string;
   participantsSummary: string;
   public: boolean;
+  sortOrder?: number;
 }) {
   const id = input.id ? safeId(input.id) : `hist_${Date.now().toString(36)}`;
+  const data: Record<string, unknown> = {
+    archiveId: clampStr(input.archiveId, 128),
+    contestName: clampStr(input.contestName, 100) || 'STAR VISION',
+    edition: clampStr(input.edition, 32),
+    year: clampStr(input.year, 12),
+    slogan: clampStr(input.slogan, 200),
+    hostCity: clampStr(input.hostCity, 80),
+    hostCountry: clampStr(input.hostCountry, 80),
+    hostCountryCode: clampStr(input.hostCountryCode, 4).toUpperCase(),
+    stages: clampStr(input.stages, 400),
+    brandingNotes: clampStr(input.brandingNotes, 500),
+    trophyTitle: clampStr(input.trophyTitle, 120),
+    keyMoments: clampStr(input.keyMoments, 1200),
+    participantsSummary: clampStr(input.participantsSummary, 600),
+    public: Boolean(input.public),
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)) {
+    data.sortOrder = Math.max(0, Math.min(999, Math.round(input.sortOrder)));
+  }
   try {
-    await setDoc(doc(db, 'contestHistory', id), {
-      archiveId: clampStr(input.archiveId, 128),
-      contestName: clampStr(input.contestName, 100) || 'STAR VISION',
-      edition: clampStr(input.edition, 32),
-      year: clampStr(input.year, 12) || String(new Date().getFullYear()),
-      slogan: clampStr(input.slogan, 200),
-      hostCity: clampStr(input.hostCity, 80),
-      hostCountry: clampStr(input.hostCountry, 80),
-      hostCountryCode: clampStr(input.hostCountryCode, 4).toUpperCase(),
-      stages: clampStr(input.stages, 400),
-      brandingNotes: clampStr(input.brandingNotes, 500),
-      trophyTitle: clampStr(input.trophyTitle, 120),
-      keyMoments: clampStr(input.keyMoments, 1200),
-      participantsSummary: clampStr(input.participantsSummary, 600),
-      public: Boolean(input.public),
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, 'contestHistory', id), data);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `contestHistory/${id}`);
   }

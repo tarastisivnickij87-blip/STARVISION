@@ -256,6 +256,7 @@
         "teleBallotsCount": { "type": "number" },
         "public": { "type": "boolean" },
         "designImageUrl": { "type": "string", "maxLength": 300000 },
+        "sortOrder": { "type": "number" },
         "archivedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["title", "contestName", "contestYear", "winnerTotalPoints", "standings", "public", "archivedAt"]
@@ -289,6 +290,7 @@
         "keyMoments": { "type": "string", "maxLength": 1200 },
         "participantsSummary": { "type": "string", "maxLength": 600 },
         "public": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["contestName", "year", "public", "updatedAt"]

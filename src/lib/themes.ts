@@ -352,10 +352,26 @@ export function clearLegacyLocalThemeOverride(): void {
 }
 
 export interface SeasonBannerThemeOverride {
+  cacheKey: string;
   theme: ThemeSettings;
   highlightA: string;
   highlightB: string;
+  backdropGradient: string;
   backdropUrl: string;
+}
+
+const bannerThemeCache = new Map<string, SeasonBannerThemeOverride | null>();
+
+function getBannerCacheKey(src: string): string {
+  const clean = String(src || '').trim();
+  if (!clean) return '';
+  return `${clean.length}:${clean.slice(0, 48)}:${clean.slice(-48)}`;
+}
+
+export function getCachedBannerTheme(src: string): SeasonBannerThemeOverride | null | undefined {
+  const key = getBannerCacheKey(src);
+  if (!key) return null;
+  return bannerThemeCache.get(key);
 }
 
 export async function extractBannerThemeFromImage(
@@ -363,23 +379,29 @@ export async function extractBannerThemeFromImage(
 ): Promise<SeasonBannerThemeOverride | null> {
   const cleanSrc = String(src || '').trim();
   if (!cleanSrc) return null;
+  const cacheKey = getBannerCacheKey(cleanSrc);
+  if (bannerThemeCache.has(cacheKey)) {
+    return bannerThemeCache.get(cacheKey) ?? null;
+  }
 
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {
       const el = new Image();
       if (/^https:\/\//i.test(cleanSrc)) el.crossOrigin = 'anonymous';
+      el.decoding = 'async';
       el.onload = () => resolve(el);
       el.onerror = () => reject(new Error('Image load failed'));
       el.src = cleanSrc;
     });
 
+    // Small 32x18 canvas keeps decoding/sampling under ~1ms with zero UI stall
     const canvas = document.createElement('canvas');
-    canvas.width = 48;
-    canvas.height = 48;
+    canvas.width = 32;
+    canvas.height = 18;
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, 48, 48);
-    const { data } = ctx.getImageData(0, 0, 48, 48);
+    ctx.drawImage(img, 0, 0, 32, 18);
+    const { data } = ctx.getImageData(0, 0, 32, 18);
 
     let sumR = 0;
     let sumG = 0;
@@ -450,7 +472,23 @@ export async function extractBannerThemeFromImage(
           ? mixHex(themeAccent, '#FFFFFF', 0.25)
           : mixHex(themeAccent, '#0F172A', 0.2);
 
-    return {
+    // Pure CSS gradient backdrop (zero blur/decode lag during navigation or scroll)
+    const backdropGradient = [
+      `radial-gradient(ellipse 80% 55% at 18% 8%, ${rgba(themeAccent, isDark ? 0.34 : 0.24)} 0%, transparent 65%)`,
+      `radial-gradient(ellipse 75% 55% at 84% 18%, ${rgba(highlightB, isDark ? 0.30 : 0.22)} 0%, transparent 65%)`,
+      `radial-gradient(ellipse 70% 60% at 50% 90%, ${rgba(rgbToHex(avgR, avgG, avgB), isDark ? 0.38 : 0.20)} 0%, transparent 70%)`,
+    ].join(', ');
+
+    // Tiny (~1KB) downscaled preview URL instead of huge 290KB base64 background
+    let tinyUrl = '';
+    try {
+      tinyUrl = canvas.toDataURL('image/jpeg', 0.45);
+    } catch {
+      tinyUrl = '';
+    }
+
+    const result: SeasonBannerThemeOverride = {
+      cacheKey,
       theme: {
         ...DEFAULT_THEME_SETTINGS,
         themeSurfaceMode: isDark ? 'dark' : 'light',
@@ -462,10 +500,14 @@ export async function extractBannerThemeFromImage(
       },
       highlightA: themeAccent,
       highlightB,
-      backdropUrl: cleanSrc,
+      backdropGradient,
+      backdropUrl: tinyUrl,
     };
+    bannerThemeCache.set(cacheKey, result);
+    return result;
   } catch {
     // External image may block CORS pixel reads — keep default theme safely
+    bannerThemeCache.set(cacheKey, null);
     return null;
   }
 }

@@ -87,6 +87,7 @@ export function CountryDetailPage({
   const [tab, setTab] = useState<'participations' | 'profile'>('participations');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
+  const showYearColumn = country.entries.some((e) => Boolean(e.year?.trim()));
 
   return (
     <div className="space-y-6 pb-16 sv-enter">
@@ -226,7 +227,7 @@ export function CountryDetailPage({
             <section className="min-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1 min-w-0">
                 <div className="text-xs font-semibold text-[var(--ok)]">
-                  Поточний сезон {contestYear}
+                  Поточний сезон{contestYear ? ` ${contestYear}` : ''}
                 </div>
                 <div className="font-display text-base sm:text-lg font-bold text-[var(--ink)] truncate">
                   {country.currentArtist} — «{country.currentSong}»
@@ -298,7 +299,7 @@ export function CountryDetailPage({
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-bold text-[var(--ink-secondary)]">
-                      <th className="py-3 px-4 w-20">Рік</th>
+                      {showYearColumn && <th className="py-3 px-4 w-20">Рік</th>}
                       <th className="py-3 px-4">Сезон</th>
                       <th className="py-3 px-4">Артист · Пісня</th>
                       <th className="py-3 px-4 text-right w-16">Місце</th>
@@ -317,9 +318,11 @@ export function CountryDetailPage({
                           key={rowKey}
                           className="hover:bg-[var(--surface-hover)] transition-colors"
                         >
-                          <td className="py-3.5 px-4 font-tabular font-extrabold text-sm text-[var(--accent)]">
-                            {entry.year}
-                          </td>
+                          {showYearColumn && (
+                            <td className="py-3.5 px-4 font-tabular font-extrabold text-sm text-[var(--accent)]">
+                              {entry.year || '—'}
+                            </td>
+                          )}
                           <td className="py-3.5 px-4 font-extrabold text-[var(--ink)]">
                             {entry.archiveTitle}
                           </td>

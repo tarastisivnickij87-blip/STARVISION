@@ -322,6 +322,7 @@ export interface FirestoreArchive {
   teleBallotsCount: number;
   public: boolean;
   designImageUrl?: string;
+  sortOrder?: number;
   archivedAt?: Timestamp;
 }
 
@@ -341,6 +342,7 @@ export interface ContestHistoryRecord {
   keyMoments: string;
   participantsSummary: string;
   public: boolean;
+  sortOrder?: number;
   updatedAt?: Timestamp;
 }
 

@@ -19,6 +19,7 @@ import { exportRecordsToPng } from '../../lib/exportVotingMatrixPng';
 import { deleteHallRecord, saveHallRecord } from '../../lib/firestoreService';
 import { FirestoreArchive, HallRecord, HallRecordTone } from '../../lib/firestoreTypes';
 import { normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
+import { compareSeasons } from '../../lib/seasonOrder';
 import { COUNTRY_LOOKUP, resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
@@ -132,13 +133,13 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
       }
     >();
 
-    // Chronological order of archived editions to compute real consecutive streaks
-    const orderedArchives = [...archives].sort((a, b) => {
-      const ya = Number(a.contestYear) || 0;
-      const yb = Number(b.contestYear) || 0;
-      if (ya !== yb) return ya - yb;
-      return a.title.localeCompare(b.title, 'uk');
-    });
+    // Chronological order of archived editions (1 -> 9) to compute real consecutive streaks
+    const orderedArchives = [...archives].sort((a, b) =>
+      compareSeasons(
+        { sortOrder: a.sortOrder, title: a.title, year: a.contestYear, archivedAt: a.archivedAt },
+        { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
+      )
+    );
 
     interface SingleScoreRecord {
       code: string;

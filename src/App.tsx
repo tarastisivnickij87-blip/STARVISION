@@ -222,9 +222,10 @@ export default function App() {
   const isNavLinkActive = (link: (typeof navLinks)[number]) => link.id === tab;
 
   const effectiveAppearance = previewAppearance || appearance;
+  const seasonBackdropGradient = seasonBannerTheme?.backdropGradient || '';
   const seasonBackdropUrl = seasonBannerTheme?.backdropUrl?.trim() || '';
   const customBgUrl = effectiveAppearance.bgImage?.trim() || '';
-  const showSeasonBackdrop = Boolean(seasonBackdropUrl);
+  const showSeasonBackdrop = Boolean(seasonBackdropGradient || seasonBackdropUrl);
   const showCustomBackdrop = Boolean(!showSeasonBackdrop && customBgUrl);
   const showTelegramBackdrop = Boolean(
     !showSeasonBackdrop && !showCustomBackdrop && !hasLocalThemeOverride && telegramDesign?.active && telegramDesign.imageUrl
@@ -244,14 +245,17 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors duration-300">
-      {/* Temporary season banner background photo when viewing a season page */}
+      {/* Lightweight static season banner palette backdrop (zero blur/decode lag) */}
       {showSeasonBackdrop && (
         <div
-          className="sv-design-photo sv-design-photo-live transition-opacity duration-500"
+          className="fixed inset-0 z-0 pointer-events-none transition-opacity duration-300"
           style={{
-            backgroundImage: `url("${seasonBackdropUrl}")`,
-            filter: 'blur(26px) saturate(135%)',
-            opacity: 0.38,
+            backgroundImage: seasonBackdropUrl
+              ? `${seasonBackdropGradient}, url("${seasonBackdropUrl}")`
+              : seasonBackdropGradient,
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            opacity: seasonBackdropUrl ? 0.52 : 0.9,
           }}
           aria-hidden="true"
         />

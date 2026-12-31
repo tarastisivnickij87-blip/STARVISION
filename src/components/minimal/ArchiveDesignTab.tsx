@@ -165,6 +165,7 @@ export function SeasonDesignBanner({ archive, isAdmin, notify }: SeasonDesignBan
           <img
             src={imageUrl}
             alt={`Банер дизайну сезону ${seasonLabel}`}
+            decoding="async"
             onClick={() => setLightboxOpen(true)}
             className="w-full h-full object-cover cursor-zoom-in transition-transform duration-500 group-hover:scale-[1.015]"
           />

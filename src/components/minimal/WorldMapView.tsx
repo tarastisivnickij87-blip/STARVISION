@@ -9,6 +9,7 @@ import { useFirebase } from '../../lib/FirebaseContext';
 import { ISO_NUM_TO_ALPHA2, normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
 import { updateArchiveStandingRow } from '../../lib/firestoreService';
 import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
+import { compareSeasons } from '../../lib/seasonOrder';
 import { resolveCountryEntry } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { applyCountryFlagGlow } from '../../lib/contestAwards';
@@ -298,8 +299,16 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
       }
     }
 
+    const archiveById = new Map(archives.map((a) => [a.id, a]));
     for (const item of map.values()) {
-      item.entries.sort((a, b) => b.year.localeCompare(a.year));
+      item.entries.sort((a, b) => {
+        const archA = archiveById.get(a.archiveId);
+        const archB = archiveById.get(b.archiveId);
+        return compareSeasons(
+          { sortOrder: archA?.sortOrder, title: a.title, year: a.year, archivedAt: archA?.archivedAt },
+          { sortOrder: archB?.sortOrder, title: b.title, year: b.year, archivedAt: archB?.archivedAt }
+        );
+      });
     }
 
     return map;
@@ -349,7 +358,13 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
   const hoveredStats = hovered && hovered.code ? countryMap.get(hovered.code) || null : null;
 
   const sortedArchives = useMemo(
-    () => [...archives].sort((a, b) => a.title.localeCompare(b.title, 'uk')),
+    () =>
+      [...archives].sort((a, b) =>
+        compareSeasons(
+          { sortOrder: a.sortOrder, title: a.title, year: a.contestYear, archivedAt: a.archivedAt },
+          { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
+        )
+      ),
     [archives]
   );
 
