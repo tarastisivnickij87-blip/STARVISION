@@ -32,6 +32,7 @@ import {
   FirestoreArchive,
   formatTimestamp,
 } from '../../lib/firestoreTypes';
+import { extractBannerThemeFromImage } from '../../lib/themes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
@@ -92,6 +93,7 @@ export function ArchiveHistoryView({
     archives,
     contestHistories,
     countryHistories,
+    setSeasonBannerTheme,
   } = useFirebase();
 
   const [selectedEditionKey, setSelectedEditionKey] = useState<string | null>(null);
@@ -182,6 +184,25 @@ export function ArchiveHistoryView({
     () => (selectedEditionKey ? editions.find((e) => e.key === selectedEditionKey) || null : null),
     [selectedEditionKey, editions]
   );
+
+  const activeBannerUrl = selectedEdition?.archive?.designImageUrl?.trim() || '';
+
+  useEffect(() => {
+    if (!selectedEditionKey || !activeBannerUrl) {
+      setSeasonBannerTheme(null);
+      return;
+    }
+    let cancelled = false;
+    extractBannerThemeFromImage(activeBannerUrl).then((extracted) => {
+      if (!cancelled) {
+        setSeasonBannerTheme(extracted);
+      }
+    });
+    return () => {
+      cancelled = true;
+      setSeasonBannerTheme(null);
+    };
+  }, [selectedEditionKey, activeBannerUrl, setSeasonBannerTheme]);
 
   const openEditionPage = (key: string) => {
     setSelectedEditionKey(key);
@@ -299,7 +320,7 @@ export function ArchiveHistoryView({
               className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Назад до архіву</span>
+              <span>Назад до конкурсів</span>
             </button>
 
             <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
@@ -308,7 +329,7 @@ export function ArchiveHistoryView({
                 onClick={() => setSelectedEditionKey(null)}
                 className="hover:text-[var(--accent)] cursor-pointer"
               >
-                Архів випусків
+                Конкурси
               </button>
               <span>/</span>
               <span className="font-semibold text-[var(--ink)]">{selectedEdition.title}</span>
@@ -645,7 +666,7 @@ export function ArchiveHistoryView({
                 <span>Повна історія конкурсу</span>
               </div>
               <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
-                Архів випусків
+                Конкурси
               </h1>
               <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
                 Оберіть сезон, щоб відкрити його окрему сторінку з банером дизайну, описом і таблицею результатів.
@@ -759,7 +780,7 @@ export function ArchiveHistoryView({
                 <div className="font-tabular text-lg font-bold text-[var(--ink)]">{teleVotes.length}</div>
               </div>
               <div>
-                <div className="text-[var(--ink-muted)]">Архівних випусків</div>
+                <div className="text-[var(--ink-muted)]">Усього конкурсів</div>
                 <div className="font-tabular text-lg font-bold text-[var(--ink)]">{editions.length}</div>
               </div>
             </div>
@@ -809,11 +830,11 @@ export function ArchiveHistoryView({
               <Archive className="w-8 h-8 text-[var(--ink-muted)] mx-auto opacity-60" />
               <p className="text-sm font-semibold text-[var(--ink)]">
                 {editions.length === 0
-                  ? 'Історичні архіви ще не додано'
+                  ? 'Конкурси ще не додано'
                   : 'За вашим запитом нічого не знайдено'}
               </p>
               <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto">
-                Адміністратор може архівувати завершений сезон у розділі «Адмін → Архів та база» або додати розширену історію випусків прямо тут.
+                Адміністратор може додати результати завершеного сезону тут або у розділі «Адмін → Архів та база».
               </p>
             </div>
           ) : (

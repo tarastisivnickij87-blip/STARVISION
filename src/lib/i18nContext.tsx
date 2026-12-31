@@ -15,7 +15,7 @@ const MESSAGES = {
     'nav.map': 'Карта',
     'nav.profiles': 'Профілі',
     'nav.chats': 'Чати',
-    'nav.archive': 'Архів',
+    'nav.archive': 'Конкурси',
     'nav.history': 'Історія',
     'nav.complaints': 'Скарги',
     'nav.admin': 'Адмін',

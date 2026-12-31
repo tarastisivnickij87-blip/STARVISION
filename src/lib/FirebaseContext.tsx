@@ -63,6 +63,7 @@ import {
   applyThemeToDocument,
   clearLegacyLocalThemeOverride,
   sanitizeToModernTheme,
+  SeasonBannerThemeOverride,
   ThemeSettings,
 } from './themes';
 
@@ -101,6 +102,8 @@ interface FirebaseContextValue {
   hasLocalThemeOverride: boolean;
   setLocalTheme: (theme: ThemeSettings) => void;
   resetLocalTheme: () => void;
+  seasonBannerTheme: SeasonBannerThemeOverride | null;
+  setSeasonBannerTheme: (next: SeasonBannerThemeOverride | null) => void;
   refreshProfile: (p: UserPublicProfile) => void;
   // Real-time Telegram channel sync & /new Design state
   telegramPosts: TelegramPost[];
@@ -137,6 +140,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     AppearanceConfig,
     'updatedAt'
   > | null>(null);
+  const [seasonBannerTheme, setSeasonBannerThemeState] =
+    useState<SeasonBannerThemeOverride | null>(null);
   const [countries, setCountries] = useState<FirestoreCountry[]>([]);
   const [contests, setContests] = useState<ContestEdition[]>([]);
   const [news, setNews] = useState<NewsPost[]>([]);
@@ -561,7 +566,18 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     clearLegacyLocalThemeOverride();
   };
 
+  const setSeasonBannerTheme = useCallback((next: SeasonBannerThemeOverride | null) => {
+    setSeasonBannerThemeState(next);
+  }, []);
+
   useEffect(() => {
+    if (seasonBannerTheme) {
+      applyThemeToDocument(seasonBannerTheme.theme, {
+        highlightA: seasonBannerTheme.highlightA,
+        highlightB: seasonBannerTheme.highlightB,
+      });
+      return;
+    }
     const highlights =
       !adminPreviewTheme && telegramDesign?.active && telegramDesign.palette
         ? {
@@ -571,6 +587,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         : undefined;
     applyThemeToDocument(activeTheme, highlights);
   }, [
+    seasonBannerTheme,
     activeTheme.themeSurfaceMode,
     activeTheme.themePreset,
     activeTheme.themeAccent,
@@ -1294,6 +1311,8 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         hasLocalThemeOverride: Boolean(isAdmin && (adminPreviewTheme || previewAppearance)),
         setLocalTheme,
         resetLocalTheme,
+        seasonBannerTheme,
+        setSeasonBannerTheme,
         refreshProfile: setProfile,
         telegramPosts,
         telegramSongs,

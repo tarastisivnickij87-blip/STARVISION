@@ -166,7 +166,7 @@ export function CountryDetailPage({
             <div className="font-tabular text-xl font-extrabold text-[var(--ink)]">
               {country.appearances}
             </div>
-            <div className="text-[11px] text-[var(--ink-muted)]">Участей в архіві</div>
+            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Участей у конкурсах</div>
           </div>
           <div>
             <div className="font-tabular text-xl font-extrabold text-[var(--accent)]">
@@ -275,7 +275,7 @@ export function CountryDetailPage({
           <section className="min-card overflow-hidden">
             <div className="p-4 sm:p-5 border-b border-[var(--border)] flex items-center justify-between gap-3">
               <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--ink)]">
-                Усі виступи в архіві
+                Усі виступи в конкурсах
               </h2>
               {isAdmin && (
                 <button
@@ -297,7 +297,7 @@ export function CountryDetailPage({
               <div className="overflow-x-auto min-scroll">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-medium text-[var(--ink-muted)]">
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-bold text-[var(--ink-secondary)]">
                       <th className="py-3 px-4 w-20">Рік</th>
                       <th className="py-3 px-4">Сезон</th>
                       <th className="py-3 px-4">Артист · Пісня</th>
@@ -317,27 +317,29 @@ export function CountryDetailPage({
                           key={rowKey}
                           className="hover:bg-[var(--surface-hover)] transition-colors"
                         >
-                          <td className="py-3 px-4 font-tabular font-bold text-xs text-[var(--accent)]">
+                          <td className="py-3.5 px-4 font-tabular font-extrabold text-sm text-[var(--accent)]">
                             {entry.year}
                           </td>
-                          <td className="py-3 px-4 font-semibold text-[var(--ink)]">
+                          <td className="py-3.5 px-4 font-extrabold text-[var(--ink)]">
                             {entry.archiveTitle}
                           </td>
-                          <td className="py-3 px-4 text-[var(--ink-secondary)]">
-                            <span className="font-semibold text-[var(--ink)]">{entry.artist}</span>
-                            <span className="text-[var(--ink-muted)]"> · </span>
-                            <span>«{entry.songTitle}»</span>
+                          <td className="py-3.5 px-4 text-[var(--ink)]">
+                            <span className="font-extrabold text-[var(--ink)]">{entry.artist}</span>
+                            <span className="font-bold text-[var(--ink-muted)]"> · </span>
+                            <span className="font-semibold text-[var(--ink-secondary)]">
+                              «{entry.songTitle}»
+                            </span>
                           </td>
-                          <td className="py-3 px-4 text-right font-tabular font-bold text-xs">
+                          <td className="py-3.5 px-4 text-right font-tabular font-extrabold text-sm text-[var(--ink)]">
                             #{entry.rank}
                           </td>
-                          <td className="py-3 px-4 text-right font-tabular text-xs">
+                          <td className="py-3.5 px-4 text-right font-tabular font-bold text-xs text-[var(--ink)]">
                             {entry.juryPoints}
                           </td>
-                          <td className="py-3 px-4 text-right font-tabular text-xs">
+                          <td className="py-3.5 px-4 text-right font-tabular font-bold text-xs text-[var(--ink)]">
                             {entry.telePoints}
                           </td>
-                          <td className="py-3 px-4 text-right font-tabular font-bold text-[var(--accent)]">
+                          <td className="py-3.5 px-4 text-right font-tabular font-extrabold text-sm text-[var(--accent)]">
                             {entry.totalPoints}
                           </td>
                           <td className="py-3 px-4 text-right">

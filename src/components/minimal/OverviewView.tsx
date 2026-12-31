@@ -164,7 +164,7 @@ export function OverviewView({
               onClick={() => onNavigate('archive')}
               className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Архів і результати
+              Конкурси і результати
             </button>
             {!user && (
               <button
@@ -280,7 +280,7 @@ export function OverviewView({
             className="min-card sv-glass-hover px-5 py-4 text-left cursor-pointer group transition-all"
           >
             <div className="flex items-center justify-between text-xs text-[var(--ink-muted)] group-hover:text-[var(--accent)] transition-colors">
-              <span>Архів конкурсів</span>
+              <span>Конкурси</span>
               <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-1" />
             </div>
             <div className="mt-1 font-tabular text-2xl font-extrabold text-[var(--ink)]">

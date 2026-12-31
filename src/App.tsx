@@ -34,6 +34,7 @@ export default function App() {
     telegramDesign,
     appearance,
     previewAppearance,
+    seasonBannerTheme,
     hasLocalThemeOverride,
     userSurfaceMode,
     toggleSurfaceMode,
@@ -221,10 +222,12 @@ export default function App() {
   const isNavLinkActive = (link: (typeof navLinks)[number]) => link.id === tab;
 
   const effectiveAppearance = previewAppearance || appearance;
+  const seasonBackdropUrl = seasonBannerTheme?.backdropUrl?.trim() || '';
   const customBgUrl = effectiveAppearance.bgImage?.trim() || '';
-  const showCustomBackdrop = Boolean(customBgUrl);
+  const showSeasonBackdrop = Boolean(seasonBackdropUrl);
+  const showCustomBackdrop = Boolean(!showSeasonBackdrop && customBgUrl);
   const showTelegramBackdrop = Boolean(
-    !showCustomBackdrop && !hasLocalThemeOverride && telegramDesign?.active && telegramDesign.imageUrl
+    !showSeasonBackdrop && !showCustomBackdrop && !hasLocalThemeOverride && telegramDesign?.active && telegramDesign.imageUrl
   );
 
   if (!authReady) {
@@ -240,7 +243,20 @@ export default function App() {
   }
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)]">
+    <div className="relative min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors duration-300">
+      {/* Temporary season banner background photo when viewing a season page */}
+      {showSeasonBackdrop && (
+        <div
+          className="sv-design-photo sv-design-photo-live transition-opacity duration-500"
+          style={{
+            backgroundImage: `url("${seasonBackdropUrl}")`,
+            filter: 'blur(26px) saturate(135%)',
+            opacity: 0.38,
+          }}
+          aria-hidden="true"
+        />
+      )}
+
       {/* Custom admin background photo (saved globally in Firestore) */}
       {showCustomBackdrop && (
         <div
@@ -592,7 +608,7 @@ export default function App() {
               onClick={() => navigate('archive')}
               className="hover:text-[var(--ink)] cursor-pointer"
             >
-              Архів
+              Конкурси
             </button>
             <button
               type="button"

@@ -350,3 +350,122 @@ export function clearLegacyLocalThemeOverride(): void {
     // ignore storage errors
   }
 }
+
+export interface SeasonBannerThemeOverride {
+  theme: ThemeSettings;
+  highlightA: string;
+  highlightB: string;
+  backdropUrl: string;
+}
+
+export async function extractBannerThemeFromImage(
+  src: string
+): Promise<SeasonBannerThemeOverride | null> {
+  const cleanSrc = String(src || '').trim();
+  if (!cleanSrc) return null;
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      if (/^https:\/\//i.test(cleanSrc)) el.crossOrigin = 'anonymous';
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image load failed'));
+      el.src = cleanSrc;
+    });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 48;
+    canvas.height = 48;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, 48, 48);
+    const { data } = ctx.getImageData(0, 0, 48, 48);
+
+    let sumR = 0;
+    let sumG = 0;
+    let sumB = 0;
+    let count = 0;
+    let bestR = 56;
+    let bestG = 189;
+    let bestB = 248;
+    let bestScore = -1;
+    let secR = 129;
+    let secG = 140;
+    let secB = 248;
+    let secScore = -1;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i];
+      const g = data[i + 1];
+      const b = data[i + 2];
+      const a = data[i + 3];
+      if (a < 180) continue;
+      sumR += r;
+      sumG += g;
+      sumB += b;
+      count += 1;
+
+      const max = Math.max(r, g, b) / 255;
+      const min = Math.min(r, g, b) / 255;
+      const sat = max === 0 ? 0 : (max - min) / max;
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      const midBoost = 1 - Math.abs(lum - 0.52) * 1.45;
+      const score = sat * 2.4 + Math.max(0, midBoost);
+      if (score > bestScore) {
+        bestScore = score;
+        bestR = r;
+        bestG = g;
+        bestB = b;
+      } else {
+        const dist = Math.abs(r - bestR) + Math.abs(g - bestG) + Math.abs(b - bestB);
+        if (dist > 75 && score > secScore) {
+          secScore = score;
+          secR = r;
+          secG = g;
+          secB = b;
+        }
+      }
+    }
+
+    const avgR = count ? sumR / count : 15;
+    const avgG = count ? sumG / count : 23;
+    const avgB = count ? sumB / count : 42;
+    const avgLum = (0.299 * avgR + 0.587 * avgG + 0.114 * avgB) / 255;
+    const isDark = avgLum < 0.56;
+
+    const mix = (a: number, b: number, w: number) => a + (b - a) * w;
+    // Richer blend so the page background unmistakably mirrors the season banner
+    const themeBg = isDark
+      ? rgbToHex(mix(avgR, 10, 0.52), mix(avgG, 12, 0.52), mix(avgB, 18, 0.52))
+      : rgbToHex(mix(avgR, 244, 0.62), mix(avgG, 246, 0.62), mix(avgB, 250, 0.62));
+    const themeSurface = isDark
+      ? rgbToHex(mix(avgR, 18, 0.42), mix(avgG, 22, 0.42), mix(avgB, 32, 0.42))
+      : rgbToHex(mix(avgR, 255, 0.78), mix(avgG, 255, 0.78), mix(avgB, 255, 0.78));
+    const themeInk = getContrastInk(themeBg);
+    const themeAccent = rgbToHex(bestR, bestG, bestB);
+    const highlightB =
+      secScore > 0
+        ? rgbToHex(secR, secG, secB)
+        : isDark
+          ? mixHex(themeAccent, '#FFFFFF', 0.25)
+          : mixHex(themeAccent, '#0F172A', 0.2);
+
+    return {
+      theme: {
+        ...DEFAULT_THEME_SETTINGS,
+        themeSurfaceMode: isDark ? 'dark' : 'light',
+        themePreset: 'season-banner',
+        themeAccent,
+        themeBg,
+        themeSurface,
+        themeInk,
+      },
+      highlightA: themeAccent,
+      highlightB,
+      backdropUrl: cleanSrc,
+    };
+  } catch {
+    // External image may block CORS pixel reads — keep default theme safely
+    return null;
+  }
+}
