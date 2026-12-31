@@ -431,6 +431,16 @@ html.dark .sv-design-photo {
   }
 }
 
+[role='dialog'] {
+  overscroll-behavior: none;
+}
+
+[role='dialog'] .overflow-y-auto,
+[role='dialog'].overflow-y-auto {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
 .min-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;

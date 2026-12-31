@@ -863,7 +863,7 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4"
+            className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 backdrop-blur-sm p-4 overscroll-none"
             onClick={() => {
               setEditingKey(null);
               setSelectedCode(null);
@@ -872,7 +872,7 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
             aria-modal="true"
           >
             <div
-              className="sv-modal-card w-full max-w-xl max-h-[88vh] overflow-y-auto min-scroll p-6 space-y-5 sv-view-enter"
+              className="sv-modal-card w-full max-w-xl max-h-[88dvh] overflow-y-auto overscroll-contain min-scroll p-6 space-y-5 sv-view-enter"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-4">

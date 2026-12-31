@@ -68,6 +68,60 @@ export default function App() {
     };
   }, [mobileMenu]);
 
+  // Global scroll lock whenever any modal dialog is open (prevents background scroll bleed on mobile)
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    let locked = false;
+    let savedScrollY = 0;
+
+    const lockScroll = () => {
+      if (locked) return;
+      locked = true;
+      savedScrollY = window.scrollY || window.pageYOffset || 0;
+      document.documentElement.style.overflow = 'hidden';
+      document.documentElement.style.overscrollBehavior = 'none';
+      document.body.style.overflow = 'hidden';
+      document.body.style.overscrollBehavior = 'none';
+      document.body.style.position = 'fixed';
+      document.body.style.top = `-${savedScrollY}px`;
+      document.body.style.left = '0';
+      document.body.style.right = '0';
+      document.body.style.width = '100%';
+    };
+
+    const unlockScroll = () => {
+      if (!locked) return;
+      locked = false;
+      document.documentElement.style.overflow = '';
+      document.documentElement.style.overscrollBehavior = '';
+      document.body.style.overflow = '';
+      document.body.style.overscrollBehavior = '';
+      document.body.style.position = '';
+      document.body.style.top = '';
+      document.body.style.left = '';
+      document.body.style.right = '';
+      document.body.style.width = '';
+      window.scrollTo({ top: savedScrollY, behavior: 'instant' as ScrollBehavior });
+    };
+
+    const syncLock = () => {
+      if (document.querySelector('[role="dialog"]')) {
+        lockScroll();
+      } else {
+        unlockScroll();
+      }
+    };
+
+    syncLock();
+    const observer = new MutationObserver(syncLock);
+    observer.observe(document.body, { childList: true });
+
+    return () => {
+      observer.disconnect();
+      unlockScroll();
+    };
+  }, []);
+
   const enteredFullscreenRef = useRef(false);
 
   // Escape key & browser fullscreenchange exit Presentation Mode cleanly
