@@ -973,10 +973,10 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
               <Tv className="w-8 h-8 text-[var(--accent)] mx-auto" />
               <div className="space-y-1">
                 <h2 className="font-display text-lg font-bold text-[var(--ink)]">
-                  Відкрите телеголосування (без кодів)
+                  Телеголосування
                 </h2>
                 <p className="text-sm text-[var(--ink-muted)] max-w-md mx-auto">
-                  Увійдіть через Google, щоб проголосувати без коду (1 голос на акаунт).
+                  Увійдіть через Google, щоб проголосувати (1 голос на акаунт).
                   {teleBlockedLimit > 0
                     ? ` Перед голосуванням оберіть ${teleBlockedLimit} країн-учасниць, за які не можна голосувати.`
                     : ''}
@@ -998,7 +998,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                   Ваш телеголос зараховано
                 </h2>
                 <p className="text-xs text-[var(--ink-muted)]">
-                  Ви вже подали свій бюлетень у відкритому телеголосуванні.
+                  Ви вже подали свій бюлетень у телеголосуванні.
                 </p>
               </div>
               <button
@@ -1127,7 +1127,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0" />
                     <span className="font-bold text-[var(--ink)]">
-                      Телеголосування без кодів
+                      Телеголосування
                     </span>
                     {effectiveTeleBlockedIds.length > 0 && (
                       <span className="text-[var(--danger)] font-semibold">

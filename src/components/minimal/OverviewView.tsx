@@ -296,16 +296,19 @@ export function OverviewView({
             >
               <div className="min-w-0 space-y-0.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-1.5">
-                  <Sparkles className="w-3 h-3" />
+                  <Sparkles className="w-3 h-3 shrink-0" />
                   <span>{t('fact.title')}</span>
+                  <span className="font-tabular text-[var(--ink-muted)]">
+                    · {(factIdx % Math.max(1, seasonFacts.length)) + 1}/{seasonFacts.length}
+                  </span>
                 </div>
-                <div className="text-sm font-semibold text-[var(--ink)] truncate">
+                <div className="text-sm font-semibold text-[var(--ink)] leading-snug">
                   {currentFact.label}:{' '}
                   <span className="font-tabular font-extrabold text-[var(--accent)]">
                     {currentFact.value}
                   </span>
                 </div>
-                <div className="text-xs text-[var(--ink-muted)] truncate">
+                <div className="text-xs text-[var(--ink-muted)] leading-snug line-clamp-2">
                   {currentFact.detail}
                 </div>
               </div>

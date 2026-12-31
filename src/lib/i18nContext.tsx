@@ -33,7 +33,7 @@ const MESSAGES = {
     'action.reset': 'Скинути',
     'badge.new': 'Нове',
     'badge.updated': 'Оновлено',
-    'fact.title': 'Випадковий факт сезону',
+    'fact.title': 'Факти конкурсу',
     'fact.next': 'Ще факт',
     'notFound.badge': 'ПОМИЛКА 404',
     'notFound.title': 'Цю сцену не знайдено',

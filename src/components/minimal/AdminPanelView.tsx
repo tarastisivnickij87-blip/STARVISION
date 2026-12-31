@@ -2107,7 +2107,7 @@ export function AdminPanelView({
                           className="min-input w-28 px-3 py-2 text-sm font-tabular"
                         />
                         <span className="text-[11px] text-[var(--ink-muted)] leading-relaxed flex-1 min-w-[200px]">
-                          Скільки країн-учасниць глядач має заборонити для голосування у своєму бюлетені (напр. 3, або 0 — без заборони). Працює без кодів.
+                          Скільки країн-учасниць глядач має заборонити для голосування у своєму бюлетені (напр. 3, або 0 — без заборони).
                         </span>
                       </div>
                     </div>
