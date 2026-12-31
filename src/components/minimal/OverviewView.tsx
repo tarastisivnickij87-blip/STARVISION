@@ -17,7 +17,6 @@ export type NavTab =
   | 'records'
   | 'extras'
   | 'telegram'
-  | 'chats'
   | 'voting'
   | 'results'
   | 'complaints'

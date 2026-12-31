@@ -5,7 +5,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  increment,
   limit,
   orderBy,
   query,
@@ -388,34 +387,6 @@ export async function initializeCoreDatabase(adminUid: string) {
       });
     }
 
-    const generalRef = doc(db, 'chatRooms', 'general');
-    const generalSnap = await getDoc(generalRef);
-    if (!generalSnap.exists()) {
-      batch.set(generalRef, {
-        name: 'Загальний чат',
-        description: 'Спілкування усіх учасників та глядачів конкурсу.',
-        scope: 'public',
-        createdBy: adminUid,
-        createdAt: serverTimestamp(),
-        lastMessageAt: serverTimestamp(),
-        messageCount: 0,
-      });
-    }
-
-    const staffRef = doc(db, 'chatRooms', 'staff');
-    const staffSnap = await getDoc(staffRef);
-    if (!staffSnap.exists()) {
-      batch.set(staffRef, {
-        name: 'Куратори та журі',
-        description: 'Закритий робочий чат для кураторів, журі та адміністрації.',
-        scope: 'staff',
-        createdBy: adminUid,
-        createdAt: serverTimestamp(),
-        lastMessageAt: serverTimestamp(),
-        messageCount: 0,
-      });
-    }
-
     const contestRef = doc(db, 'contests', 'starvision-09');
     const contestSnap = await getDoc(contestRef);
     if (!contestSnap.exists()) {
@@ -707,80 +678,6 @@ export async function adminDeleteComplaint(id: string) {
     await deleteDoc(doc(db, 'complaints', id));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `complaints/${id}`);
-  }
-}
-
-// ---------- Participant Chats ----------
-export async function createChatRoom(input: {
-  name: string;
-  description: string;
-  scope: 'public' | 'staff';
-  createdBy: string;
-}) {
-  const id = safeId(`${input.name.slice(0, 18)}_${Date.now().toString(36)}`);
-  try {
-    await setDoc(doc(db, 'chatRooms', id), {
-      name: clampStr(input.name, 80),
-      description: clampStr(input.description, 200),
-      scope: input.scope,
-      createdBy: input.createdBy,
-      createdAt: serverTimestamp(),
-      lastMessageAt: serverTimestamp(),
-      messageCount: 0,
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `chatRooms/${id}`);
-  }
-}
-
-export async function deleteChatRoom(roomId: string) {
-  try {
-    await deleteDoc(doc(db, 'chatRooms', roomId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `chatRooms/${roomId}`);
-  }
-}
-
-export async function sendChatMessage(input: {
-  roomId: string;
-  authorId: string;
-  authorName: string;
-  authorRole: AppUserRole;
-  authorPhoto: string;
-  text: string;
-}) {
-  const cleanText = clampStr(input.text, 1000);
-  if (!cleanText) return;
-  const msgId = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const roomRef = doc(db, 'chatRooms', input.roomId);
-  const msgRef = doc(db, 'chatRooms', input.roomId, 'messages', msgId);
-
-  try {
-    const batch = writeBatch(db);
-    batch.set(msgRef, {
-      roomId: input.roomId,
-      authorId: input.authorId,
-      authorName: clampStr(input.authorName, 80),
-      authorRole: input.authorRole,
-      authorPhoto: clampStr(input.authorPhoto, 400),
-      text: cleanText,
-      createdAt: serverTimestamp(),
-    });
-    batch.update(roomRef, {
-      lastMessageAt: serverTimestamp(),
-      messageCount: increment(1),
-    });
-    await batch.commit();
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `chatRooms/${input.roomId}/messages/${msgId}`);
-  }
-}
-
-export async function deleteChatMessage(roomId: string, messageId: string) {
-  try {
-    await deleteDoc(doc(db, 'chatRooms', roomId, 'messages', messageId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `chatRooms/${roomId}/messages/${messageId}`);
   }
 }
 

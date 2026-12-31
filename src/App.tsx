@@ -9,7 +9,6 @@ import { Notifications } from './components/Notifications';
 import { StarVisionLogo } from './components/StarVisionLogo';
 import { AdminPanelView, AdminSection } from './components/minimal/AdminPanelView';
 import { ArchiveHistoryView } from './components/minimal/ArchiveHistoryView';
-import { ChatsView } from './components/minimal/ChatsView';
 import { ComplaintsView } from './components/minimal/ComplaintsView';
 import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
 import { FloatingControls } from './components/minimal/FloatingControls';
@@ -266,7 +265,6 @@ export default function App() {
     { key: 'telegram', id: 'telegram', label: t('nav.telegram') },
     { key: 'extras', id: 'extras', label: t('nav.extras') },
     { key: 'voting', id: 'voting', label: t('nav.voting') },
-    { key: 'chats', id: 'chats', label: t('nav.chats') },
     { key: 'complaints', id: 'complaints', label: t('nav.complaints') },
     ...(isAdmin
       ? [{ key: 'admin', id: 'admin' as NavTab, label: t('nav.admin'), dot: newComplaintsCount > 0 }]
@@ -338,9 +336,7 @@ export default function App() {
       )}
 
       {/* Ambient gradient canvas refracted by Liquid Glass surfaces */}
-      <div className="sv-ambient-canvas" aria-hidden="true">
-        <span className="sv-ambient-stream" />
-      </div>
+      <div className="sv-ambient-canvas" aria-hidden="true" />
 
       {/* Strict 3-zone single-row Liquid Glass header (hidden in Presentation Mode) */}
       {!presentationMode && (
@@ -608,9 +604,6 @@ export default function App() {
               onSignIn={handleSignIn}
               notify={notify}
             />
-          )}
-          {tab === 'chats' && (
-            <ChatsView onSignIn={handleSignIn} onOpenProfile={openProfile} notify={notify} />
           )}
           {tab === 'voting' && <VotingView onSignIn={handleSignIn} notify={notify} />}
           {tab === 'results' && <LeaderboardView notify={notify} />}

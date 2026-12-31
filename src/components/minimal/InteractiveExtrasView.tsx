@@ -28,19 +28,11 @@ import {
 } from '../../lib/firestoreService';
 import { computeFirestoreLeaderboard, ScheduleStatus } from '../../lib/firestoreTypes';
 import { scorePredictionsTournament } from '../../lib/contestAwards';
-import {
-  pickRandomVibeQuestions,
-  resolveVibeArchetype,
-  VIBE_ARCHETYPES,
-  VIBE_CATEGORY_META,
-  VIBE_QUESTIONS,
-  VibeCategory,
-  VibeQuestion,
-} from '../../lib/contestVibeTexts';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
 import { EntryReviewsPanel } from './EntryReviewsPanel';
+import { MyVibePanel } from './MyVibePanel';
 import { PassportCardPanel } from './PassportCardPanel';
 import { PosterGeneratorPanel } from './PosterGeneratorPanel';
 import { QuizzesPlayPanel } from './QuizzesPlayPanel';
@@ -235,8 +227,6 @@ function renderShareCardPng(opts: {
 
   return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
 }
-
-const VIBE_QUESTION_COUNT = 5;
 
 const STATUS_LABELS: Record<ScheduleStatus, string> = {
   completed: 'Завершено',
@@ -465,44 +455,6 @@ export function InteractiveExtrasView({
     }
     setRandomPick(chosen);
     setSpinNonce((n) => n + 1);
-  };
-
-  // --- My Vibe Quiz (5 random questions from 50 + 108 archetypes = 158 texts) ---
-  const [vibeQuestions, setVibeQuestions] = useState<VibeQuestion[]>(() =>
-    pickRandomVibeQuestions(VIBE_QUESTION_COUNT)
-  );
-  const [vibeStep, setVibeStep] = useState(0);
-  const [vibeCounts, setVibeCounts] = useState<Record<VibeCategory, number>>({
-    drama: 0,
-    energy: 0,
-    art: 0,
-    chaos: 0,
-  });
-  const [vibeDone, setVibeDone] = useState(false);
-  const [vibeSalt, setVibeSalt] = useState(0);
-
-  const vibeArchetype = useMemo(() => {
-    if (!vibeDone) return null;
-    return resolveVibeArchetype(vibeCounts, vibeSalt);
-  }, [vibeDone, vibeCounts, vibeSalt]);
-
-  const vibeResult = useMemo(() => {
-    if (!vibeDone || !vibeArchetype || allEntries.length === 0) return null;
-    const pool = countries.length > 0 ? allEntries.filter((e) => e.isCurrent) : allEntries;
-    const targetPool = pool.length > 0 ? pool : allEntries;
-    const seed =
-      vibeArchetype.title.length * 7 +
-      vibeArchetype.signatureScore * 13 +
-      vibeSalt * 11;
-    return targetPool[Math.abs(seed) % targetPool.length] || null;
-  }, [vibeDone, vibeArchetype, allEntries, countries.length, vibeSalt]);
-
-  const restartVibeQuiz = () => {
-    setVibeQuestions(pickRandomVibeQuestions(VIBE_QUESTION_COUNT));
-    setVibeStep(0);
-    setVibeCounts({ drama: 0, energy: 0, art: 0, chaos: 0 });
-    setVibeDone(false);
-    setVibeSalt((s) => s + 1);
   };
 
   // --- Schedule & Timeline ---
@@ -842,159 +794,16 @@ export function InteractiveExtrasView({
         </ScrollReveal>
       )}
 
-      {/* 3. MY VIBE QUIZ (158 UNIQUE TEXTS) */}
+      {/* 3. MY VIBE QUIZ (EXPANDED) */}
       {subTab === 'vibe' && (
         <ScrollReveal>
-          <div className="min-card p-6 sm:p-8 max-w-2xl mx-auto space-y-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="font-display text-lg font-extrabold text-[var(--ink)]">
-                  Мій «вайб» конкурсу
-                </h2>
-                <p className="text-[11px] text-[var(--ink-muted)] mt-0.5">
-                  База з {VIBE_QUESTIONS.length} питань та {VIBE_ARCHETYPES.length} унікальних архетипів
-                </p>
-              </div>
-              <span className="font-tabular text-xs font-bold text-[var(--accent)]">
-                {!vibeDone ? `Питання ${vibeStep + 1} / ${vibeQuestions.length}` : 'Твій архетип'}
-              </span>
-            </div>
-
-            {!vibeDone && vibeQuestions[vibeStep] ? (
-              <div key={vibeStep} className="sv-enter space-y-4">
-                <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
-                  <div
-                    className="h-full bg-[var(--accent)] transition-all duration-300"
-                    style={{
-                      width: `${Math.round((vibeStep / Math.max(1, vibeQuestions.length)) * 100)}%`,
-                    }}
-                  />
-                </div>
-                <p className="text-base sm:text-lg font-bold text-[var(--ink)] leading-snug">
-                  {vibeQuestions[vibeStep].question}
-                </p>
-                <div className="grid grid-cols-1 gap-2.5">
-                  {vibeQuestions[vibeStep].options.map((opt) => (
-                    <button
-                      key={opt.label}
-                      type="button"
-                      onClick={() => {
-                        setVibeCounts((prev) => ({
-                          ...prev,
-                          [opt.category]: prev[opt.category] + 1,
-                        }));
-                        if (vibeStep + 1 >= vibeQuestions.length) {
-                          setVibeDone(true);
-                        } else {
-                          setVibeStep((s) => s + 1);
-                        }
-                      }}
-                      className="min-btn-secondary w-full text-left px-5 py-3.5 text-sm font-semibold cursor-pointer hover:border-[var(--accent)] transition-all"
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : vibeArchetype ? (
-              <div className="sv-enter space-y-5">
-                {(() => {
-                  const meta = VIBE_CATEGORY_META[vibeArchetype.category];
-                  return (
-                    <div
-                      className="rounded-3xl border p-6 space-y-4"
-                      style={{
-                        borderColor: `${meta.color}66`,
-                        background: `linear-gradient(135deg, ${meta.color}18 0%, transparent 70%)`,
-                      }}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span
-                          className="text-xs font-extrabold uppercase tracking-wider"
-                          style={{ color: meta.color }}
-                        >
-                          {meta.label}
-                        </span>
-                        <span className="font-tabular text-xs font-bold text-[var(--ink-muted)]">
-                          Вайб-бал: {vibeArchetype.signatureScore} / 25
-                        </span>
-                      </div>
-                      <div>
-                        <h3 className="font-display text-2xl font-black text-[var(--ink)]">
-                          {vibeArchetype.title}
-                        </h3>
-                        <p className="text-sm font-semibold text-[var(--ink-secondary)] mt-1">
-                          {vibeArchetype.subtitle}
-                        </p>
-                      </div>
-                      <p className="text-sm text-[var(--ink)] leading-relaxed">
-                        {vibeArchetype.description}
-                      </p>
-                      <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5 text-xs space-y-1">
-                        <div className="font-bold text-[var(--ink)]">Порада для сцени:</div>
-                        <div className="text-[var(--ink-secondary)]">{vibeArchetype.stageTip}</div>
-                        <div className="italic text-[var(--accent)] pt-1 font-semibold">
-                          «{vibeArchetype.motto}»
-                        </div>
-                      </div>
-
-                      {vibeResult && (
-                        <div className="pt-3 border-t border-[var(--border)] space-y-3">
-                          <div className="text-xs font-bold text-[var(--ink-muted)] uppercase tracking-wider">
-                            Музичний метч сезону
-                          </div>
-                          <div className="flex items-center gap-3.5">
-                            <CountryFlag code={vibeResult.code} size="md" />
-                            <div className="min-w-0">
-                              <div className="font-display text-base font-extrabold text-[var(--ink)] truncate">
-                                {vibeResult.artist}
-                              </div>
-                              <div className="text-xs font-semibold text-[var(--ink-secondary)] truncate">
-                                «{vibeResult.songTitle}» · {vibeResult.nameUk}
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <ReactionWall
-                              entryKey={vibeResult.reactionKey}
-                              onSignIn={onSignIn}
-                              notify={notify}
-                            />
-                            <EntryReviewsPanel
-                              entryKey={vibeResult.reactionKey}
-                              title={`${vibeResult.artist} — «${vibeResult.songTitle}»`}
-                              subtitle={`${vibeResult.nameUk} · ${vibeResult.seasonLabel}`}
-                              onSignIn={onSignIn}
-                              notify={notify}
-                            />
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
-
-                <div className="flex flex-wrap gap-2.5">
-                  <button
-                    type="button"
-                    onClick={restartVibeQuiz}
-                    className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Інші 5 питань і новий результат</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVibeSalt((s) => s + 1)}
-                    className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold cursor-pointer"
-                  >
-                    <Shuffle className="w-3.5 h-3.5" />
-                    <span>Ще один архетип</span>
-                  </button>
-                </div>
-              </div>
-            ) : null}
-          </div>
+          <MyVibePanel
+            allEntries={allEntries}
+            hasCurrentCountries={countries.length > 0}
+            contestName={config.mainTitle || config.contestName || 'STAR VISION'}
+            onSignIn={onSignIn}
+            notify={notify}
+          />
         </ScrollReveal>
       )}
 

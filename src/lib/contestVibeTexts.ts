@@ -667,6 +667,150 @@ export const VIBE_CATEGORY_META: Record<
   chaos: { label: 'Драйв і сюрприз', color: '#FB7185', shortNote: 'Меми, повороти й яскраві емоції' },
 };
 
+export interface VibeCategoryExtra {
+  palettes: Array<[string, string, string]>;
+  lightingStyles: string[];
+  stageSlots: string[];
+  crowdMoods: string[];
+  tags: string[];
+  duoCategory: VibeCategory;
+  sparkCategory: VibeCategory;
+}
+
+export const VIBE_CATEGORY_EXTRAS: Record<VibeCategory, VibeCategoryExtra> = {
+  drama: {
+    palettes: [
+      ['#312E81', '#818CF8', '#E0E7FF'],
+      ['#1E1B4B', '#A78BFA', '#FDE68A'],
+      ['#0F172A', '#6366F1', '#38BDF8'],
+    ],
+    lightingStyles: [
+      'Один прожектор і повільний дим на сцені',
+      'Зоряний LED-купол із теплим золотим фіналом',
+      'Силуетне контрове світло та дощ із променів',
+    ],
+    stageSlots: [
+      'Перед кульмінацією фіналу (позиція №18–22)',
+      'Тихе магічне закриття шоу',
+      'Після першої рекламної паузи для контрасту',
+    ],
+    crowdMoods: [
+      'Тисячі ліхтариків і абсолютна тиша в паузі',
+      'Мурахи з першого куплету до фінальної ноти',
+      'Оплески стоячи ще до згасання світла',
+    ],
+    tags: ['#МурахиНаСцені', '#ФінальнийАкорд', '#ЧистаЕмоція', '#ЗолотийГолос'],
+    duoCategory: 'art',
+    sparkCategory: 'chaos',
+  },
+  energy: {
+    palettes: [
+      ['#7C2D12', '#F59E0B', '#FEF08A'],
+      ['#991B1B', '#FB923C', '#FDE047'],
+      ['#450A0A', '#EF4444', '#FBBF24'],
+    ],
+    lightingStyles: [
+      'Спалахи піротехніки та динамічні стробоскопи',
+      'Вогняні кільця на підлозі й швидкий обліт камери',
+      'Неонові імпульси в ритм кожного дропу',
+    ],
+    stageSlots: [
+      'Вибухове відкриття гранд-фіналу (№1–3)',
+      'Середина шоу, щоб підняти всю арену',
+      'Фінальний драйвовий акорд перед голосуванням',
+    ],
+    crowdMoods: [
+      'Уся арена стрибає в унісон',
+      'Флешмоб у фан-зоні з перших 10 секунд',
+      'Найгучніші скандування вечора',
+    ],
+    tags: ['#ХітАрени', '#ВогнянийДроп', '#ТанцполФіналу', '#12БалівЕнергії'],
+    duoCategory: 'chaos',
+    sparkCategory: 'drama',
+  },
+  art: {
+    palettes: [
+      ['#134E4A', '#2DD4BF', '#CCFBF1'],
+      ['#164E63', '#06B6D4', '#E2E8F0'],
+      ['#0F172A', '#14B8A6', '#818CF8'],
+    ],
+    lightingStyles: [
+      'Мінімалістична геометрія, дзеркала та чисті лінії',
+      'Арт-проєкція на підлозі з ефектом невагомості',
+      'Гра тіней, скла та м’яких бірюзових променів',
+    ],
+    stageSlots: [
+      'Ідеальний контрастний слот (№7–11)',
+      'Кульмінація першої половини фіналу',
+      'Фінальна третина для вибагливої аудиторії',
+    ],
+    crowdMoods: [
+      'Зачаровані погляди й розбір деталей у соцмережах',
+      'Журі ставить високі бали за режисуру',
+      'Після ефіру всі передивляються кліп ще раз',
+    ],
+    tags: ['#ВізіяСезону', '#АртСцена', '#ГеометріяСвітла', '#ФаворитЖурі'],
+    duoCategory: 'drama',
+    sparkCategory: 'energy',
+  },
+  chaos: {
+    palettes: [
+      ['#881337', '#FB7185', '#FDE68A'],
+      ['#701A75', '#E879F9', '#38BDF8'],
+      ['#4C0519', '#F43F5E', '#F9A8D4'],
+    ],
+    lightingStyles: [
+      'Диско-куля, конфетті й яскравий калейдоскоп',
+      'Несподіваний поворот камери та ретро-ефекти',
+      'Кольоровий вибух на кожному другому приспіві',
+    ],
+    stageSlots: [
+      'Джокер вечора перед фінальним блоком',
+      'Одразу після серйозної балади для вау-контрасту',
+      'Будь-яка позиція — цей номер все одно запам’ятають',
+    ],
+    crowdMoods: [
+      'Найбільше мемів і цитат після ефіру',
+      'Шок-момент, який обговорюють тижнями',
+      'Зал сміється, танцює і вимагає біс',
+    ],
+    tags: ['#ДжокерФіналу', '#СенсаціяВечора', '#ЧистийСюрприз', '#ВайбНаМаксимум'],
+    duoCategory: 'energy',
+    sparkCategory: 'art',
+  },
+};
+
+export function getArchetypeStageKit(archetype: VibeArchetype, salt = 0) {
+  const numericIdx = Number(archetype.id.replace(/\D+/g, '')) || 1;
+  const seed = Math.abs(numericIdx + salt);
+  const extra = VIBE_CATEGORY_EXTRAS[archetype.category];
+  const palette = extra.palettes[seed % extra.palettes.length];
+  const lighting = extra.lightingStyles[(seed + 1) % extra.lightingStyles.length];
+  const slot = extra.stageSlots[(seed + 2) % extra.stageSlots.length];
+  const crowdMood = extra.crowdMoods[(seed + 3) % extra.crowdMoods.length];
+  const tag = extra.tags[seed % extra.tags.length];
+
+  const duoPool = VIBE_ARCHETYPES.filter((a) => a.category === extra.duoCategory);
+  const sparkPool = VIBE_ARCHETYPES.filter((a) => a.category === extra.sparkCategory);
+  const duo = duoPool[seed % duoPool.length] || VIBE_ARCHETYPES[0];
+  const spark = sparkPool[(seed + 5) % sparkPool.length] || VIBE_ARCHETYPES[1];
+
+  const loudness = Math.min(99, Math.max(58, 62 + ((seed * 11 + archetype.signatureScore * 2) % 38)));
+  const twelveOdds = Math.min(98, Math.max(64, 68 + ((seed * 7 + archetype.signatureScore * 3) % 31)));
+
+  return {
+    palette,
+    lighting,
+    slot,
+    crowdMood,
+    tag,
+    duo,
+    spark,
+    loudness,
+    twelveOdds,
+  };
+}
+
 export function pickRandomVibeQuestions(count = 6): VibeQuestion[] {
   const pool = [...VIBE_QUESTIONS];
   for (let i = pool.length - 1; i > 0; i--) {

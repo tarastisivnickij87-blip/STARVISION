@@ -131,74 +131,44 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  overflow: hidden;
-  contain: strict;
+  background-repeat: no-repeat;
+  background-image:
+    radial-gradient(
+      ellipse 70% 60% at 12% 8%,
+      color-mix(in srgb, var(--tg-highlight-a) 22%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 68% 58% at 88% 92%,
+      color-mix(in srgb, var(--tg-highlight-b) 20%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 60% 50% at 52% 46%,
+      color-mix(in srgb, var(--accent) 11%, transparent) 0%,
+      color-mix(in srgb, var(--gold) 6%, transparent) 44%,
+      transparent 74%
+    );
 }
 
-.sv-ambient-canvas::before,
-.sv-ambient-canvas::after,
-.sv-ambient-stream {
-  content: '';
-  position: absolute;
-  border-radius: 9999px;
-}
-
-.sv-ambient-canvas::before {
-  width: 82vw;
-  height: 76vh;
-  top: -24vh;
-  left: -20vw;
-  background: radial-gradient(
-    circle at 42% 45%,
-    color-mix(in srgb, var(--tg-highlight-a) 34%, transparent) 0%,
-    color-mix(in srgb, var(--tg-highlight-a) 16%, transparent) 38%,
-    transparent 70%
-  );
-}
-
-.sv-ambient-canvas::after {
-  width: 80vw;
-  height: 74vh;
-  bottom: -24vh;
-  right: -18vw;
-  background: radial-gradient(
-    circle at 58% 55%,
-    color-mix(in srgb, var(--tg-highlight-b) 32%, transparent) 0%,
-    color-mix(in srgb, var(--tg-highlight-b) 14%, transparent) 40%,
-    transparent 70%
-  );
-}
-
-.sv-ambient-stream {
-  width: 68vw;
-  height: 60vh;
-  top: 22vh;
-  left: 16vw;
-  opacity: 0.72;
-  background: radial-gradient(
-    ellipse at center,
-    color-mix(in srgb, var(--accent) 22%, transparent) 0%,
-    color-mix(in srgb, var(--gold) 14%, transparent) 42%,
-    transparent 72%
-  );
-}
-
-html.dark .sv-ambient-canvas::before {
-  background: radial-gradient(
-    circle at 42% 45%,
-    color-mix(in srgb, var(--tg-highlight-a) 44%, transparent) 0%,
-    color-mix(in srgb, var(--tg-highlight-a) 18%, transparent) 38%,
-    transparent 70%
-  );
-}
-
-html.dark .sv-ambient-canvas::after {
-  background: radial-gradient(
-    circle at 58% 55%,
-    color-mix(in srgb, var(--tg-highlight-b) 40%, transparent) 0%,
-    color-mix(in srgb, var(--tg-highlight-b) 16%, transparent) 40%,
-    transparent 70%
-  );
+html.dark .sv-ambient-canvas {
+  background-image:
+    radial-gradient(
+      ellipse 72% 62% at 12% 8%,
+      color-mix(in srgb, var(--tg-highlight-a) 30%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 70% 60% at 88% 92%,
+      color-mix(in srgb, var(--tg-highlight-b) 28%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 62% 52% at 52% 46%,
+      color-mix(in srgb, var(--accent) 15%, transparent) 0%,
+      color-mix(in srgb, var(--gold) 8%, transparent) 44%,
+      transparent 74%
+    );
 }
 
 @keyframes sv-bg-drift {
@@ -221,11 +191,11 @@ html.dark .sv-ambient-canvas::after {
   pointer-events: none;
   background-size: cover;
   background-position: center;
+  background-repeat: no-repeat;
   filter: blur(14px) saturate(118%);
   opacity: 0.34;
   transform: scale(1.04);
   transition: opacity 320ms ease;
-  contain: strict;
 }
 
 .sv-design-photo-live {
@@ -677,22 +647,19 @@ html.dark .sv-design-photo {
 }
 
 /* Smooth flag-driven ambient glow when inspecting a country */
-html[data-flag-glow='on'] .sv-ambient-canvas::before {
-  background: radial-gradient(
-    circle at 25% 25%,
-    color-mix(in srgb, var(--flag-glow-a, var(--accent)) 45%, transparent),
-    transparent 65%
-  );
-  transition: background 600ms ease;
-}
-
-html[data-flag-glow='on'] .sv-ambient-canvas::after {
-  background: radial-gradient(
-    circle at 75% 70%,
-    color-mix(in srgb, var(--flag-glow-b, var(--accent)) 40%, transparent),
-    transparent 65%
-  );
-  transition: background 600ms ease;
+html[data-flag-glow='on'] .sv-ambient-canvas {
+  background-image:
+    radial-gradient(
+      ellipse 70% 60% at 18% 18%,
+      color-mix(in srgb, var(--flag-glow-a, var(--accent)) 30%, transparent) 0%,
+      transparent 72%
+    ),
+    radial-gradient(
+      ellipse 68% 58% at 82% 82%,
+      color-mix(in srgb, var(--flag-glow-b, var(--accent)) 28%, transparent) 0%,
+      transparent 72%
+    );
+  transition: background-image 480ms ease;
 }
 
 .sv-input {
@@ -737,7 +704,6 @@ html[data-flag-glow='on'] .sv-ambient-canvas::after {
   .sv-shimmer-winner,
   .sv-ambient-canvas::before,
   .sv-ambient-canvas::after,
-  .sv-ambient-stream,
   .sv-design-photo-live {
     animation: none !important;
   }

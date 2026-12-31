@@ -129,7 +129,7 @@ function loadSingleFlagImage(iso: string): Promise<void> {
   });
 }
 
-async function preloadFlagImages(rawCodes: string[]): Promise<void> {
+export async function preloadFlagImages(rawCodes: string[]): Promise<void> {
   if (typeof Image === 'undefined') return;
   const uniqueIso = new Set<string>();
   for (const raw of rawCodes) {
@@ -142,7 +142,7 @@ async function preloadFlagImages(rawCodes: string[]): Promise<void> {
   await Promise.all(Array.from(uniqueIso).map((iso) => loadSingleFlagImage(iso)));
 }
 
-function drawMiniFlagOnCanvas(
+export function drawMiniFlagOnCanvas(
   ctx: CanvasRenderingContext2D,
   rawCode: string,
   x: number,
