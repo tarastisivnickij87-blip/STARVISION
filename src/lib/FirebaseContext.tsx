@@ -26,6 +26,7 @@ import {
   saveTelegramPostsToFirestore,
 } from './firestoreService';
 import { isPastSeasonSong, parseSongRecord, resolveCountryEntry } from './telegramSongParser';
+import { compareSeasons } from './seasonOrder';
 import {
   AppearanceConfig,
   ContestEdition,
@@ -984,7 +985,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestEdition, 'id'>) }))
-          .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
+          .sort((a, b) =>
+            compareSeasons(
+              { title: a.title, year: a.year, archivedAt: a.createdAt },
+              { title: b.title, year: b.year, archivedAt: b.createdAt }
+            )
+          );
         setContests(list);
       },
       (err) => console.error('Contests listener error:', err)
@@ -1012,7 +1018,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, isCurator]);
 
-  // Archives
+  // Archives (sorted ascending from 1st to 9th season)
   useEffect(() => {
     if (!authReady) return;
     const q = isAdmin
@@ -1023,14 +1029,19 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreArchive, 'id'>) }))
-          .sort((a, b) => (b.archivedAt?.toMillis() || 0) - (a.archivedAt?.toMillis() || 0));
+          .sort((a, b) =>
+            compareSeasons(
+              { sortOrder: a.sortOrder, title: a.title, year: a.contestYear, archivedAt: a.archivedAt },
+              { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
+            )
+          );
         setArchives(list);
       },
       (err) => console.error('Archives listener error:', err)
     );
   }, [authReady, isAdmin]);
 
-  // Extended Contest History Archive
+  // Extended Contest History Archive (sorted ascending from 1st to 9th season)
   useEffect(() => {
     if (!authReady) return;
     const q = isAdmin
@@ -1041,7 +1052,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestHistoryRecord, 'id'>) }))
-          .sort((a, b) => b.year.localeCompare(a.year));
+          .sort((a, b) =>
+            compareSeasons(
+              { sortOrder: a.sortOrder, edition: a.edition, title: a.contestName || a.edition, year: a.year },
+              { sortOrder: b.sortOrder, edition: b.edition, title: b.contestName || b.edition, year: b.year }
+            )
+          );
         setContestHistories(list);
       },
       (err) => console.error('Contest history listener error:', err)

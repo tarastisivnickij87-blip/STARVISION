@@ -16,6 +16,7 @@ import { computeSeasonNominations } from '../../lib/contestAwards';
 import { exportStandingsToPng } from '../../lib/exportVotingMatrixPng';
 import { computeFirestoreLeaderboard, FirestoreArchive } from '../../lib/firestoreTypes';
 import { useI18n } from '../../lib/i18n';
+import { compareSeasons } from '../../lib/seasonOrder';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { AffinityDiscrepancyPanel } from './AffinityDiscrepancyPanel';
@@ -57,11 +58,22 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
   const [exportingPng, setExportingPng] = useState(false);
 
+  const orderedArchives = useMemo(
+    () =>
+      [...archives].sort((a, b) =>
+        compareSeasons(
+          { sortOrder: a.sortOrder, title: a.title, year: a.contestYear, archivedAt: a.archivedAt },
+          { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
+        )
+      ),
+    [archives]
+  );
+
   useEffect(() => {
-    if (archives.length > 0 && !archives.some((a) => a.id === selectedArchiveId)) {
-      setSelectedArchiveId(archives[0].id);
+    if (orderedArchives.length > 0 && !orderedArchives.some((a) => a.id === selectedArchiveId)) {
+      setSelectedArchiveId(orderedArchives[0].id);
     }
-  }, [archives, selectedArchiveId]);
+  }, [orderedArchives, selectedArchiveId]);
 
   const { leaderboard, winner } = useMemo(
     () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
@@ -155,8 +167,8 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
   }, [hasAnyLivePoints, sortedRows, tab]);
 
   const selectedArchive = useMemo(
-    () => archives.find((a) => a.id === selectedArchiveId) ?? archives[0] ?? null,
-    [archives, selectedArchiveId]
+    () => orderedArchives.find((a) => a.id === selectedArchiveId) ?? orderedArchives[0] ?? null,
+    [orderedArchives, selectedArchiveId]
   );
 
   const archiveRows: DisplayStandingRow[] = useMemo(() => {
@@ -629,10 +641,10 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Scrollable archived contests switcher */}
+            {/* Scrollable archived contests switcher (ordered 1 -> N) */}
             <div className="min-card p-2 overflow-x-auto min-scroll">
               <div className="flex items-center gap-1.5 min-w-max">
-                {archives.map((arch) => {
+                {orderedArchives.map((arch) => {
                   const active = selectedArchive?.id === arch.id;
                   return (
                     <button
@@ -646,8 +658,10 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
                         active ? 'min-btn-primary' : 'min-btn-secondary'
                       }`}
                     >
-                      <span className="font-tabular mr-1.5 opacity-80">{arch.contestYear}</span>
                       <span>{arch.title}</span>
+                      {arch.contestYear && (
+                        <span className="font-tabular ml-1.5 opacity-70">{arch.contestYear}</span>
+                      )}
                     </button>
                   );
                 })}
@@ -661,8 +675,15 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
                     <CountryFlag code={selectedArchive.winnerCode} size="lg" />
                     <div className="min-w-0">
                       <div className="text-xs text-[var(--ink-muted)]">
-                        {selectedArchive.hostCity}, {selectedArchive.hostCountry} ·{' '}
-                        <span className="font-tabular">{selectedArchive.contestYear}</span> · Учасників:{' '}
+                        {[
+                          [selectedArchive.hostCity, selectedArchive.hostCountry]
+                            .filter(Boolean)
+                            .join(', '),
+                          selectedArchive.contestYear,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}{' '}
+                        · Учасників:{' '}
                         <span className="font-tabular">{selectedArchive.standings.length}</span>
                       </div>
                       <h2 className="font-display text-lg sm:text-xl font-black text-[var(--ink)] truncate">

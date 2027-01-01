@@ -48,6 +48,13 @@ export function extractSeasonNumber(...parts: Array<string | undefined>): number
       return nonYearNums[0];
     }
 
+    // 2b. Attached season numbers like "STARVISION01", "SV09", "S03"
+    const attached = text.match(/(?:starvision|sv|s)[-_]?0*(\d{1,3})\b/i);
+    if (attached) {
+      const n = Number(attached[1]);
+      if (Number.isFinite(n) && n > 0 && n < 1000) return n;
+    }
+
     // 3. Standalone Roman numeral token (I..XX)
     const tokens = text.toUpperCase().split(/[\s\-–—_.,:/()]+/).filter(Boolean);
     for (const tok of tokens) {
@@ -81,17 +88,18 @@ export function compareSeasons(a: SeasonOrderable, b: SeasonOrderable): number {
   if (aOrd > 0 && bOrd > 0 && aOrd !== bOrd) {
     return aOrd - bOrd;
   }
-  if (aOrd > 0 && bOrd === 0) return -1;
-  if (bOrd > 0 && aOrd === 0) return 1;
 
   const aNum = extractSeasonNumber(a.edition, a.title);
   const bNum = extractSeasonNumber(b.edition, b.title);
 
-  if (aNum !== null && bNum !== null && aNum !== bNum) {
-    return aNum - bNum;
+  const aEffective = aOrd > 0 ? aOrd : aNum;
+  const bEffective = bOrd > 0 ? bOrd : bNum;
+
+  if (aEffective !== null && bEffective !== null && aEffective !== bEffective) {
+    return aEffective - bEffective;
   }
-  if (aNum !== null && bNum === null) return -1;
-  if (bNum !== null && aNum === null) return 1;
+  if (aEffective !== null && bEffective === null) return -1;
+  if (bEffective !== null && aEffective === null) return 1;
 
   const aTime = a.archivedAt?.toMillis?.() ?? 0;
   const bTime = b.archivedAt?.toMillis?.() ?? 0;
