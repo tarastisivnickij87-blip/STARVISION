@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Lock, Pencil, Trophy } from 'lucide-react';
+import {
+  Archive,
+  Award,
+  BarChart3,
+  Download,
+  Grid3X3,
+  Lock,
+  Pencil,
+  Search,
+  Trophy,
+  Users,
+} from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { computeSeasonNominations } from '../../lib/contestAwards';
 import { exportStandingsToPng } from '../../lib/exportVotingMatrixPng';
@@ -7,7 +18,6 @@ import { computeFirestoreLeaderboard, FirestoreArchive } from '../../lib/firesto
 import { useI18n } from '../../lib/i18n';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
-import { ScrollReveal } from '../ScrollReveal';
 import { AffinityDiscrepancyPanel } from './AffinityDiscrepancyPanel';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
 import { VotingMatrixPanel } from './VotingMatrixPanel';
@@ -16,12 +26,36 @@ interface LeaderboardViewProps {
   notify?: (kind: NotificationKind, title: string, message: string) => void;
 }
 
+type LeaderboardTab = 'combined' | 'jury' | 'tele' | 'matrix' | 'analytics' | 'archive';
+
+interface DisplayStandingRow {
+  key: string;
+  rank: number;
+  code: string;
+  nameUk: string;
+  artist: string;
+  songTitle: string;
+  juryPoints: number;
+  telePoints: number;
+  totalPoints: number;
+  focusPoints: number;
+}
+
+function getRankTone(rank: number): string {
+  if (rank === 1) return 'bg-amber-500/18 text-amber-700 dark:text-amber-300 border border-amber-500/35';
+  if (rank === 2) return 'bg-slate-400/18 text-slate-700 dark:text-slate-200 border border-slate-400/35';
+  if (rank === 3) return 'bg-orange-500/16 text-orange-700 dark:text-orange-300 border border-orange-500/35';
+  return 'bg-[var(--surface-muted)] text-[var(--ink-muted)] border border-transparent';
+}
+
 export function LeaderboardView({ notify }: LeaderboardViewProps) {
   const { config, countries, juryVotes, teleVotes, archives, isAdmin } = useFirebase();
   const { t } = useI18n();
-  const [tab, setTab] = useState<'combined' | 'jury' | 'tele' | 'matrix' | 'analytics' | 'archive'>('combined');
+  const [tab, setTab] = useState<LeaderboardTab>('combined');
+  const [searchQuery, setSearchQuery] = useState('');
   const [selectedArchiveId, setSelectedArchiveId] = useState<string>('');
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
+  const [exportingPng, setExportingPng] = useState(false);
 
   useEffect(() => {
     if (archives.length > 0 && !archives.some((a) => a.id === selectedArchiveId)) {
@@ -49,8 +83,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
           b.totalPoints - a.totalPoints ||
           a.country.runningOrder - b.country.runningOrder
       );
-    }
-    if (tab === 'tele') {
+    } else if (tab === 'tele') {
       copy.sort(
         (a, b) =>
           b.telePoints - a.telePoints ||
@@ -61,17 +94,95 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
     return copy.map((row, idx) => ({ ...row, displayRank: idx + 1 }));
   }, [leaderboard, tab]);
 
-  const maxScore = Math.max(
-    1,
-    ...sortedRows.map((r) =>
-      tab === 'jury' ? r.juryPoints : tab === 'tele' ? r.telePoints : r.totalPoints
-    )
+  const filteredLiveRows: DisplayStandingRow[] = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const mapped: DisplayStandingRow[] = sortedRows.map((row) => ({
+      key: row.country.id,
+      rank: row.displayRank,
+      code: row.country.code,
+      nameUk: row.country.nameUk,
+      artist: row.country.artist,
+      songTitle: row.country.songTitle,
+      juryPoints: row.juryPoints,
+      telePoints: row.telePoints,
+      totalPoints: row.totalPoints,
+      focusPoints:
+        tab === 'jury' ? row.juryPoints : tab === 'tele' ? row.telePoints : row.totalPoints,
+    }));
+    if (!q) return mapped;
+    return mapped.filter(
+      (r) =>
+        r.nameUk.toLowerCase().includes(q) ||
+        r.artist.toLowerCase().includes(q) ||
+        r.songTitle.toLowerCase().includes(q) ||
+        r.code.toLowerCase().includes(q)
+    );
+  }, [sortedRows, searchQuery, tab]);
+
+  const liveMaxScore = useMemo(
+    () =>
+      Math.max(
+        1,
+        ...sortedRows.map((r) =>
+          tab === 'jury' ? r.juryPoints : tab === 'tele' ? r.telePoints : r.totalPoints
+        )
+      ),
+    [sortedRows, tab]
   );
+
+  const hasAnyLivePoints = useMemo(
+    () =>
+      sortedRows.some((r) =>
+        (tab === 'jury' ? r.juryPoints : tab === 'tele' ? r.telePoints : r.totalPoints) > 0
+      ),
+    [sortedRows, tab]
+  );
+
+  const podiumRows = useMemo(() => {
+    if (!hasAnyLivePoints) return [];
+    return sortedRows.slice(0, 3).map((row) => ({
+      rank: row.displayRank,
+      code: row.country.code,
+      nameUk: row.country.nameUk,
+      artist: row.country.artist,
+      songTitle: row.country.songTitle,
+      juryPoints: row.juryPoints,
+      telePoints: row.telePoints,
+      totalPoints: row.totalPoints,
+      focusPoints:
+        tab === 'jury' ? row.juryPoints : tab === 'tele' ? row.telePoints : row.totalPoints,
+    }));
+  }, [hasAnyLivePoints, sortedRows, tab]);
 
   const selectedArchive = useMemo(
     () => archives.find((a) => a.id === selectedArchiveId) ?? archives[0] ?? null,
     [archives, selectedArchiveId]
   );
+
+  const archiveRows: DisplayStandingRow[] = useMemo(() => {
+    if (!selectedArchive) return [];
+    const q = searchQuery.trim().toLowerCase();
+    const mapped = selectedArchive.standings.map((s, idx) => ({
+      key: `${s.countryId}_${s.rank}_${idx}`,
+      rank: s.rank,
+      code: s.code,
+      nameUk: s.nameUk,
+      artist: s.artist,
+      songTitle: s.songTitle,
+      juryPoints: s.juryPoints,
+      telePoints: s.telePoints,
+      totalPoints: s.totalPoints,
+      focusPoints: s.totalPoints,
+    }));
+    if (!q) return mapped;
+    return mapped.filter(
+      (r) =>
+        r.nameUk.toLowerCase().includes(q) ||
+        r.artist.toLowerCase().includes(q) ||
+        r.songTitle.toLowerCase().includes(q) ||
+        r.code.toLowerCase().includes(q)
+    );
+  }, [selectedArchive, searchQuery]);
 
   const archiveMaxScore = useMemo(() => {
     if (!selectedArchive || selectedArchive.standings.length === 0) return 1;
@@ -79,7 +190,11 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
   }, [selectedArchive]);
 
   const visible = config.resultsPublic || isAdmin;
-  const [exportingPng, setExportingPng] = useState(false);
+  const canExportPng =
+    tab !== 'matrix' &&
+    tab !== 'analytics' &&
+    ((tab === 'archive' && Boolean(selectedArchive && selectedArchive.standings.length > 0)) ||
+      (visible && sortedRows.length > 0));
 
   const handleExportCurrentTablePng = async () => {
     setExportingPng(true);
@@ -131,196 +246,464 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
     }
   };
 
-  return (
-    <div className="space-y-6 pb-16">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink)]">
-            Результати
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Синхронізований підрахунок балів журі та телеголосування.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="flex flex-wrap items-center border border-[var(--border)] bg-[var(--surface)] rounded-lg p-0.5 text-xs">
-            {[
-              { id: 'combined', label: 'Загальний' },
-              { id: 'jury', label: 'Журі' },
-              { id: 'tele', label: 'Глядачі' },
-              { id: 'matrix', label: 'Матриця балів' },
-              { id: 'analytics', label: t('analytics.tab') },
-              { id: 'archive', label: `Архів (${archives.length})` },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id as typeof tab)}
-                className={`px-3 py-1.5 rounded-md font-medium cursor-pointer transition-colors whitespace-nowrap ${
-                  tab === item.id
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                    : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+  const tabItems: Array<{ id: LeaderboardTab; label: string; icon: typeof Trophy }> = [
+    { id: 'combined', label: 'Загальний', icon: Trophy },
+    { id: 'jury', label: 'Журі', icon: Award },
+    { id: 'tele', label: 'Глядачі', icon: Users },
+    { id: 'matrix', label: 'Матриця балів', icon: Grid3X3 },
+    { id: 'analytics', label: t('analytics.tab'), icon: BarChart3 },
+    { id: 'archive', label: `Архів (${archives.length})`, icon: Archive },
+  ];
+
+  const renderStandingsBoard = (
+    rows: DisplayStandingRow[],
+    maxPoints: number,
+    focusMetric: 'combined' | 'jury' | 'tele',
+    boardTitle: string,
+    boardMeta: string
+  ) => {
+    const showSearch = (tab === 'archive' ? selectedArchive?.standings.length ?? 0 : sortedRows.length) > 4;
+
+    return (
+      <div className="min-card overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 border-b border-[var(--border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="font-display text-sm sm:text-base font-bold text-[var(--ink)]">
+              {boardTitle}
+            </h2>
+            <p className="text-xs text-[var(--ink-muted)] mt-0.5">{boardMeta}</p>
           </div>
 
-          {tab !== 'matrix' &&
-            tab !== 'analytics' &&
-            ((tab === 'archive' && Boolean(selectedArchive)) ||
-              (visible && sortedRows.length > 0)) && (
-              <button
-                type="button"
-                disabled={exportingPng}
-                onClick={handleExportCurrentTablePng}
-                className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer whitespace-nowrap shrink-0"
-                title="Зберегти цю таблицю як зображення PNG"
-              >
-                <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>{exportingPng ? 'PNG...' : 'Експорт PNG'}</span>
-              </button>
-            )}
+          {showSearch && (
+            <div className="relative w-full sm:w-64 shrink-0">
+              <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Пошук країни або пісні..."
+                className="min-input w-full pl-8 pr-3 py-1.5 text-xs"
+              />
+            </div>
+          )}
         </div>
-      </div>
 
-      {tab === 'analytics' ? (
-        <AffinityDiscrepancyPanel />
-      ) : !visible && tab !== 'archive' ? (
-        <div className="min-card p-10 text-center space-y-2">
-          <Lock className="w-6 h-6 text-[var(--ink-muted)] mx-auto" />
-          <p className="text-sm text-[var(--ink-muted)]">
-            Таблиця результатів тимчасово прихована адміністратором до моменту оголошення.
-          </p>
-        </div>
-      ) : tab === 'archive' ? (
-        archives.length === 0 ? (
-          <div className="min-card p-10 text-center space-y-2">
-            <Trophy className="w-6 h-6 text-[var(--ink-muted)] mx-auto" />
-            <p className="text-sm text-[var(--ink-muted)]">
-              Архів попередніх конкурсів поки порожній.
+        {rows.length === 0 ? (
+          <div className="p-8 text-center space-y-2">
+            <p className="text-sm font-semibold text-[var(--ink)]">Нічого не знайдено</p>
+            <p className="text-xs text-[var(--ink-muted)]">
+              За запитом «{searchQuery}» учасників не виявлено.
             </p>
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="min-btn-secondary px-3.5 py-1.5 text-xs cursor-pointer mt-1"
+            >
+              Скинути пошук
+            </button>
           </div>
         ) : (
-          <div className="space-y-5">
-            {/* Separate clickable tabs for every archived contest */}
-            <div className="flex flex-wrap gap-2">
-              {archives.map((arch) => {
-                const active = selectedArchive?.id === arch.id;
+          <>
+            {/* Mobile compact scoreboard cards */}
+            <div className="md:hidden divide-y divide-[var(--border)]">
+              {rows.map((row) => {
+                const widthPct = Math.round((row.focusPoints / maxPoints) * 100);
                 return (
-                  <button
-                    key={arch.id}
-                    type="button"
-                    onClick={() => setSelectedArchiveId(arch.id)}
-                    className={`px-4 py-2 text-xs font-semibold rounded-2xl cursor-pointer transition-all whitespace-nowrap ${
-                      active ? 'min-btn-primary' : 'min-btn-secondary'
-                    }`}
-                  >
-                    <span className="font-tabular mr-1.5 opacity-80">{arch.contestYear}</span>
-                    <span>{arch.title}</span>
-                  </button>
+                  <div key={row.key} className="p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`inline-flex items-center justify-center w-8 h-8 rounded-xl font-tabular text-xs font-extrabold shrink-0 ${getRankTone(
+                            row.rank
+                          )}`}
+                        >
+                          {String(row.rank).padStart(2, '0')}
+                        </span>
+                        <CountryFlag code={row.code} size="sm" />
+                        <div className="min-w-0">
+                          <div className="text-sm font-bold text-[var(--ink)] truncate">
+                            {row.nameUk}
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                            {row.artist} · «{row.songTitle}»
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="text-right shrink-0 pl-2">
+                        <div
+                          className={`font-tabular text-lg font-extrabold leading-none ${
+                            row.rank <= 3 ? 'text-[var(--accent)]' : 'text-[var(--ink)]'
+                          }`}
+                        >
+                          {row.focusPoints}
+                        </div>
+                        <div className="text-[10px] text-[var(--ink-muted)] mt-1 font-tabular">
+                          {focusMetric === 'combined'
+                            ? `Ж ${row.juryPoints} · Г ${row.telePoints}`
+                            : `Разом ${row.totalPoints}`}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
+                        style={{ width: `${widthPct}%` }}
+                      />
+                    </div>
+                  </div>
                 );
               })}
             </div>
 
-            {selectedArchive && (
-              <ScrollReveal key={selectedArchive.id}>
-                <div className="space-y-5">
-                  <div className="min-card p-5 flex flex-wrap items-center justify-between gap-4">
-                    <div className="flex items-center gap-3">
-                      <CountryFlag code={selectedArchive.winnerCode} size="lg" />
-                      <div>
-                        <div className="text-xs text-[var(--ink-muted)]">
-                          {selectedArchive.hostCity}, {selectedArchive.hostCountry} ·{' '}
-                          <span className="font-tabular">{selectedArchive.contestYear}</span> ·{' '}
-                          Учасників: <span className="font-tabular">{selectedArchive.standings.length}</span>
-                        </div>
-                        <div className="font-display text-xl font-bold text-[var(--ink)]">
-                          {selectedArchive.title}
-                        </div>
-                        <div className="text-xs text-[var(--ink-secondary)]">
-                          Переможець: <strong className="text-[var(--ink)]">{selectedArchive.winnerNameUk}</strong> ·{' '}
-                          {selectedArchive.winnerArtist} — «{selectedArchive.winnerSong}»
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-4">
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => setEditingArchive(selectedArchive)}
-                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-xs cursor-pointer"
+            {/* Desktop dense standings table */}
+            <div className="hidden md:block overflow-x-auto min-scroll">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
+                    <th className="py-3 px-4 w-16">Місце</th>
+                    <th className="py-3 px-4">Країна</th>
+                    <th className="py-3 px-4">Артист · Пісня</th>
+                    <th
+                      className={`py-3 px-4 text-right w-24 ${
+                        focusMetric === 'jury' ? 'text-[var(--accent)]' : ''
+                      }`}
+                    >
+                      Журі
+                    </th>
+                    <th
+                      className={`py-3 px-4 text-right w-24 ${
+                        focusMetric === 'tele' ? 'text-[var(--accent)]' : ''
+                      }`}
+                    >
+                      Глядачі
+                    </th>
+                    <th
+                      className={`py-3 px-4 text-right w-28 ${
+                        focusMetric === 'combined' ? 'text-[var(--accent)]' : ''
+                      }`}
+                    >
+                      Разом
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {rows.map((row) => {
+                    const widthPct = Math.round((row.focusPoints / maxPoints) * 100);
+                    return (
+                      <tr key={row.key} className="hover:bg-[var(--surface-hover)] transition-colors">
+                        <td className="py-3 px-4">
+                          <span
+                            className={`inline-flex items-center justify-center w-8 h-7 rounded-lg font-tabular text-xs font-extrabold ${getRankTone(
+                              row.rank
+                            )}`}
+                          >
+                            {String(row.rank).padStart(2, '0')}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 min-w-[200px]">
+                          <div className="flex items-center gap-2.5 font-semibold text-[var(--ink)]">
+                            <CountryFlag code={row.code} size="sm" />
+                            <span>{row.nameUk}</span>
+                          </div>
+                          <div className="mt-1.5 h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                            <div
+                              className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
+                              style={{ width: `${widthPct}%` }}
+                            />
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs text-[var(--ink-secondary)]">
+                          <span className="font-semibold text-[var(--ink)]">{row.artist}</span>
+                          {' · '}«{row.songTitle}»
+                        </td>
+                        <td
+                          className={`py-3 px-4 text-right font-tabular text-xs ${
+                            focusMetric === 'jury'
+                              ? 'font-extrabold text-[var(--accent)]'
+                              : 'text-[var(--ink-secondary)]'
+                          }`}
                         >
-                          <Pencil className="w-3.5 h-3.5 text-[var(--accent)]" />
-                          <span>Змінити результати</span>
-                        </button>
-                      )}
-                      <div className="text-right font-tabular">
-                        <div className="text-[11px] text-[var(--ink-muted)]">Переможний бал</div>
-                        <div className="text-2xl font-bold text-[var(--accent)]">
-                          {selectedArchive.winnerTotalPoints}
-                        </div>
+                          {row.juryPoints}
+                        </td>
+                        <td
+                          className={`py-3 px-4 text-right font-tabular text-xs ${
+                            focusMetric === 'tele'
+                              ? 'font-extrabold text-[var(--accent)]'
+                              : 'text-[var(--ink-secondary)]'
+                          }`}
+                        >
+                          {row.telePoints}
+                        </td>
+                        <td
+                          className={`py-3 px-4 text-right font-tabular ${
+                            focusMetric === 'combined'
+                              ? 'text-base font-extrabold text-[var(--ink)]'
+                              : 'text-xs font-semibold text-[var(--ink-secondary)]'
+                          }`}
+                        >
+                          {row.totalPoints}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-5 pb-16 sv-enter">
+      {/* Unified High-Contrast Scoreboard Header + 4-KPI Strip */}
+      <section className="min-card p-5 sm:p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] tracking-tight">
+              Результати
+            </h1>
+            <p className="mt-1 text-xs sm:text-sm text-[var(--ink-secondary)]">
+              {config.contestName} {config.contestYear} · Синхронізований підрахунок балів журі та телеголосування.
+            </p>
+          </div>
+
+          {canExportPng && (
+            <button
+              type="button"
+              disabled={exportingPng}
+              onClick={handleExportCurrentTablePng}
+              className="min-btn-secondary inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
+              title="Зберегти цю таблицю як зображення PNG"
+            >
+              <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>{exportingPng ? 'Формування PNG...' : 'Експорт PNG'}</span>
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-[var(--border)]">
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Учасників сезону
+            </div>
+            <div className="font-tabular text-lg sm:text-xl font-extrabold text-[var(--ink)]">
+              {countries.length}
+            </div>
+          </div>
+
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Бюлетені журі
+            </div>
+            <div className="font-tabular text-lg sm:text-xl font-extrabold text-[var(--ink)]">
+              {juryVotes.length}
+              {countries.length > 0 && (
+                <span className="text-xs font-semibold text-[var(--ink-muted)]">
+                  {' '}
+                  / {countries.length}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="space-y-0.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              Телеголоси
+            </div>
+            <div className="font-tabular text-lg sm:text-xl font-extrabold text-[var(--ink)]">
+              {teleVotes.length}
+            </div>
+          </div>
+
+          <div className="space-y-0.5 min-w-0">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              {tab === 'archive' && selectedArchive ? 'Переможець архіву' : 'Поточний лідер'}
+            </div>
+            {tab === 'archive' && selectedArchive ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <CountryFlag code={selectedArchive.winnerCode} size="sm" />
+                <span className="text-sm font-bold text-[var(--ink)] truncate">
+                  {selectedArchive.winnerNameUk}
+                </span>
+                <span className="font-tabular text-sm font-extrabold text-[var(--accent)] shrink-0">
+                  {selectedArchive.winnerTotalPoints}
+                </span>
+              </div>
+            ) : !visible ? (
+              <div className="text-sm font-bold text-[var(--ink-muted)]">Приховано</div>
+            ) : winner && winner.totalPoints > 0 ? (
+              <div className="flex items-center gap-2 min-w-0">
+                <CountryFlag code={winner.country.code} size="sm" />
+                <span className="text-sm font-bold text-[var(--ink)] truncate">
+                  {winner.country.nameUk}
+                </span>
+                <span className="font-tabular text-sm font-extrabold text-[var(--accent)] shrink-0">
+                  {winner.totalPoints}
+                </span>
+              </div>
+            ) : (
+              <div className="text-sm font-bold text-[var(--ink-muted)]">
+                {countries.length === 0 ? 'Немає учасників' : 'Очікування балів'}
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Single-line Horizontal Scrollable Tab Switcher */}
+      <nav
+        aria-label="Розділи результатів"
+        className="min-card p-1.5 overflow-x-auto min-scroll"
+      >
+        <div className="flex items-center gap-1 min-w-max">
+          {tabItems.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  setSearchQuery('');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-hover)]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Active View Body */}
+      {tab === 'analytics' ? (
+        <AffinityDiscrepancyPanel />
+      ) : !visible && tab !== 'archive' ? (
+        <div className="min-card p-10 text-center space-y-3">
+          <div className="w-11 h-11 rounded-2xl bg-[var(--surface-muted)] flex items-center justify-center mx-auto text-[var(--ink-muted)]">
+            <Lock className="w-5 h-5" />
+          </div>
+          <div className="space-y-1 max-w-md mx-auto">
+            <h2 className="font-display text-base font-bold text-[var(--ink)]">
+              Результати тимчасово приховані
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
+              Таблиця стане доступною одразу після офіційного відкриття адміністратором.
+            </p>
+          </div>
+          {archives.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setTab('archive')}
+              className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
+            >
+              <Archive className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>Переглянути архів ({archives.length})</span>
+            </button>
+          )}
+        </div>
+      ) : tab === 'archive' ? (
+        archives.length === 0 ? (
+          <div className="min-card p-10 text-center space-y-3">
+            <div className="w-11 h-11 rounded-2xl bg-[var(--surface-muted)] flex items-center justify-center mx-auto text-[var(--ink-muted)]">
+              <Trophy className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="font-display text-base font-bold text-[var(--ink)]">
+                Архів порожній
+              </h2>
+              <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
+                Завершені сезони з’являться тут автоматично після публікації підсумків.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {/* Scrollable archived contests switcher */}
+            <div className="min-card p-2 overflow-x-auto min-scroll">
+              <div className="flex items-center gap-1.5 min-w-max">
+                {archives.map((arch) => {
+                  const active = selectedArchive?.id === arch.id;
+                  return (
+                    <button
+                      key={arch.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedArchiveId(arch.id);
+                        setSearchQuery('');
+                      }}
+                      className={`px-3.5 py-2 text-xs font-bold rounded-xl cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                        active ? 'min-btn-primary' : 'min-btn-secondary'
+                      }`}
+                    >
+                      <span className="font-tabular mr-1.5 opacity-80">{arch.contestYear}</span>
+                      <span>{arch.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {selectedArchive && (
+              <div className="space-y-4 sv-enter">
+                <div className="min-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <CountryFlag code={selectedArchive.winnerCode} size="lg" />
+                    <div className="min-w-0">
+                      <div className="text-xs text-[var(--ink-muted)]">
+                        {selectedArchive.hostCity}, {selectedArchive.hostCountry} ·{' '}
+                        <span className="font-tabular">{selectedArchive.contestYear}</span> · Учасників:{' '}
+                        <span className="font-tabular">{selectedArchive.standings.length}</span>
                       </div>
+                      <h2 className="font-display text-lg sm:text-xl font-black text-[var(--ink)] truncate">
+                        {selectedArchive.title}
+                      </h2>
+                      <p className="text-xs text-[var(--ink-secondary)] mt-0.5 truncate">
+                        Переможець:{' '}
+                        <strong className="text-[var(--ink)]">{selectedArchive.winnerNameUk}</strong> ·{' '}
+                        {selectedArchive.winnerArtist} — «{selectedArchive.winnerSong}»
+                      </p>
                     </div>
                   </div>
 
-                  {/* Full standings table — ALL participants (no 1-8 truncation) */}
-                  <div className="min-card overflow-hidden">
-                    <div className="overflow-x-auto min-scroll">
-                      <table className="w-full text-left border-collapse text-sm">
-                        <thead>
-                          <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-medium text-[var(--ink-muted)]">
-                            <th className="py-2.5 px-4 w-14">Місце</th>
-                            <th className="py-2.5 px-4">Країна</th>
-                            <th className="py-2.5 px-4 hidden md:table-cell">Артист · Пісня</th>
-                            <th className="py-2.5 px-4 text-right w-20">Журі</th>
-                            <th className="py-2.5 px-4 text-right w-20">Глядачі</th>
-                            <th className="py-2.5 px-4 text-right w-24">Разом</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[var(--border)]">
-                          {selectedArchive.standings.map((s, idx) => {
-                            const widthPct = Math.round((s.totalPoints / archiveMaxScore) * 100);
-                            return (
-                              <tr key={`${s.countryId}_${s.rank}_${idx}`} className="hover:bg-[var(--surface-hover)]">
-                                <td className="py-3 px-4 font-tabular text-xs font-semibold text-[var(--ink-muted)]">
-                                  {String(s.rank).padStart(2, '0')}
-                                </td>
-                                <td className="py-3 px-4 min-w-[180px]">
-                                  <div className="flex items-center gap-2.5 font-medium text-[var(--ink)]">
-                                    <CountryFlag code={s.code} size="sm" />
-                                    <span>{s.nameUk}</span>
-                                  </div>
-                                  <div className="mt-1.5 h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
-                                    <div
-                                      className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
-                                      style={{ width: `${widthPct}%` }}
-                                    />
-                                  </div>
-                                </td>
-                                <td className="py-3 px-4 hidden md:table-cell text-xs text-[var(--ink-secondary)]">
-                                  {s.artist} · «{s.songTitle}»
-                                </td>
-                                <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
-                                  {s.juryPoints}
-                                </td>
-                                <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
-                                  {s.telePoints}
-                                </td>
-                                <td className="py-3 px-4 text-right font-tabular font-bold text-[var(--ink)]">
-                                  {s.totalPoints}
-                                </td>
-                              </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
+                  <div className="flex items-center justify-between sm:justify-end gap-4 pt-3 sm:pt-0 border-t sm:border-t-0 border-[var(--border)] shrink-0">
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingArchive(selectedArchive)}
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer whitespace-nowrap"
+                      >
+                        <Pencil className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>Змінити результати</span>
+                      </button>
+                    )}
+                    <div className="text-right font-tabular">
+                      <div className="text-[11px] text-[var(--ink-muted)]">Переможний бал</div>
+                      <div className="text-2xl font-black text-[var(--accent)] leading-tight">
+                        {selectedArchive.winnerTotalPoints}
+                      </div>
                     </div>
                   </div>
                 </div>
-              </ScrollReveal>
+
+                {renderStandingsBoard(
+                  archiveRows,
+                  archiveMaxScore,
+                  'combined',
+                  `Підсумкова таблиця · ${selectedArchive.title}`,
+                  `Учасників: ${selectedArchive.standings.length} · Журі та глядачі`
+                )}
+              </div>
             )}
           </div>
         )
@@ -333,145 +716,128 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
           config={config}
           notify={notify}
         />
+      ) : sortedRows.length === 0 ? (
+        <div className="min-card p-8 sm:p-12 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-[var(--surface-muted)] flex items-center justify-center mx-auto text-[var(--accent)]">
+            <Trophy className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5 max-w-md mx-auto">
+            <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+              Поточний сезон ще формується
+            </h2>
+            <p className="text-xs sm:text-sm text-[var(--ink-secondary)]">
+              У «{config.contestName} {config.contestYear}» поки не додано країн-учасниць або голосів. Щойно список буде відкрито, тут з’явиться жива таблиця результатів.
+            </p>
+          </div>
+          {archives.length > 0 && (
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setTab('archive')}
+                className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
+              >
+                <Archive className="w-4 h-4" />
+                <span>Відкрити архів минулих сезонів ({archives.length})</span>
+              </button>
+            </div>
+          )}
+        </div>
       ) : (
-        <div className="space-y-5">
-          {winner && (
-            <ScrollReveal>
-              <div className="min-card p-5 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <CountryFlag code={winner.country.code} size="lg" />
-                  <div>
-                    <div className="text-xs text-[var(--ink-muted)]">Поточний лідер</div>
-                    <div className="font-display text-xl font-bold text-[var(--ink)]">
-                      {winner.country.nameUk}
+        <div className="space-y-5 sv-enter">
+          {/* Top-3 Podium Highlight Strip when votes exist */}
+          {podiumRows.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {podiumRows.map((entry) => (
+                <div
+                  key={`${tab}-podium-${entry.code}`}
+                  className="min-card p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`inline-flex items-center justify-center w-9 h-9 rounded-xl font-tabular text-xs font-black shrink-0 ${getRankTone(
+                        entry.rank
+                      )}`}
+                    >
+                      {String(entry.rank).padStart(2, '0')}
+                    </span>
+                    <CountryFlag code={entry.code} size="md" />
+                    <div className="min-w-0">
+                      <div className="font-display text-sm font-bold text-[var(--ink)] truncate">
+                        {entry.nameUk}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                        {entry.artist} · «{entry.songTitle}»
+                      </div>
                     </div>
-                    <div className="text-xs text-[var(--ink-secondary)]">
-                      {winner.country.artist} · «{winner.country.songTitle}»
+                  </div>
+                  <div className="text-right font-tabular shrink-0 pl-2">
+                    <div className="text-xl font-black text-[var(--accent)] leading-none">
+                      {entry.focusPoints}
+                    </div>
+                    <div className="text-[10px] text-[var(--ink-muted)] mt-1">
+                      {tab === 'combined'
+                        ? `Ж ${entry.juryPoints} · Г ${entry.telePoints}`
+                        : `Разом ${entry.totalPoints}`}
                     </div>
                   </div>
                 </div>
-                <div className="flex items-center gap-6 font-tabular">
-                  <div className="text-right">
-                    <div className="text-[11px] text-[var(--ink-muted)]">Журі</div>
-                    <div className="text-base font-semibold text-[var(--ink-secondary)]">
-                      {winner.juryPoints}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className="text-[11px] text-[var(--ink-muted)]">Глядачі</div>
-                    <div className="text-base font-semibold text-[var(--ink-secondary)]">
-                      {winner.telePoints}
-                    </div>
-                  </div>
-                  <div className="text-right pl-4 border-l border-[var(--border)]">
-                    <div className="text-[11px] text-[var(--ink-muted)]">Разом</div>
-                    <div className="text-2xl font-bold text-[var(--accent)]">
-                      {winner.totalPoints}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </ScrollReveal>
+              ))}
+            </div>
           )}
 
-          <ScrollReveal delayMs={60}>
-            <div className="min-card overflow-hidden">
-              <div className="overflow-x-auto min-scroll">
-                <table className="w-full text-left border-collapse text-sm">
-                  <thead>
-                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs font-medium text-[var(--ink-muted)]">
-                      <th className="py-2.5 px-4 w-14">Місце</th>
-                      <th className="py-2.5 px-4">Країна</th>
-                      <th className="py-2.5 px-4 hidden md:table-cell">Артист · Пісня</th>
-                      <th className="py-2.5 px-4 text-right w-20">Журі</th>
-                      <th className="py-2.5 px-4 text-right w-20">Глядачі</th>
-                      <th className="py-2.5 px-4 text-right w-24">Разом</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[var(--border)]">
-                    {sortedRows.map((row) => {
-                      const score =
-                        tab === 'jury'
-                          ? row.juryPoints
-                          : tab === 'tele'
-                            ? row.telePoints
-                            : row.totalPoints;
-                      const widthPct = Math.round((score / maxScore) * 100);
-                      return (
-                        <tr key={row.country.id} className="hover:bg-[var(--surface-hover)]">
-                          <td className="py-3 px-4 font-tabular text-xs font-semibold text-[var(--ink-muted)]">
-                            {String(row.displayRank).padStart(2, '0')}
-                          </td>
-                          <td className="py-3 px-4 min-w-[180px]">
-                            <div className="flex items-center gap-2.5 font-medium text-[var(--ink)]">
-                              <CountryFlag code={row.country.code} size="sm" />
-                              <span>{row.country.nameUk}</span>
-                            </div>
-                            <div className="mt-1.5 h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
-                              <div
-                                className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
-                                style={{ width: `${widthPct}%` }}
-                              />
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 hidden md:table-cell text-xs text-[var(--ink-secondary)]">
-                            {row.country.artist} · «{row.country.songTitle}»
-                          </td>
-                          <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
-                            {row.juryPoints}
-                          </td>
-                          <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
-                            {row.telePoints}
-                          </td>
-                          <td className="py-3 px-4 text-right font-tabular font-bold text-[var(--ink)]">
-                            {row.totalPoints}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </ScrollReveal>
+          {renderStandingsBoard(
+            filteredLiveRows,
+            liveMaxScore,
+            tab === 'jury' ? 'jury' : tab === 'tele' ? 'tele' : 'combined',
+            tab === 'jury'
+              ? 'Рейтинг професійного журі'
+              : tab === 'tele'
+                ? 'Рейтинг телеголосування'
+                : 'Загальна турнірна таблиця',
+            `${config.contestName} ${config.contestYear} · Учасників: ${sortedRows.length}`
+          )}
 
           {seasonNominations.length > 0 && (
-            <ScrollReveal>
-              <div className="space-y-3 pt-2">
-                <h2 className="font-display text-lg font-bold text-[var(--ink)]">
+            <div className="space-y-3 pt-1">
+              <div className="min-card px-4 py-3 flex items-center justify-between gap-2">
+                <h2 className="font-display text-base sm:text-lg font-bold text-[var(--ink)]">
                   Автоматичні номінації сезону
                 </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {seasonNominations.map((nom) => (
-                    <div
-                      key={nom.id}
-                      className="min-card sv-card-hover p-4 flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        {nom.countryCode && <CountryFlag code={nom.countryCode} size="sm" />}
-                        <div className="min-w-0">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
-                            {nom.title}
-                          </div>
-                          <div className="text-sm font-bold text-[var(--ink)] truncate">
-                            {nom.winnerLabel}
-                          </div>
-                          <div className="text-[11px] text-[var(--ink-muted)] truncate">
-                            {nom.sublabel}
-                          </div>
+                <span className="font-tabular text-xs font-semibold text-[var(--ink-muted)]">
+                  {seasonNominations.length}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {seasonNominations.map((nom) => (
+                  <div
+                    key={nom.id}
+                    className="min-card sv-card-hover p-4 flex items-center justify-between gap-3"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {nom.countryCode && <CountryFlag code={nom.countryCode} size="sm" />}
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                          {nom.title}
+                        </div>
+                        <div className="text-sm font-bold text-[var(--ink)] truncate">
+                          {nom.winnerLabel}
+                        </div>
+                        <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                          {nom.sublabel}
                         </div>
                       </div>
-                      <span className="text-xs font-extrabold text-[var(--ink)] font-tabular whitespace-nowrap shrink-0">
-                        {nom.valueLabel}
-                      </span>
                     </div>
-                  ))}
-                </div>
+                    <span className="text-xs font-extrabold text-[var(--ink)] font-tabular whitespace-nowrap shrink-0">
+                      {nom.valueLabel}
+                    </span>
+                  </div>
+                ))}
               </div>
-            </ScrollReveal>
+            </div>
           )}
         </div>
       )}
+
       {editingArchive && isAdmin && (
         <ArchiveSeasonEditorModal
           archive={editingArchive}

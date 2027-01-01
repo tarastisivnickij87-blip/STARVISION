@@ -68,26 +68,28 @@ export function AffinityDiscrepancyPanel() {
   return (
     <div className="space-y-4 sv-enter">
       {/* Section selector */}
-      <div className="flex flex-wrap gap-2">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = section === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setSection(tab.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:text-[var(--ink)]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              {tab.label}
-            </button>
-          );
-        })}
+      <div className="min-card p-1.5 overflow-x-auto min-scroll">
+        <div className="flex items-center gap-1 min-w-max">
+          {tabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = section === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSection(tab.id)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-hover)]'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* 1. Public Received / Pending Jury Status */}
@@ -117,45 +119,51 @@ export function AffinityDiscrepancyPanel() {
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-            {statusRows.map(({ country, submitted }) => (
-              <div
-                key={country.id}
-                className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition ${
-                  submitted
-                    ? 'border-emerald-500/35 bg-emerald-500/10'
-                    : 'border-[var(--border)] bg-[var(--surface-muted)]'
-                }`}
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <CountryFlag code={country.code} size="sm" />
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold truncate">{country.nameUk}</div>
-                    <div className="text-[11px] text-[var(--ink-muted)] truncate">
-                      {country.artist}
-                    </div>
-                  </div>
-                </div>
-                <span
-                  className={`inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
-                    submitted ? 'text-[var(--ok)]' : 'text-[var(--warn)]'
+          {statusRows.length === 0 ? (
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-6 text-center text-sm text-[var(--ink-secondary)]">
+              Поки у поточному сезоні немає доданих країн-учасниць.
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {statusRows.map(({ country, submitted }) => (
+                <div
+                  key={country.id}
+                  className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition ${
+                    submitted
+                      ? 'border-emerald-500/35 bg-emerald-500/10'
+                      : 'border-[var(--border)] bg-[var(--surface-muted)]'
                   }`}
                 >
-                  {submitted ? (
-                    <>
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {t('status.received')}
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="w-3.5 h-3.5" />
-                      {t('status.pending')}
-                    </>
-                  )}
-                </span>
-              </div>
-            ))}
-          </div>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <CountryFlag code={country.code} size="sm" />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold truncate">{country.nameUk}</div>
+                      <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                        {country.artist}
+                      </div>
+                    </div>
+                  </div>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap shrink-0 ${
+                      submitted ? 'text-[var(--ok)]' : 'text-[var(--warn)]'
+                    }`}
+                  >
+                    {submitted ? (
+                      <>
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {t('status.received')}
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="w-3.5 h-3.5" />
+                        {t('status.pending')}
+                      </>
+                    )}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
