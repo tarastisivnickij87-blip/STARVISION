@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -833,62 +834,122 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, uid]);
 
-  // Public global config (live)
+  // Public global config (live, with getDoc fallback if real-time listener fails or stalls)
   useEffect(() => {
     if (!authReady) return;
-    return onSnapshot(
+    let alive = true;
+    let received = false;
+    const applyConfigSnap = (snap: { exists: () => boolean; data: () => unknown }) => {
+      if (!alive) return;
+      received = true;
+      if (snap.exists()) {
+        setConfig({ ...makeDefaultConfig(), ...(snap.data() as PersistentContestConfig) });
+        setConfigExists(true);
+      } else {
+        setConfigExists(false);
+      }
+    };
+    const fallbackFetch = () => {
+      if (!alive || received) return;
+      getDoc(doc(db, 'config', 'main'))
+        .then(applyConfigSnap)
+        .catch((err) => console.error('Config fallback read error:', err));
+    };
+    const timer = window.setTimeout(fallbackFetch, 3500);
+    const unsub = onSnapshot(
       doc(db, 'config', 'main'),
-      (snap) => {
-        if (snap.exists()) {
-          setConfig({ ...makeDefaultConfig(), ...(snap.data() as PersistentContestConfig) });
-          setConfigExists(true);
-        } else {
-          setConfigExists(false);
-        }
-      },
-      (err) => console.error('Config listener error:', err)
+      applyConfigSnap,
+      (err) => {
+        console.error('Config listener error:', err);
+        fallbackFetch();
+      }
     );
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      unsub();
+    };
   }, [authReady]);
 
-  // Public global appearance/background photo (live)
+  // Public global appearance/background photo (live, with getDoc fallback if real-time listener fails or stalls)
   useEffect(() => {
     if (!authReady) return;
-    return onSnapshot(
+    let alive = true;
+    let received = false;
+    const applyAppearanceSnap = (snap: { exists: () => boolean; data: () => unknown }) => {
+      if (!alive) return;
+      received = true;
+      if (snap.exists()) {
+        const d = snap.data() as Partial<AppearanceConfig>;
+        setAppearance({
+          bgImage: typeof d.bgImage === 'string' ? d.bgImage : '',
+          bgBlur: typeof d.bgBlur === 'number' ? d.bgBlur : DEFAULT_APPEARANCE.bgBlur,
+          bgOpacity:
+            typeof d.bgOpacity === 'number' ? d.bgOpacity : DEFAULT_APPEARANCE.bgOpacity,
+        });
+      } else {
+        setAppearance(DEFAULT_APPEARANCE);
+      }
+    };
+    const fallbackFetch = () => {
+      if (!alive || received) return;
+      getDoc(doc(db, 'appearance', 'main'))
+        .then(applyAppearanceSnap)
+        .catch((err) => console.error('Appearance fallback read error:', err));
+    };
+    const timer = window.setTimeout(fallbackFetch, 3500);
+    const unsub = onSnapshot(
       doc(db, 'appearance', 'main'),
-      (snap) => {
-        if (snap.exists()) {
-          const d = snap.data() as Partial<AppearanceConfig>;
-          setAppearance({
-            bgImage: typeof d.bgImage === 'string' ? d.bgImage : '',
-            bgBlur: typeof d.bgBlur === 'number' ? d.bgBlur : DEFAULT_APPEARANCE.bgBlur,
-            bgOpacity:
-              typeof d.bgOpacity === 'number' ? d.bgOpacity : DEFAULT_APPEARANCE.bgOpacity,
-          });
-        } else {
-          setAppearance(DEFAULT_APPEARANCE);
-        }
-      },
-      (err) => console.error('Appearance listener error:', err)
+      applyAppearanceSnap,
+      (err) => {
+        console.error('Appearance listener error:', err);
+        fallbackFetch();
+      }
     );
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      unsub();
+    };
   }, [authReady]);
 
-  // Public active countries
+  // Public active countries (live, with getDocs fallback if real-time listener fails or stalls)
   useEffect(() => {
     if (!authReady) return;
+    let alive = true;
+    let received = false;
     const q = isAdmin
       ? query(collection(db, 'countries'), limit(100))
       : query(collection(db, 'countries'), where('active', '==', true), limit(100));
-    return onSnapshot(
+    const applyCountries = (docs: Array<{ data: () => unknown }>) => {
+      if (!alive) return;
+      received = true;
+      const list = docs
+        .map((d) => d.data() as FirestoreCountry)
+        .sort((a, b) => a.runningOrder - b.runningOrder);
+      setCountriesReady(true);
+      setCountries(list);
+    };
+    const fallbackFetch = () => {
+      if (!alive || received) return;
+      getDocs(q)
+        .then((snap) => applyCountries(snap.docs))
+        .catch((err) => console.error('Countries fallback read error:', err));
+    };
+    const timer = window.setTimeout(fallbackFetch, 4000);
+    const unsub = onSnapshot(
       q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as FirestoreCountry)
-          .sort((a, b) => a.runningOrder - b.runningOrder);
-        setCountriesReady(true);
-        setCountries(list);
-      },
-      (err) => console.error('Countries listener error:', err)
+      (snap) => applyCountries(snap.docs),
+      (err) => {
+        console.error('Countries listener error:', err);
+        fallbackFetch();
+      }
     );
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      unsub();
+    };
   }, [authReady, isAdmin]);
 
   const importTelegramSongs = useCallback(
@@ -1530,32 +1591,45 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, isAdmin]);
 
-  // Jury votes (live leaderboard)
+  // Jury votes (live leaderboard, with getDocs fallback on listener error)
   useEffect(() => {
     if (!authReady) return;
     if ((!configExists || !config.resultsPublic) && !isStaff) {
       setJuryVotes([]);
       return;
     }
+    let alive = true;
     const q = isStaff
       ? query(collection(db, 'juryVotes'), limit(100))
       : query(collection(db, 'juryVotes'), where('locked', '==', true), limit(100));
-    return onSnapshot(
+    const applyJury = (docs: Array<{ data: () => unknown }>) => {
+      if (!alive) return;
+      setJuryVotes(docs.map((d) => d.data() as FirestoreJuryVote));
+    };
+    const unsub = onSnapshot(
       q,
-      (snap) => {
-        setJuryVotes(snap.docs.map((d) => d.data() as FirestoreJuryVote));
-      },
-      (err) => console.error('Jury votes listener error:', err)
+      (snap) => applyJury(snap.docs),
+      (err) => {
+        console.error('Jury votes listener error:', err);
+        getDocs(q)
+          .then((snap) => applyJury(snap.docs))
+          .catch((e) => console.error('Jury votes fallback error:', e));
+      }
     );
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, [authReady, configExists, config.resultsPublic, isStaff]);
 
-  // Televotes (live leaderboard)
+  // Televotes (live leaderboard, with getDocs fallback on listener error)
   useEffect(() => {
     if (!authReady) return;
     if ((!configExists || !config.resultsPublic) && !isAdmin) {
       setTeleVotes([]);
       return;
     }
+    let alive = true;
     const q = isAdmin
       ? query(collection(db, 'teleVotes'), limit(200))
       : query(
@@ -1564,15 +1638,26 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           orderBy('submittedAt', 'desc'),
           limit(200)
         );
-    return onSnapshot(
+    const applyTele = (docs: Array<{ id: string; data: () => unknown }>) => {
+      if (!alive) return;
+      setTeleVotes(
+        docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreTeleVote, 'id'>) }))
+      );
+    };
+    const unsub = onSnapshot(
       q,
-      (snap) => {
-        setTeleVotes(
-          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreTeleVote, 'id'>) }))
-        );
-      },
-      (err) => console.error('Televotes listener error:', err)
+      (snap) => applyTele(snap.docs),
+      (err) => {
+        console.error('Televotes listener error:', err);
+        getDocs(q)
+          .then((snap) => applyTele(snap.docs))
+          .catch((e) => console.error('Televotes fallback error:', e));
+      }
     );
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, [authReady, configExists, config.resultsPublic, isAdmin]);
 
   // User Directory — live for admin, cached one-time read for regular signed-in users
@@ -1591,7 +1676,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           const list = sortUsers(snap.docs.map((d) => d.data() as UserPublicProfile));
           setDirectoryUsers(list);
         },
-        (err) => console.error('Directory users listener error:', err)
+        (err) => {
+          console.error('Directory users listener error:', err);
+          getDocs(q)
+            .then((snap) => {
+              const list = sortUsers(snap.docs.map((d) => d.data() as UserPublicProfile));
+              setDirectoryUsers(list);
+            })
+            .catch((e) => console.error('Directory users fallback error:', e));
+        }
       );
     }
     let alive = true;
@@ -1624,6 +1717,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       setPredictions([]);
       return;
     }
+    let alive = true;
     const q = isAdmin
       ? query(collection(db, 'predictions'), limit(200))
       : isClosedOrPublic
@@ -1634,34 +1728,57 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             limit(200)
           )
         : query(collection(db, 'predictions'), where('uid', '==', uid!), limit(5));
-    return onSnapshot(
+    const applyPredictions = (docs: Array<{ data: () => unknown }>) => {
+      if (!alive) return;
+      const list = docs
+        .map((d) => d.data() as FirestorePrediction)
+        .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+      setPredictions(list);
+    };
+    const unsub = onSnapshot(
       q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as FirestorePrediction)
-          .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
-        setPredictions(list);
-      },
-      (err) => console.error('Predictions listener error:', err)
+      (snap) => applyPredictions(snap.docs),
+      (err) => {
+        console.error('Predictions listener error:', err);
+        getDocs(q)
+          .then((snap) => applyPredictions(snap.docs))
+          .catch((e) => console.error('Predictions fallback error:', e));
+      }
     );
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, [authReady, uid, isAdmin, configExists, config.predictionsOpen, config.resultsPublic]);
 
   // Public Jury Ballot Submission Status (Received / Pending checklist without exposing scores)
   useEffect(() => {
     if (!authReady) return;
+    let alive = true;
     const q = query(collection(db, 'juryStatuses'), where('submitted', 'in', [true, false]), limit(150));
-    return onSnapshot(
+    const applyStatuses = (docs: Array<{ id: string; data: () => unknown }>) => {
+      if (!alive) return;
+      const map: Record<string, FirestoreJuryStatus> = {};
+      docs.forEach((d) => {
+        const data = d.data() as FirestoreJuryStatus;
+        map[data.countryId || d.id] = { ...data, countryId: data.countryId || d.id };
+      });
+      setJuryStatuses(map);
+    };
+    const unsub = onSnapshot(
       q,
-      (snap) => {
-        const map: Record<string, FirestoreJuryStatus> = {};
-        snap.docs.forEach((d) => {
-          const data = d.data() as FirestoreJuryStatus;
-          map[data.countryId || d.id] = { ...data, countryId: data.countryId || d.id };
-        });
-        setJuryStatuses(map);
-      },
-      (err) => console.error('Jury statuses listener error:', err)
+      (snap) => applyStatuses(snap.docs),
+      (err) => {
+        console.error('Jury statuses listener error:', err);
+        getDocs(q)
+          .then((snap) => applyStatuses(snap.docs))
+          .catch((e) => console.error('Jury statuses fallback error:', e));
+      }
     );
+    return () => {
+      alive = false;
+      unsub();
+    };
   }, [authReady]);
 
   // Admin-authored Quizzes — live for admin, cached one-time read for visitors
@@ -1705,22 +1822,42 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, isAdmin]);
 
-  // Admin-configurable competition stages
+  // Admin-configurable competition stages (live, with getDocs fallback)
   useEffect(() => {
     if (!authReady) return;
+    let alive = true;
+    let received = false;
     const q = isAdmin
       ? query(collection(db, 'stages'), limit(40))
       : query(collection(db, 'stages'), where('enabled', '==', true), limit(40));
-    return onSnapshot(
+    const applyStages = (docs: Array<{ id: string; data: () => unknown }>) => {
+      if (!alive) return;
+      received = true;
+      const list = docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestStage, 'id'>) }))
+        .sort((a, b) => a.order - b.order);
+      setStages(list);
+    };
+    const fallbackFetch = () => {
+      if (!alive || received) return;
+      getDocs(q)
+        .then((snap) => applyStages(snap.docs))
+        .catch((err) => console.error('Stages fallback read error:', err));
+    };
+    const timer = window.setTimeout(fallbackFetch, 4000);
+    const unsub = onSnapshot(
       q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestStage, 'id'>) }))
-          .sort((a, b) => a.order - b.order);
-        setStages(list);
-      },
-      (err) => console.error('Stages listener error:', err)
+      (snap) => applyStages(snap.docs),
+      (err) => {
+        console.error('Stages listener error:', err);
+        fallbackFetch();
+      }
     );
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+      unsub();
+    };
   }, [authReady, isAdmin]);
 
   const activeStage = useMemo(
