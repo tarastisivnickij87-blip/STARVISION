@@ -21,6 +21,43 @@ import { TelegramFeedView } from './components/minimal/TelegramFeedView';
 import { VotingView } from './components/minimal/VotingView';
 import { WorldMapView } from './components/minimal/WorldMapView';
 
+const KNOWN_PATH_TABS: Record<string, NavTab> = {
+  home: 'home',
+  map: 'map',
+  archive: 'archive',
+  countries: 'countries',
+  profiles: 'profiles',
+  records: 'records',
+  extras: 'extras',
+  telegram: 'telegram',
+  news: 'telegram',
+  voting: 'voting',
+  results: 'results',
+  leaderboard: 'results',
+  admin: 'admin',
+};
+
+function resolveInitialTab(): NavTab {
+  try {
+    const rawPath = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '').toLowerCase();
+    const firstSegment = rawPath.split('/')[0] || '';
+    if (firstSegment && firstSegment !== 'index.html' && KNOWN_PATH_TABS[firstSegment]) {
+      return KNOWN_PATH_TABS[firstSegment];
+    }
+    const rawHash = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
+    if (rawHash && KNOWN_PATH_TABS[rawHash]) {
+      return KNOWN_PATH_TABS[rawHash];
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('post')) {
+      return 'telegram';
+    }
+  } catch {
+    // ignore location parsing errors
+  }
+  return 'home';
+}
+
 export default function App() {
   const {
     authReady,
@@ -38,15 +75,25 @@ export default function App() {
   } = useFirebase();
   const { t } = useI18n();
   const [is404, setIs404] = useState<boolean>(() => {
-    const p = window.location.pathname || '/';
-    const h = window.location.hash || '';
-    return (p !== '/' && p !== '/index.html') || h === '#/404';
+    try {
+      return (window.location.hash || '') === '#/404';
+    } catch {
+      return false;
+    }
   });
   const [presentationMode, setPresentationMode] = useState(false);
-  const [tab, setTab] = useState<NavTab>('home');
+  const [tab, setTab] = useState<NavTab>(() => resolveInitialTab());
   const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('duplicates');
   const [adminSection, setAdminSection] = useState<AdminSection>('users');
   const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(null);
+  const [selectedNewsPostId, setSelectedNewsPostId] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('post') || null;
+    } catch {
+      return null;
+    }
+  });
   const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(null);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -208,9 +255,27 @@ export default function App() {
       setExtrasSubTab(nextExtrasSub);
     }
     if (next !== 'archive') setLinkedArchiveId(null);
+    if (next !== 'telegram') {
+      setSelectedNewsPostId(null);
+    } else if (!nextExtrasSub) {
+      setSelectedNewsPostId(null);
+    }
     if (next !== 'countries' && next !== 'map') {
       applyCountryFlagGlow(null);
     }
+    if (mobileMenu) {
+      pendingScrollTopRef.current = true;
+      setMobileMenu(false);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const openNewsPost = (postId: string) => {
+    setIs404(false);
+    setSelectedNewsPostId(postId);
+    setTab('telegram');
+    applyCountryFlagGlow(null);
     if (mobileMenu) {
       pendingScrollTopRef.current = true;
       setMobileMenu(false);
@@ -281,7 +346,7 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[var(--bg)] flex items-center justify-center p-6">
+      <div className="relative min-h-screen bg-[var(--bg)] flex items-center justify-center p-6 overflow-hidden">
         <div className="sv-ambient-canvas" aria-hidden="true" />
         <div className="relative z-10 text-center space-y-3">
           <StarVisionLogo size="lg" />
@@ -293,46 +358,42 @@ export default function App() {
 
   return (
     <div className="relative min-h-screen flex flex-col bg-[var(--bg)] text-[var(--ink)] transition-colors duration-300">
-      {/* Lightweight static season banner palette backdrop (zero blur/decode lag) */}
-      {showSeasonBackdrop && (
-        <div
-          className="fixed inset-0 z-0 pointer-events-none transition-opacity duration-300"
-          style={{
-            backgroundImage: seasonBackdropUrl
-              ? `${seasonBackdropGradient}, url("${seasonBackdropUrl}")`
-              : seasonBackdropGradient,
-            backgroundSize: 'cover',
-            backgroundPosition: 'center',
-            opacity: seasonBackdropUrl ? 0.52 : 0.9,
-          }}
-          aria-hidden="true"
-        />
-      )}
+      {/* Single 100lvh fixed backdrop container so Android Chrome URL bar resizing never shifts or re-rasterizes Liquid Glass */}
+      <div className="sv-fixed-backdrop" aria-hidden="true">
+        {showSeasonBackdrop && (
+          <div
+            className="absolute inset-0 transition-opacity duration-300"
+            style={{
+              backgroundImage: seasonBackdropUrl
+                ? `${seasonBackdropGradient}, url("${seasonBackdropUrl}")`
+                : seasonBackdropGradient,
+              backgroundSize: 'cover',
+              backgroundPosition: 'center',
+              opacity: seasonBackdropUrl ? 0.52 : 0.9,
+            }}
+          />
+        )}
 
-      {/* Custom admin background photo (saved globally in Firestore) */}
-      {showCustomBackdrop && (
-        <div
-          className="sv-design-photo sv-design-photo-live"
-          style={{
-            backgroundImage: `url("${customBgUrl}")`,
-            filter: `blur(${effectiveAppearance.bgBlur}px) saturate(125%)`,
-            opacity: effectiveAppearance.bgOpacity,
-          }}
-          aria-hidden="true"
-        />
-      )}
+        {showCustomBackdrop && (
+          <div
+            className="sv-design-photo sv-design-photo-live"
+            style={{
+              backgroundImage: `url("${customBgUrl}")`,
+              filter: `blur(${effectiveAppearance.bgBlur}px) saturate(125%)`,
+              opacity: effectiveAppearance.bgOpacity,
+            }}
+          />
+        )}
 
-      {/* Fallback blurred /new Design background layer when set in Telegram */}
-      {showTelegramBackdrop && telegramDesign?.imageUrl && (
-        <div
-          className="sv-design-photo sv-design-photo-live"
-          style={{ backgroundImage: `url("${telegramDesign.imageUrl}")` }}
-          aria-hidden="true"
-        />
-      )}
+        {showTelegramBackdrop && telegramDesign?.imageUrl && (
+          <div
+            className="sv-design-photo sv-design-photo-live"
+            style={{ backgroundImage: `url("${telegramDesign.imageUrl}")` }}
+          />
+        )}
 
-      {/* Ambient gradient canvas refracted by Liquid Glass surfaces */}
-      <div className="sv-ambient-canvas" aria-hidden="true" />
+        <div className="sv-ambient-canvas" />
+      </div>
 
       {/* Strict 3-zone single-row fixed header (hidden in Presentation Mode) */}
       {!presentationMode && (
@@ -548,6 +609,7 @@ export default function App() {
           {tab === 'home' && (
             <OverviewView
               onNavigate={navigate}
+              onOpenNewsPost={openNewsPost}
               onSignIn={handleSignIn}
               onOpenTheme={() => openAdminSection('theme')}
               onOpenTelegramAdmin={() => openAdminSection('telegram')}
@@ -555,7 +617,13 @@ export default function App() {
               onOpenFactsAdmin={() => openAdminSection('facts')}
             />
           )}
-          {tab === 'telegram' && <TelegramFeedView notify={notify} />}
+          {tab === 'telegram' && (
+            <TelegramFeedView
+              initialPostId={selectedNewsPostId}
+              onClearInitialPost={() => setSelectedNewsPostId(null)}
+              notify={notify}
+            />
+          )}
           {tab === 'map' && (
             <WorldMapView
               onOpenArchive={openArchiveEdition}
@@ -693,6 +761,13 @@ export default function App() {
               className="hover:text-[var(--ink)] cursor-pointer"
             >
               Інтерактив
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('voting')}
+              className="hover:text-[var(--ink)] cursor-pointer"
+            >
+              Голосування
             </button>
             {user && (
               <button

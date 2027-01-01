@@ -975,79 +975,243 @@ export function AdminPanelView({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <div className="text-xs font-medium text-[var(--ink-secondary)]">
-                    Закріплені країни ({userDraft.assignedCountryIds.length})
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {countries.length === 0 ? (
-                      <span className="text-xs text-[var(--ink-muted)]">
-                        Спочатку додайте країни у розділі «Країни та журі».
-                      </span>
-                    ) : (
-                      countries.map((c) => {
-                        const picked = userDraft.assignedCountryIds.includes(c.id);
-                        return (
-                          <button
-                            key={c.id}
-                            type="button"
-                            onClick={() =>
-                              setUserDraft((prev) => ({
-                                ...prev,
-                                assignedCountryIds: picked
-                                  ? prev.assignedCountryIds.filter((id) => id !== c.id)
-                                  : [...prev.assignedCountryIds, c.id],
-                              }))
-                            }
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
-                              picked
-                                ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
-                                : 'bg-[var(--surface)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
-                            }`}
-                          >
-                            <CountryFlag code={c.code} size="sm" />
-                            {c.code}
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
+                <div className="space-y-2.5">
+                  {(() => {
+                    const currentIds = new Set(countries.map((c) => c.id));
+                    const orphanedAssigned = userDraft.assignedCountryIds.filter(
+                      (id) => !currentIds.has(id)
+                    );
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-medium text-[var(--ink-secondary)]">
+                            Закріплені країни ({userDraft.assignedCountryIds.length})
+                          </div>
+                          {userDraft.assignedCountryIds.length > 0 && (
+                            <div className="flex items-center gap-2">
+                              {orphanedAssigned.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setUserDraft((prev) => ({
+                                      ...prev,
+                                      assignedCountryIds: prev.assignedCountryIds.filter((id) =>
+                                        currentIds.has(id)
+                                      ),
+                                    }))
+                                  }
+                                  className="text-[11px] font-semibold text-[var(--warn)] hover:underline cursor-pointer"
+                                >
+                                  Прибрати застарілі ({orphanedAssigned.length})
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setUserDraft((prev) => ({
+                                    ...prev,
+                                    assignedCountryIds: [],
+                                  }))
+                                }
+                                className="text-[11px] font-semibold text-[var(--danger)] hover:underline cursor-pointer"
+                              >
+                                Очистити всі
+                              </button>
+                            </div>
+                          )}
+                        </div>
+
+                        {userDraft.assignedCountryIds.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-2.5">
+                            {userDraft.assignedCountryIds.map((cid) => {
+                              const found = countries.find((c) => c.id === cid);
+                              return (
+                                <span
+                                  key={`sel_assigned_${cid}`}
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-semibold ${
+                                    found
+                                      ? 'bg-[var(--surface)] text-[var(--ink)] border-[var(--border-strong)]'
+                                      : 'bg-[var(--danger-bg)] text-[var(--danger)] border-[var(--danger-border)]'
+                                  }`}
+                                >
+                                  <CountryFlag code={found?.code || cid.toUpperCase()} size="sm" />
+                                  <span>{found ? `${found.nameUk} (${found.code})` : cid.toUpperCase()}</span>
+                                  {!found && (
+                                    <span className="text-[10px] opacity-85">· стара</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setUserDraft((prev) => ({
+                                        ...prev,
+                                        assignedCountryIds: prev.assignedCountryIds.filter(
+                                          (id) => id !== cid
+                                        ),
+                                      }))
+                                    }
+                                    className="ml-0.5 p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                                    title="Видалити цю країну з профілю"
+                                    aria-label={`Видалити ${found?.nameUk || cid}`}
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        <div className="flex flex-wrap gap-2">
+                          {countries.length === 0 ? (
+                            <span className="text-xs text-[var(--ink-muted)]">
+                              Спочатку додайте країни у розділі «Країни та журі».
+                            </span>
+                          ) : (
+                            countries.map((c) => {
+                              const picked = userDraft.assignedCountryIds.includes(c.id);
+                              return (
+                                <button
+                                  key={c.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setUserDraft((prev) => ({
+                                      ...prev,
+                                      assignedCountryIds: picked
+                                        ? prev.assignedCountryIds.filter((id) => id !== c.id)
+                                        : [...prev.assignedCountryIds, c.id],
+                                    }))
+                                  }
+                                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer ${
+                                    picked
+                                      ? 'bg-[var(--accent)] text-[var(--accent-ink)] border-[var(--accent)]'
+                                      : 'bg-[var(--surface)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
+                                  }`}
+                                >
+                                  <CountryFlag code={c.code} size="sm" />
+                                  {c.code}
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
-                <div className="space-y-2 pt-3 border-t border-[var(--border)]">
-                  <div className="text-xs font-semibold text-[var(--danger)]">
-                    Заборонені країни для голосування журі ({userDraft.blockedCountryIds.length})
-                  </div>
-                  <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
-                    Оберіть країни, за які це журі НЕ зможе голосувати (додатково до власної країни).
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    {countries.map((c) => {
-                      const blocked = userDraft.blockedCountryIds.includes(c.id);
-                      return (
-                        <button
-                          key={`blk_${c.id}`}
-                          type="button"
-                          onClick={() =>
-                            setUserDraft((prev) => ({
-                              ...prev,
-                              blockedCountryIds: blocked
-                                ? prev.blockedCountryIds.filter((id) => id !== c.id)
-                                : [...prev.blockedCountryIds, c.id],
-                            }))
-                          }
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
-                            blocked
-                              ? 'bg-[var(--danger)] text-white border-[var(--danger)]'
-                              : 'bg-[var(--surface)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--danger)]'
-                          }`}
-                        >
-                          <CountryFlag code={c.code} size="sm" />
-                          {c.code}
-                        </button>
-                      );
-                    })}
-                  </div>
+                <div className="space-y-2.5 pt-3 border-t border-[var(--border)]">
+                  {(() => {
+                    const currentIds = new Set(countries.map((c) => c.id));
+                    const orphanedBlocked = userDraft.blockedCountryIds.filter(
+                      (id) => !currentIds.has(id)
+                    );
+                    return (
+                      <>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="text-xs font-semibold text-[var(--danger)]">
+                            Заборонені країни для голосування журі ({userDraft.blockedCountryIds.length})
+                          </div>
+                          {userDraft.blockedCountryIds.length > 0 && (
+                            <div className="flex items-center gap-2">
+                              {orphanedBlocked.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setUserDraft((prev) => ({
+                                      ...prev,
+                                      blockedCountryIds: prev.blockedCountryIds.filter((id) =>
+                                        currentIds.has(id)
+                                      ),
+                                    }))
+                                  }
+                                  className="text-[11px] font-semibold text-[var(--warn)] hover:underline cursor-pointer"
+                                >
+                                  Прибрати застарілі ({orphanedBlocked.length})
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setUserDraft((prev) => ({
+                                    ...prev,
+                                    blockedCountryIds: [],
+                                  }))
+                                }
+                                className="text-[11px] font-semibold text-[var(--danger)] hover:underline cursor-pointer"
+                              >
+                                Очистити всі
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[var(--ink-muted)] leading-relaxed">
+                          Оберіть країни, за які це журі НЕ зможе голосувати (додатково до власної країни).
+                        </p>
+                        {userDraft.blockedCountryIds.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 rounded-xl border border-[var(--danger-border)] bg-[var(--danger-bg)] p-2.5">
+                            {userDraft.blockedCountryIds.map((cid) => {
+                              const found = countries.find((c) => c.id === cid);
+                              return (
+                                <span
+                                  key={`sel_blk_${cid}`}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--danger-border)] bg-[var(--surface)] text-[var(--danger)] px-2 py-1 text-xs font-semibold"
+                                >
+                                  <CountryFlag code={found?.code || cid.toUpperCase()} size="sm" />
+                                  <span>{found ? `${found.nameUk} (${found.code})` : cid.toUpperCase()}</span>
+                                  {!found && (
+                                    <span className="text-[10px] opacity-85">· стара</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setUserDraft((prev) => ({
+                                        ...prev,
+                                        blockedCountryIds: prev.blockedCountryIds.filter(
+                                          (id) => id !== cid
+                                        ),
+                                      }))
+                                    }
+                                    className="ml-0.5 p-0.5 rounded hover:bg-black/10 cursor-pointer"
+                                    title="Прибрати зі списку заборонених"
+                                    aria-label={`Прибрати ${found?.nameUk || cid}`}
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                          {countries.map((c) => {
+                            const blocked = userDraft.blockedCountryIds.includes(c.id);
+                            return (
+                              <button
+                                key={`blk_${c.id}`}
+                                type="button"
+                                onClick={() =>
+                                  setUserDraft((prev) => ({
+                                    ...prev,
+                                    blockedCountryIds: blocked
+                                      ? prev.blockedCountryIds.filter((id) => id !== c.id)
+                                      : [...prev.blockedCountryIds, c.id],
+                                  }))
+                                }
+                                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
+                                  blocked
+                                    ? 'bg-[var(--danger)] text-white border-[var(--danger)]'
+                                    : 'bg-[var(--surface)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--danger)]'
+                                }`}
+                              >
+                                <CountryFlag code={c.code} size="sm" />
+                                {c.code}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex items-center justify-between pt-3 border-t border-[var(--border)]">

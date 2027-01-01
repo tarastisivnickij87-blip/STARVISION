@@ -97,7 +97,32 @@ export async function testConnection(): Promise<void> {
 }
 
 export async function signInWithGoogle() {
-  return signInWithPopup(auth, googleProvider);
+  try {
+    return await signInWithPopup(auth, googleProvider);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code || '')
+        : '';
+    if (
+      code === 'auth/popup-blocked' ||
+      code === 'auth/operation-not-supported-in-this-environment'
+    ) {
+      throw new Error(
+        'Браузер заблокував вікно входу. Відкрийте посилання у Chrome або Safari (не у вбудованому браузері Telegram/TikTok).'
+      );
+    }
+    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+      throw new Error('Вікно входу закрито до завершення.');
+    }
+    if (code === 'auth/unauthorized-domain') {
+      throw new Error('Цей домен ще не доданий до дозволених у Firebase Auth.');
+    }
+    if (code === 'auth/network-request-failed') {
+      throw new Error('Помилка мережі. Перевірте інтернет-з’єднання і спробуйте ще раз.');
+    }
+    throw err;
+  }
 }
 
 export async function signOutAccount() {

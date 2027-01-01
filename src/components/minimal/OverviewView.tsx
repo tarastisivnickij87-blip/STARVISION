@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Globe, Globe2, Newspaper, Palette, Plus, Radio, RefreshCw, Sparkles, Table2, Trophy, Users } from 'lucide-react';
+import { ArrowRight, Globe, Globe2, Newspaper, Palette, Plus, Radio, RefreshCw, Sparkles, Table2, Trophy, Users, Vote } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { computeSeasonFacts, getFreshnessBadge } from '../../lib/contestAwards';
 import { useI18n } from '../../lib/i18n';
@@ -23,6 +23,7 @@ export type NavTab =
 
 interface OverviewViewProps {
   onNavigate: (tab: NavTab, extrasSubTab?: ExtrasSubTab) => void;
+  onOpenNewsPost?: (postId: string) => void;
   onSignIn: () => void;
   onOpenTheme: () => void;
   onOpenTelegramAdmin?: () => void;
@@ -77,6 +78,7 @@ function getTelegramPreview(post: TelegramPost): { headline: string; body: strin
 
 export function OverviewView({
   onNavigate,
+  onOpenNewsPost,
   onSignIn,
   onOpenTheme,
   onOpenTelegramAdmin,
@@ -98,7 +100,7 @@ export function OverviewView({
   } = useFirebase();
   const { t } = useI18n();
 
-  const topNews = useMemo(() => telegramPosts.slice(0, 10), [telegramPosts]);
+  const topNews = useMemo(() => telegramPosts.slice(0, 18), [telegramPosts]);
 
   const seasonFacts = useMemo(() => {
     const jurySubmittedCount = countries.filter(
@@ -195,8 +197,8 @@ export function OverviewView({
           </div>
         </div>
 
-        <div className="lg:col-span-5 sv-stagger-4 flex flex-col">
-          <div className="min-card flex-1 p-5 sm:p-6 flex flex-col justify-between gap-4">
+        <div className="lg:col-span-5 flex flex-col">
+          <div className="min-card sv-card-enter flex-1 p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
                 <Newspaper className="w-4 h-4 text-[var(--accent)]" />
@@ -217,7 +219,7 @@ export function OverviewView({
                 Поки що немає публікацій у Telegram. Щойно з’являться нові дописи в каналі, вони автоматично відобразяться тут.
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border)] flex-1">
+              <div className="divide-y divide-[var(--border)] flex-1 lg:max-h-[820px] lg:overflow-y-auto lg:min-scroll lg:pr-1">
                 {topNews.map((post) => {
                   const fresh = getFreshnessBadge(post.publishedAt, post.editedAt || post.publishedAt);
                   const preview = getTelegramPreview(post);
@@ -225,24 +227,28 @@ export function OverviewView({
                     <button
                       key={post.id}
                       type="button"
-                      onClick={() => onNavigate('telegram')}
-                      className="w-full text-left py-3 first:pt-1.5 last:pb-1.5 space-y-1 group cursor-pointer"
+                      onClick={() =>
+                        onOpenNewsPost ? onOpenNewsPost(post.id) : onNavigate('telegram')
+                      }
+                      className="w-full text-left py-3.5 sm:py-4 px-2.5 -mx-2.5 rounded-xl hover:bg-[var(--surface-muted)] transition-colors space-y-1.5 group cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2.5">
-                        <span className="text-[15px] sm:text-base font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate inline-flex items-center gap-1.5 min-w-0">
-                          <span className="truncate">{preview.headline}</span>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="text-[15px] sm:text-base font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors leading-snug line-clamp-2 flex-1 min-w-0">
+                          {preview.headline}
+                        </div>
+                        <div className="flex flex-col items-end gap-1 shrink-0 pt-0.5">
+                          <span className="text-[11px] sm:text-xs font-tabular text-[var(--ink-muted)] whitespace-nowrap">
+                            {formatTelegramPostDate(post.publishedAt)}
+                          </span>
                           {fresh && (
-                            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                            <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] whitespace-nowrap">
                               {fresh === 'new' ? t('badge.new') : t('badge.updated')}
                             </span>
                           )}
-                        </span>
-                        <span className="text-xs font-tabular text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
-                          {formatTelegramPostDate(post.publishedAt)}
-                        </span>
+                        </div>
                       </div>
                       {preview.body && (
-                        <p className="text-xs sm:text-[13px] text-[var(--ink-secondary)] line-clamp-2 leading-relaxed">
+                        <p className="text-[13px] sm:text-sm text-[var(--ink-secondary)] line-clamp-3 leading-relaxed">
                           {preview.body}
                         </p>
                       )}
@@ -412,6 +418,23 @@ export function OverviewView({
             </div>
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
               Куратори країн, журі й учасники: улюблені країни, контакти та ролі в конкурсі.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('voting')}
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Vote className="w-5 h-5 text-[var(--accent)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              Голосування
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Бали журі та телеголосування глядачів за етапами поточного сезону.
             </p>
           </button>
 

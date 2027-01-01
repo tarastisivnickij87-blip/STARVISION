@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { computeUserAwards } from '../../lib/contestAwards';
-import { updateOwnProfile } from '../../lib/firestoreService';
+import { adminUpdateUserRole, updateOwnProfile } from '../../lib/firestoreService';
 import {
   AppUserRole,
   computeFirestoreLeaderboard,
@@ -79,6 +79,7 @@ export function ProfilesView({
   const [selectedUser, setSelectedUser] = useState<UserPublicProfile | null>(null);
   const [editingOwn, setEditingOwn] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [updatingAssigned, setUpdatingAssigned] = useState(false);
 
   const [form, setForm] = useState({
     displayName: '',
@@ -107,6 +108,40 @@ export function ProfilesView({
       onClearSelected?.();
     }
   }, [initialSelectedUid, directoryUsers, onClearSelected]);
+
+  useEffect(() => {
+    if (!selectedUser) return;
+    const latest = directoryUsers.find((u) => u.uid === selectedUser.uid);
+    if (latest && latest !== selectedUser) {
+      setSelectedUser(latest);
+    }
+  }, [directoryUsers, selectedUser]);
+
+  const handleUpdateAssignedCountries = async (target: UserPublicProfile, nextIds: string[]) => {
+    if (!isAdmin || updatingAssigned) return;
+    setUpdatingAssigned(true);
+    try {
+      await adminUpdateUserRole(target.uid, {
+        role: target.role,
+        assignedCountryIds: nextIds,
+        blockedCountryIds: target.blockedCountryIds || [],
+        active: target.active !== false,
+        notes: target.notes || '',
+      });
+      setSelectedUser((prev) =>
+        prev && prev.uid === target.uid ? { ...prev, assignedCountryIds: nextIds } : prev
+      );
+      notify('success', 'Оновлено', 'Список закріплених країн у профілі оновлено.');
+    } catch (err) {
+      notify(
+        'error',
+        'Помилка',
+        err instanceof Error ? err.message : 'Не вдалося оновити країни профілю.'
+      );
+    } finally {
+      setUpdatingAssigned(false);
+    }
+  };
 
   useEffect(() => {
     if (!selectedUser) return;
@@ -705,48 +740,107 @@ export function ProfilesView({
               )}
 
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-[var(--ink-muted)]">
-                  Закріплені країни ({selectedUser.assignedCountryIds.length})
-                </div>
-                {selectedUser.assignedCountryIds.length === 0 ? (
-                  <p className="text-xs text-[var(--ink-muted)]">
-                    Поки немає закріплених країн у поточному сезоні.
-                  </p>
-                ) : (
-                  <div className="space-y-2">
-                    {selectedUser.assignedCountryIds.map((cid) => {
-                      const c = countryById.get(cid);
-                      const voted = votedCountryIds.has(cid);
-                      return (
-                        <div
-                          key={cid}
-                          className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <CountryFlag code={c?.code || cid.toUpperCase()} size="sm" />
-                            <div className="min-w-0">
-                              <div className="font-semibold text-[var(--ink)] truncate">
-                                {c?.nameUk || cid.toUpperCase()}
-                              </div>
-                              {c && (
-                                <div className="text-[var(--ink-muted)] truncate">
-                                  {c.artist} · «{c.songTitle}»
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                          <span
-                            className={`shrink-0 font-semibold ${
-                              voted ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
-                            }`}
-                          >
-                            {voted ? 'Журі подано' : 'Очікується'}
-                          </span>
+                {(() => {
+                  const outdatedIds = selectedUser.assignedCountryIds.filter(
+                    (cid) => !countryById.has(cid)
+                  );
+                  return (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-semibold text-[var(--ink-muted)]">
+                          Закріплені країни ({selectedUser.assignedCountryIds.length})
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                        {isAdmin && outdatedIds.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={updatingAssigned}
+                            onClick={() =>
+                              handleUpdateAssignedCountries(
+                                selectedUser,
+                                selectedUser.assignedCountryIds.filter((cid) =>
+                                  countryById.has(cid)
+                                )
+                              )
+                            }
+                            className="text-[11px] font-semibold text-[var(--danger)] hover:underline cursor-pointer disabled:opacity-50"
+                          >
+                            Прибрати застарілі ({outdatedIds.length})
+                          </button>
+                        )}
+                      </div>
+                      {selectedUser.assignedCountryIds.length === 0 ? (
+                        <p className="text-xs text-[var(--ink-muted)]">
+                          Поки немає закріплених країн у поточному сезоні.
+                        </p>
+                      ) : (
+                        <div className="space-y-2">
+                          {selectedUser.assignedCountryIds.map((cid) => {
+                            const c = countryById.get(cid);
+                            const voted = votedCountryIds.has(cid);
+                            return (
+                              <div
+                                key={cid}
+                                className={`rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs ${
+                                  c
+                                    ? 'border-[var(--border)] bg-[var(--surface-muted)]'
+                                    : 'border-[var(--danger-border)] bg-[var(--danger-bg)]'
+                                }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <CountryFlag code={c?.code || cid.toUpperCase()} size="sm" />
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-[var(--ink)] truncate">
+                                      {c?.nameUk || cid.toUpperCase()}
+                                    </div>
+                                    {c ? (
+                                      <div className="text-[var(--ink-muted)] truncate">
+                                        {c.artist} · «{c.songTitle}»
+                                      </div>
+                                    ) : (
+                                      <div className="text-[11px] font-semibold text-[var(--danger)]">
+                                        Стара або видалена країна
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  {c && (
+                                    <span
+                                      className={`font-semibold ${
+                                        voted ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
+                                      }`}
+                                    >
+                                      {voted ? 'Журі подано' : 'Очікується'}
+                                    </span>
+                                  )}
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      disabled={updatingAssigned}
+                                      onClick={() =>
+                                        handleUpdateAssignedCountries(
+                                          selectedUser,
+                                          selectedUser.assignedCountryIds.filter(
+                                            (id) => id !== cid
+                                          )
+                                        )
+                                      }
+                                      className="p-1 rounded-lg border border-[var(--danger-border)] bg-[var(--surface)] text-[var(--danger)] hover:bg-[var(--danger-bg)] cursor-pointer disabled:opacity-50"
+                                      title="Видалити цю країну з профілю"
+                                      aria-label={`Видалити ${c?.nameUk || cid} з профілю`}
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
 
               {isAdmin && selectedUser.notes && (

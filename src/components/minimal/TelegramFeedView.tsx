@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Download,
   ExternalLink,
   Film,
@@ -22,6 +23,8 @@ import { CountryFlag } from '../CountryFlag';
 type FeedFilter = 'all' | 'photo' | 'video' | 'audio' | 'links';
 
 interface TelegramFeedViewProps {
+  initialPostId?: string | null;
+  onClearInitialPost?: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -175,7 +178,11 @@ function MediaGrid({
   );
 }
 
-export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
+export function TelegramFeedView({
+  initialPostId,
+  onClearInitialPost,
+  notify,
+}: TelegramFeedViewProps) {
   const {
     telegramPosts,
     telegramSongs,
@@ -201,6 +208,27 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FeedFilter>('all');
   const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null);
+  const [focusedPostId, setFocusedPostId] = useState<string | null>(initialPostId || null);
+
+  useEffect(() => {
+    setFocusedPostId(initialPostId || null);
+  }, [initialPostId]);
+
+  const focusedPost = useMemo(() => {
+    if (!focusedPostId) return null;
+    return telegramPosts.find((p) => p.id === focusedPostId) || null;
+  }, [focusedPostId, telegramPosts]);
+
+  const openSinglePost = (postId: string) => {
+    setFocusedPostId(postId);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const showAllPosts = () => {
+    setFocusedPostId(null);
+    onClearInitialPost?.();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   useEffect(() => {
     if (!lightbox) return;
@@ -286,8 +314,164 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
 
   const syncProgressPct = Math.round(((60 - secondsLeft) / 60) * 100);
 
+  if (focusedPostId) {
+    return (
+      <div className="max-w-3xl mx-auto space-y-5 pb-16">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={showAllPosts}
+            className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            <span>Усі новини</span>
+          </button>
+
+          {focusedPost?.postUrl && (
+            <a
+              href={focusedPost.postUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap shrink-0"
+            >
+              <span>Відкрити в Telegram</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
+        </div>
+
+        {telegramLoading && !focusedPost ? (
+          <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
+            Завантаження новини...
+          </div>
+        ) : !focusedPost ? (
+          <div className="min-card p-8 sm:p-10 text-center space-y-4">
+            <p className="text-sm font-bold text-[var(--ink)]">
+              Цю новину не знайдено або її вже видалено.
+            </p>
+            <button
+              type="button"
+              onClick={showAllPosts}
+              className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Переглянути усі новини</span>
+            </button>
+          </div>
+        ) : (
+          <article className="min-card p-5 sm:p-8 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] border-b border-[var(--border)] pb-3.5">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="font-display font-bold text-[var(--ink)]">
+                  {telegramStatus.channelTitle || 'Новини'}
+                </span>
+                {focusedPost.channelUsername && (
+                  <span className="font-mono text-[11px]">@{focusedPost.channelUsername}</span>
+                )}
+                <span>·</span>
+                <time className="font-tabular" dateTime={focusedPost.publishedAt}>
+                  {formatPostDate(focusedPost.publishedAt)}
+                </time>
+                {focusedPost.editedAt && (
+                  <>
+                    <span>·</span>
+                    <span className="italic">оновлено</span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {focusedPost.text && (
+              <div className="text-[15px] sm:text-base text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words">
+                {renderSafeLinkedText(focusedPost.text)}
+              </div>
+            )}
+
+            <MediaGrid
+              media={focusedPost.media}
+              onOpenImage={(url, alt) => setLightbox({ url, alt })}
+            />
+
+            {songByMessageId.has(focusedPost.messageId) && (() => {
+              const song = songByMessageId.get(focusedPost.messageId)!;
+              return (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs text-[var(--ink)]">
+                  <Music className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                  <span className="font-semibold">Учасник сезону:</span>
+                  {song.countryCode && song.countryCode !== 'XX' && (
+                    <CountryFlag code={song.countryCode} size="sm" />
+                  )}
+                  <span>
+                    {song.countryNameUk && `${song.countryNameUk} — `}
+                    <strong>{song.artist}</strong> · «{song.songTitle}»
+                  </span>
+                </div>
+              );
+            })()}
+
+            {focusedPost.links.length > 0 && (
+              <div className="pt-1 flex flex-wrap gap-2">
+                {focusedPost.links.map((link) => (
+                  <a
+                    key={link.url}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs max-w-full"
+                  >
+                    <Link2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                    <span className="truncate max-w-[260px]">{link.label}</span>
+                  </a>
+                ))}
+              </div>
+            )}
+
+            <div className="pt-4 border-t border-[var(--border)] flex justify-start">
+              <button
+                type="button"
+                onClick={showAllPosts}
+                className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs font-bold cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>Повернутися до усіх новин</span>
+              </button>
+            </div>
+          </article>
+        )}
+
+        {lightbox &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <div
+              className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+              onClick={() => setLightbox(null)}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Перегляд зображення"
+            >
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+                aria-label="Закрити"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <img
+                src={lightbox.url}
+                alt={lightbox.alt}
+                onClick={(e) => e.stopPropagation()}
+                className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
+              />
+            </div>,
+            document.body
+          )}
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-6 pb-16 sv-view-enter">
+    <div className="space-y-6 pb-16">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left Sticky Live Broadcast Control Column */}
         <aside className="lg:col-span-4 lg:sticky lg:top-24 space-y-4">
@@ -505,11 +689,10 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
             </div>
           ) : (
             <div className="space-y-4">
-              {filteredPosts.map((post, idx) => (
+              {filteredPosts.map((post) => (
                 <article
                   key={post.id}
-                  className="min-card sv-feed-item p-5 sm:p-6 space-y-4"
-                  style={{ animationDelay: `${Math.min(idx * 40, 240)}ms` }}
+                  className="min-card p-5 sm:p-6 space-y-4"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] border-b border-[var(--border)] pb-3">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -531,17 +714,26 @@ export function TelegramFeedView({ notify }: TelegramFeedViewProps) {
                       )}
                     </div>
 
-                    {post.postUrl && (
-                      <a
-                        href={post.postUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-semibold whitespace-nowrap shrink-0"
+                    <div className="flex items-center gap-3 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => openSinglePost(post.id)}
+                        className="text-[var(--ink-secondary)] hover:text-[var(--accent)] font-semibold whitespace-nowrap cursor-pointer"
                       >
-                        <span>Перейти до допису</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
+                        Окремо
+                      </button>
+                      {post.postUrl && (
+                        <a
+                          href={post.postUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-semibold whitespace-nowrap shrink-0"
+                        >
+                          <span>Telegram</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
                   </div>
 
                   {post.text && (

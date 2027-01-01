@@ -1,4 +1,4 @@
-import { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useScrollReveal } from '../lib/useScrollReveal';
 
 interface ScrollRevealProps {
@@ -9,12 +9,17 @@ interface ScrollRevealProps {
 
 export function ScrollReveal({ children, className = '', delayMs = 0 }: ScrollRevealProps) {
   const reveal = useScrollReveal<HTMLDivElement>();
+  const style =
+    delayMs > 0
+      ? ({ '--sv-reveal-delay': `${delayMs}ms` } as CSSProperties)
+      : undefined;
 
   return (
     <div
       ref={reveal.ref}
-      className={`${reveal.className} ${className}`.trim()}
-      style={delayMs > 0 ? { transitionDelay: `${delayMs}ms` } : undefined}
+      data-reveal={reveal.visible ? 'visible' : 'pending'}
+      className={`sv-reveal-root ${className}`.trim()}
+      style={style}
     >
       {children}
     </div>

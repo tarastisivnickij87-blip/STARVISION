@@ -347,7 +347,7 @@ export function MyVibePanel({
         vibeSalt * 11 +
         matchOffset * 5
     );
-    const count = Math.min(3, targetPool.length);
+    const count = Math.min(2, targetPool.length);
     const picked: VibeEntryCandidate[] = [];
     let step = 0;
     while (picked.length < count && step < targetPool.length * 2) {
@@ -646,7 +646,7 @@ export function MyVibePanel({
                     </div>
                   </div>
 
-                  {/* Top-3 Musical Matches */}
+                  {/* Top-2 Musical Matches */}
                   {vibeMatches.length > 0 && (
                     <div className="pt-2 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">

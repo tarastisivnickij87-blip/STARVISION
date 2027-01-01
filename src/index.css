@@ -60,7 +60,7 @@
     min-height: 100vh;
     background-color: var(--bg);
     color: var(--ink);
-    overflow-x: hidden;
+    overflow-x: clip;
     font-weight: 600;
   }
 
@@ -126,14 +126,22 @@
   }
 }
 
-.sv-ambient-canvas {
+.sv-fixed-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100lvh;
   z-index: 0;
   pointer-events: none;
-  contain: strict;
-  transform: translateZ(0);
-  will-change: transform;
+  overflow: hidden;
+}
+
+.sv-ambient-canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
   background-repeat: no-repeat;
   background-image:
     radial-gradient(
@@ -188,18 +196,14 @@ html.dark .sv-ambient-canvas {
 
 /* Custom admin background photo layer behind Liquid Glass surfaces */
 .sv-design-photo {
-  position: fixed;
-  inset: -24px;
-  z-index: 0;
+  position: absolute;
+  inset: -32px;
   pointer-events: none;
-  contain: strict;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
   filter: blur(14px) saturate(118%);
   opacity: 0.34;
-  transform: translate3d(0, 0, 0) scale(1.04);
-  will-change: transform;
   transition: opacity 320ms ease;
 }
 
@@ -224,15 +228,12 @@ html.dark .sv-design-photo {
     border-radius: 22px;
     box-shadow: var(--glass-shadow), inset 0 1px 0 var(--glass-highlight), inset 0 -1px 0 rgba(255, 255, 255, 0.14);
     transition:
-      transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      background-color 200ms ease,
       border-color 200ms ease,
       box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sv-card-perf {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 128px;
+    position: relative;
   }
 
   .sv-modal-card {
@@ -248,36 +249,38 @@ html.dark .sv-design-photo {
     overflow: hidden;
   }
 
-  .sv-glass-hover::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    background: linear-gradient(
-      115deg,
-      transparent 16%,
-      rgba(255, 255, 255, 0.24) 44%,
-      transparent 68%
-    );
-    transform: translate3d(-125%, 0, 0);
-    transition: transform 720ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
+  @media (hover: hover) and (pointer: fine) {
+    .sv-glass-hover::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background: linear-gradient(
+        115deg,
+        transparent 16%,
+        rgba(255, 255, 255, 0.24) 44%,
+        transparent 68%
+      );
+      transform: translate3d(-125%, 0, 0);
+      transition: transform 720ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
 
-  .sv-glass-hover:hover {
-    transform: translate3d(0, -6px, 0) scale(1.012);
-    border-color: color-mix(in srgb, var(--accent) 48%, var(--glass-outer-border));
-    box-shadow:
-      0 30px 60px -22px rgba(15, 23, 42, 0.38),
-      0 10px 26px -10px color-mix(in srgb, var(--accent) 34%, transparent),
-      inset 0 1px 0 var(--glass-highlight);
-  }
+    .sv-glass-hover:hover {
+      transform: translate3d(0, -5px, 0);
+      border-color: color-mix(in srgb, var(--accent) 48%, var(--glass-outer-border));
+      box-shadow:
+        0 30px 60px -22px rgba(15, 23, 42, 0.38),
+        0 10px 26px -10px color-mix(in srgb, var(--accent) 34%, transparent),
+        inset 0 1px 0 var(--glass-highlight);
+    }
 
-  .sv-glass-hover:hover::after {
-    transform: translate3d(125%, 0, 0);
+    .sv-glass-hover:hover::after {
+      transform: translate3d(125%, 0, 0);
+    }
   }
 
   .sv-glass-bar {
-    background: rgba(15, 23, 42, 0.72);
+    background: rgba(15, 23, 42, 0.76);
     backdrop-filter: blur(14px) saturate(135%);
     -webkit-backdrop-filter: blur(14px) saturate(135%);
     border-bottom: 1px solid rgba(255, 255, 255, 0.14);
@@ -285,13 +288,13 @@ html.dark .sv-design-photo {
   }
 
   html.dark .sv-glass-bar {
-    background: rgba(10, 15, 28, 0.82);
+    background: rgba(10, 15, 28, 0.84);
   }
 
   .sv-glass-footer {
     background: var(--glass-bg-strong);
-    backdrop-filter: blur(12px) saturate(130%);
-    -webkit-backdrop-filter: blur(12px) saturate(130%);
+    backdrop-filter: blur(14px) saturate(135%);
+    -webkit-backdrop-filter: blur(14px) saturate(135%);
     border-top: 1px solid var(--glass-outer-border);
     box-shadow: inset 0 1px 0 var(--glass-highlight);
   }
@@ -512,42 +515,98 @@ html.dark .sv-design-photo {
 }
 
 .sv-view-enter {
-  animation: sv-view-fade-up 460ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  /* Keep outer route wrapper free of opacity/transform so nested Liquid Glass never snaps */
+  opacity: 1;
+}
+
+.sv-card-enter {
+  animation: sv-view-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .sv-feed-item {
-  animation: sv-feed-slide-in 520ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation: sv-feed-slide-in 480ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .sv-stagger-1 {
-  animation: sv-view-fade-up 480ms cubic-bezier(0.16, 1, 0.3, 1) 40ms backwards;
+  animation: sv-view-fade-up 440ms cubic-bezier(0.22, 1, 0.36, 1) 40ms backwards;
 }
 
 .sv-stagger-2 {
-  animation: sv-view-fade-up 520ms cubic-bezier(0.16, 1, 0.3, 1) 110ms backwards;
+  animation: sv-view-fade-up 480ms cubic-bezier(0.22, 1, 0.36, 1) 100ms backwards;
 }
 
 .sv-stagger-3 {
-  animation: sv-view-fade-up 540ms cubic-bezier(0.16, 1, 0.3, 1) 190ms backwards;
+  animation: sv-view-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards;
 }
 
 .sv-stagger-4 {
-  animation: sv-view-fade-up 580ms cubic-bezier(0.16, 1, 0.3, 1) 260ms backwards;
+  animation: sv-view-fade-up 540ms cubic-bezier(0.22, 1, 0.36, 1) 220ms backwards;
+}
+
+/* Glass-safe scroll reveal: animates each .min-card directly so no parent creates a Backdrop Root */
+.sv-reveal-root[data-reveal='pending'] .min-card {
+  opacity: 0;
+  transform: translate3d(0, 26px, 0);
+}
+
+.sv-reveal-root[data-reveal='visible'] .min-card {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
+    transform 540ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
+    border-color 200ms ease,
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(2) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 45ms);
+}
+
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(3) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 90ms);
+}
+
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(4) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 135ms);
+}
+
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(5) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 180ms);
+}
+
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(6) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 225ms);
+}
+
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(7) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 270ms);
+}
+
+.sv-reveal-root:not(:has(.min-card))[data-reveal='pending'] {
+  opacity: 0;
+  transform: translate3d(0, 22px, 0);
+}
+
+.sv-reveal-root:not(:has(.min-card))[data-reveal='visible'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms);
 }
 
 .sv-reveal {
   opacity: 0;
-  transform: translate3d(0, 32px, 0) scale(0.98);
-  transition:
-    opacity 620ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 620ms cubic-bezier(0.16, 1, 0.3, 1);
-  will-change: opacity, transform;
+  transform: translate3d(0, 24px, 0);
 }
 
 .sv-reveal-visible {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1);
-  will-change: auto;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Festive Christmas animations (compositor-only, respects reduced motion) */
@@ -684,9 +743,6 @@ html[data-flag-glow='on'] .sv-ambient-canvas {
 }
 
 @media (max-width: 768px) {
-  :root {
-    --glass-blur: 6px;
-  }
   .sv-glass-hover::after {
     display: none;
   }
@@ -718,10 +774,14 @@ html[data-flag-glow='on'] .sv-ambient-canvas {
   .sv-glass-hover::after {
     display: none;
   }
-  .sv-reveal {
+  .sv-reveal,
+  .sv-reveal-root[data-reveal='pending'] .min-card,
+  .sv-reveal-root:not(:has(.min-card))[data-reveal='pending'],
+  .sv-card-enter {
     opacity: 1 !important;
     transform: none !important;
     transition: none !important;
+    animation: none !important;
   }
   .sv-glass-hover:hover,
   .sv-card-hover:hover,

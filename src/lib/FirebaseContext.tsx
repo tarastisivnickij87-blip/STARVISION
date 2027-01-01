@@ -617,30 +617,57 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   ]);
 
   useEffect(() => {
-    testConnection();
-    const unsub = onAuthStateChanged(auth, async (nextUser) => {
-      setUser(nextUser);
-      if (nextUser) {
+    let settled = false;
+    const markReady = () => {
+      if (!settled) {
+        settled = true;
+        setAuthReady(true);
+      }
+    };
+
+    // Guarantee the site always opens even on slow/restricted mobile browsers or WebViews
+    const fallbackTimer = window.setTimeout(markReady, 2500);
+    testConnection().catch(() => undefined);
+
+    const unsub = onAuthStateChanged(
+      auth,
+      async (nextUser) => {
+        setUser(nextUser);
+        if (!nextUser) {
+          setProfile(null);
+          markReady();
+          return;
+        }
+
+        // Open UI immediately once auth state is known, while syncing profile in background
+        markReady();
         try {
-          const prof = await ensureUserProfile(nextUser);
-          setProfile(prof);
+          const prof = await Promise.race([
+            ensureUserProfile(nextUser),
+            new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 6000)),
+          ]);
+          if (prof) setProfile(prof);
           if (
             nextUser.emailVerified &&
             nextUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
           ) {
-            // Safely initialize core docs once if database is brand new
             await initializeCoreDatabase(nextUser.uid).catch(() => undefined);
           }
         } catch (err) {
           console.error('Failed to sync profile:', err);
-          setProfile(null);
         }
-      } else {
+      },
+      (err) => {
+        console.error('Auth state error:', err);
         setProfile(null);
+        markReady();
       }
-      setAuthReady(true);
-    });
-    return unsub;
+    );
+
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      unsub();
+    };
   }, []);
 
   // Keep own profile live so role promotion to curator/jury updates instantly
