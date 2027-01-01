@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   collection,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -134,6 +135,105 @@ interface FirebaseContextValue {
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
+const STATIC_CACHE_TTL_MS = 5 * 60 * 1000;
+const QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
+const TG_SYNCED_FPS_KEY = 'sv09_tg_synced_fps_v1';
+
+const memoryCache = new Map<string, { at: number; value: unknown }>();
+
+function isQuotaError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code;
+  if (code === 'resource-exhausted') return true;
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /quota|resource[-_ ]exhausted/i.test(msg);
+}
+
+function postFingerprint(p: TelegramPost): string {
+  return `${p.text.length}|${p.editedAt || ''}|${p.media.length}|${p.media[0]?.proxyUrl || ''}|${p.links.length}`;
+}
+
+function readSyncedPostFps(): Map<number, string> {
+  const map = new Map<number, string>();
+  try {
+    const raw = window.localStorage.getItem(TG_SYNCED_FPS_KEY);
+    if (!raw) return map;
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    if (parsed && typeof parsed === 'object') {
+      for (const [k, v] of Object.entries(parsed)) {
+        const num = Number(k);
+        if (Number.isFinite(num) && typeof v === 'string') {
+          map.set(num, v);
+        }
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return map;
+}
+
+function writeSyncedPostFps(map: Map<number, string>): void {
+  try {
+    const entries = Array.from(map.entries()).slice(-300);
+    const obj: Record<string, string> = {};
+    for (const [k, v] of entries) {
+      obj[String(k)] = v;
+    }
+    window.localStorage.setItem(TG_SYNCED_FPS_KEY, JSON.stringify(obj));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readCachedDocs<T>(key: string, maxAgeMs: number): T[] | null {
+  const mem = memoryCache.get(key);
+  if (mem && Date.now() - mem.at < maxAgeMs && Array.isArray(mem.value)) {
+    return mem.value as T[];
+  }
+  // Persist plain-JSON telegramPosts across tab reloads
+  if (key === 'sv09_cache_tg_posts_v1') {
+    try {
+      const raw = window.sessionStorage.getItem(key);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { at?: number; value?: unknown };
+      if (
+        parsed &&
+        typeof parsed.at === 'number' &&
+        Date.now() - parsed.at < maxAgeMs &&
+        Array.isArray(parsed.value)
+      ) {
+        return parsed.value as T[];
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return null;
+}
+
+function writeCachedDocs<T>(key: string, data: T[]): void {
+  memoryCache.set(key, { at: Date.now(), value: data });
+  if (key === 'sv09_cache_tg_posts_v1') {
+    try {
+      window.sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), value: data }));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+}
+
+function readCachedMap<T>(key: string, maxAgeMs: number): Record<string, T> | null {
+  const mem = memoryCache.get(key);
+  if (mem && Date.now() - mem.at < maxAgeMs && mem.value && typeof mem.value === 'object') {
+    return mem.value as Record<string, T>;
+  }
+  return null;
+}
+
+function writeCachedMap<T>(key: string, data: Record<string, T>): void {
+  memoryCache.set(key, { at: Date.now(), value: data });
+}
+
 export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -189,7 +289,9 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Telegram live sync state (server + permanent Firestore mirror so posts never vanish)
   const [serverTelegramPosts, setServerTelegramPosts] = useState<TelegramPost[]>([]);
   const [firestoreTelegramPosts, setFirestoreTelegramPosts] = useState<TelegramPost[]>([]);
-  const syncedPostFpRef = useRef<Map<number, string>>(new Map());
+  const [firestoreTelegramPostsReady, setFirestoreTelegramPostsReady] = useState(false);
+  const syncedPostFpRef = useRef<Map<number, string>>(readSyncedPostFps());
+  const tgWriteCooldownUntilRef = useRef<number>(0);
   const [autoImportSongs, setAutoImportSongsState] = useState<boolean>(() => {
     try {
       const saved = window.localStorage.getItem('sv09_auto_import_songs');
@@ -379,15 +481,25 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const isCurator = isAdmin || profile?.role === 'curator';
   const isStaff = isAdmin || profile?.role === 'curator' || profile?.role === 'jury';
 
-  // Live Firestore mirror of Telegram posts so posts survive Vercel cold starts & redeployments
+  // Firestore mirror of Telegram posts (one-time read to save quota; live updates continue via server/SSE)
   useEffect(() => {
     if (!authReady) return;
+    let alive = true;
+    const cacheKey = isAdmin ? null : 'sv09_cache_tg_posts_v1';
+    if (cacheKey) {
+      const cached = readCachedDocs<TelegramPost>(cacheKey, STATIC_CACHE_TTL_MS);
+      if (cached) {
+        setFirestoreTelegramPosts(cached);
+        setFirestoreTelegramPostsReady(true);
+        return;
+      }
+    }
     const q = isAdmin
       ? query(collection(db, 'telegramPosts'), limit(150))
       : query(collection(db, 'telegramPosts'), where('public', '==', true), limit(150));
-    return onSnapshot(
-      q,
-      (snap) => {
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
         const list: TelegramPost[] = snap.docs
           .map((d) => {
             const data = d.data() as FirestoreTelegramPost;
@@ -421,33 +533,71 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           })
           .filter((p) => p.messageId > 0);
         setFirestoreTelegramPosts(list);
-      },
-      (err) => console.error('Telegram posts listener error:', err)
-    );
+        setFirestoreTelegramPostsReady(true);
+        if (cacheKey) {
+          writeCachedDocs(cacheKey, list);
+        }
+      })
+      .catch((err) => {
+        console.error('Telegram posts load error:', err);
+        if (isQuotaError(err)) {
+          tgWriteCooldownUntilRef.current = Date.now() + QUOTA_COOLDOWN_MS;
+        }
+      });
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
-  // Persist newly fetched server posts to Firestore for authenticated admin
+  // Persist only genuinely new or modified server posts to Firestore for authenticated admin
   useEffect(() => {
-    if (!authReady || !isAdmin || serverTelegramPosts.length === 0) return;
+    if (!authReady || !isAdmin || !firestoreTelegramPostsReady || serverTelegramPosts.length === 0) {
+      return;
+    }
+    if (Date.now() < tgWriteCooldownUntilRef.current) return;
+
+    const existingByMsg = new Map<number, string>();
+    for (const fp of firestoreTelegramPosts) {
+      existingByMsg.set(fp.messageId, postFingerprint(fp));
+    }
+
     const toPersist: TelegramPost[] = [];
+    let syncedUpdated = false;
     for (const post of serverTelegramPosts) {
-      const fp = `${post.text.length}|${post.editedAt || ''}|${post.media.length}|${post.media[0]?.proxyUrl || ''}`;
+      const fp = postFingerprint(post);
+      if (existingByMsg.get(post.messageId) === fp) {
+        if (syncedPostFpRef.current.get(post.messageId) !== fp) {
+          syncedPostFpRef.current.set(post.messageId, fp);
+          syncedUpdated = true;
+        }
+        continue;
+      }
       if (syncedPostFpRef.current.get(post.messageId) !== fp) {
         toPersist.push(post);
       }
     }
-    if (toPersist.length === 0) return;
-    for (const post of toPersist) {
-      const fp = `${post.text.length}|${post.editedAt || ''}|${post.media.length}|${post.media[0]?.proxyUrl || ''}`;
-      syncedPostFpRef.current.set(post.messageId, fp);
+    if (syncedUpdated) {
+      writeSyncedPostFps(syncedPostFpRef.current);
     }
-    saveTelegramPostsToFirestore(toPersist).catch((err) => {
-      console.error('Failed to persist Telegram posts to Firestore:', err);
-      for (const post of toPersist) {
-        syncedPostFpRef.current.delete(post.messageId);
-      }
-    });
-  }, [authReady, isAdmin, serverTelegramPosts]);
+    if (toPersist.length === 0) return;
+
+    for (const post of toPersist) {
+      syncedPostFpRef.current.set(post.messageId, postFingerprint(post));
+    }
+    saveTelegramPostsToFirestore(toPersist)
+      .then(() => {
+        writeSyncedPostFps(syncedPostFpRef.current);
+      })
+      .catch((err) => {
+        console.error('Failed to persist Telegram posts to Firestore:', err);
+        for (const post of toPersist) {
+          syncedPostFpRef.current.delete(post.messageId);
+        }
+        if (isQuotaError(err)) {
+          tgWriteCooldownUntilRef.current = Date.now() + QUOTA_COOLDOWN_MS;
+        }
+      });
+  }, [authReady, isAdmin, firestoreTelegramPostsReady, firestoreTelegramPosts, serverTelegramPosts]);
 
   // Merged deduplicated feed (Firestore cloud + live server updates)
   const telegramPosts = useMemo<TelegramPost[]>(() => {
@@ -1012,184 +1162,372 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     importPastSeasonSongs,
   ]);
 
-  // Contests (editions)
+  // Contests (editions) — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isAdmin
-      ? query(collection(db, 'contests'), limit(50))
-      : query(collection(db, 'contests'), where('visibility', '==', 'public'), limit(50));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestEdition, 'id'>) }))
-          .sort((a, b) =>
-            compareSeasons(
-              { title: a.title, year: a.year, archivedAt: a.createdAt },
-              { title: b.title, year: b.year, archivedAt: b.createdAt }
-            )
+    const sortContests = (list: ContestEdition[]) =>
+      list.sort((a, b) =>
+        compareSeasons(
+          { title: a.title, year: a.year, archivedAt: a.createdAt },
+          { title: b.title, year: b.year, archivedAt: b.createdAt }
+        )
+      );
+    if (isAdmin) {
+      const q = query(collection(db, 'contests'), limit(50));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = sortContests(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContestEdition, 'id'>) }))
           );
+          setContests(list);
+        },
+        (err) => console.error('Contests listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_contests_v1';
+    const cached = readCachedDocs<ContestEdition>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setContests(cached);
+      return;
+    }
+    const q = query(collection(db, 'contests'), where('visibility', '==', 'public'), limit(50));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
+        const list = sortContests(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContestEdition, 'id'>) }))
+        );
         setContests(list);
-      },
-      (err) => console.error('Contests listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Contests load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
-  // Contest News
+  // Contest News — live for curator/admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isCurator
-      ? query(collection(db, 'news'), limit(60))
-      : query(collection(db, 'news'), where('published', '==', true), limit(60));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<NewsPost, 'id'>) }))
-          .sort((a, b) => {
-            if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-            return (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0);
-          });
+    const sortNews = (list: NewsPost[]) =>
+      list.sort((a, b) => {
+        if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+        return (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0);
+      });
+    if (isCurator) {
+      const q = query(collection(db, 'news'), limit(60));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = sortNews(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NewsPost, 'id'>) }))
+          );
+          setNews(list);
+        },
+        (err) => console.error('News listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_news_v1';
+    const cached = readCachedDocs<NewsPost>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setNews(cached);
+      return;
+    }
+    const q = query(collection(db, 'news'), where('published', '==', true), limit(60));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
+        const list = sortNews(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NewsPost, 'id'>) }))
+        );
         setNews(list);
-      },
-      (err) => console.error('News listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('News load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isCurator]);
 
-  // Archives (sorted ascending from 1st to 9th season)
+  // Archives (sorted ascending from 1st to 9th season) — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isAdmin
-      ? query(collection(db, 'archives'), limit(60))
-      : query(collection(db, 'archives'), where('public', '==', true), limit(60));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreArchive, 'id'>) }))
-          .sort((a, b) =>
-            compareSeasons(
-              { sortOrder: a.sortOrder, title: a.title, year: a.contestYear, archivedAt: a.archivedAt },
-              { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
-            )
+    const sortArchives = (list: FirestoreArchive[]) =>
+      list.sort((a, b) =>
+        compareSeasons(
+          { sortOrder: a.sortOrder, title: a.title, year: a.contestYear, archivedAt: a.archivedAt },
+          { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
+        )
+      );
+    if (isAdmin) {
+      const q = query(collection(db, 'archives'), limit(60));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = sortArchives(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreArchive, 'id'>) }))
           );
+          setArchives(list);
+        },
+        (err) => console.error('Archives listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_archives_v1';
+    const cached = readCachedDocs<FirestoreArchive>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setArchives(cached);
+      return;
+    }
+    const q = query(collection(db, 'archives'), where('public', '==', true), limit(60));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
+        const list = sortArchives(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreArchive, 'id'>) }))
+        );
         setArchives(list);
-      },
-      (err) => console.error('Archives listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Archives load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
-  // Extended Contest History Archive (sorted ascending from 1st to 9th season)
+  // Extended Contest History Archive — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isAdmin
-      ? query(collection(db, 'contestHistory'), limit(60))
-      : query(collection(db, 'contestHistory'), where('public', '==', true), limit(60));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestHistoryRecord, 'id'>) }))
-          .sort((a, b) =>
-            compareSeasons(
-              { sortOrder: a.sortOrder, edition: a.edition, title: a.contestName || a.edition, year: a.year },
-              { sortOrder: b.sortOrder, edition: b.edition, title: b.contestName || b.edition, year: b.year }
-            )
+    const sortHist = (list: ContestHistoryRecord[]) =>
+      list.sort((a, b) =>
+        compareSeasons(
+          { sortOrder: a.sortOrder, edition: a.edition, title: a.contestName || a.edition, year: a.year },
+          { sortOrder: b.sortOrder, edition: b.edition, title: b.contestName || b.edition, year: b.year }
+        )
+      );
+    if (isAdmin) {
+      const q = query(collection(db, 'contestHistory'), limit(60));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = sortHist(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContestHistoryRecord, 'id'>) }))
           );
+          setContestHistories(list);
+        },
+        (err) => console.error('Contest history listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_contest_history_v1';
+    const cached = readCachedDocs<ContestHistoryRecord>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setContestHistories(cached);
+      return;
+    }
+    const q = query(collection(db, 'contestHistory'), where('public', '==', true), limit(60));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
+        const list = sortHist(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContestHistoryRecord, 'id'>) }))
+        );
         setContestHistories(list);
-      },
-      (err) => console.error('Contest history listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Contest history load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
-  // Country Histories
+  // Country Histories — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isAdmin
-      ? query(collection(db, 'countryHistories'), limit(120))
-      : query(collection(db, 'countryHistories'), where('public', '==', true), limit(120));
-    return onSnapshot(
-      q,
-      (snap) => {
+    if (isAdmin) {
+      const q = query(collection(db, 'countryHistories'), limit(120));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => d.data() as CountryHistoryRecord)
+            .sort((a, b) => a.nameUk.localeCompare(b.nameUk, 'uk'));
+          setCountryHistories(list);
+        },
+        (err) => console.error('Country histories listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_country_histories_v1';
+    const cached = readCachedDocs<CountryHistoryRecord>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setCountryHistories(cached);
+      return;
+    }
+    const q = query(collection(db, 'countryHistories'), where('public', '==', true), limit(120));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
         const list = snap.docs
           .map((d) => d.data() as CountryHistoryRecord)
           .sort((a, b) => a.nameUk.localeCompare(b.nameUk, 'uk'));
         setCountryHistories(list);
-      },
-      (err) => console.error('Country histories listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Country histories load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
-  // Shared Entry Emoji Reactions (live across all visitors)
+  // Shared Entry Emoji Reactions — one-time read with short cache (ReactionWall shows instant local delta)
   useEffect(() => {
     if (!authReady) return;
+    let alive = true;
+    const cacheKey = 'sv09_cache_reactions_v1';
+    const cached = readCachedMap<EntryReaction>(cacheKey, 2 * 60 * 1000);
+    if (cached) {
+      setEntryReactions(cached);
+      return;
+    }
     const q = query(collection(db, 'entryReactions'), where('fire', '>=', 0), limit(300));
-    return onSnapshot(
-      q,
-      (snap) => {
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
         const map: Record<string, EntryReaction> = {};
         snap.docs.forEach((d) => {
           const data = d.data() as Omit<EntryReaction, 'id'>;
           map[d.id] = { id: d.id, ...data };
         });
         setEntryReactions(map);
-      },
-      (err) => console.error('Entry reactions listener error:', err)
-    );
+        writeCachedMap(cacheKey, map);
+      })
+      .catch((err) => console.error('Entry reactions load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady]);
 
-  // Schedule & Timeline Events
+  // Schedule & Timeline Events — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isAdmin
-      ? query(collection(db, 'scheduleEvents'), limit(60))
-      : query(collection(db, 'scheduleEvents'), where('public', '==', true), limit(60));
-    return onSnapshot(
-      q,
-      (snap) => {
+    if (isAdmin) {
+      const q = query(collection(db, 'scheduleEvents'), limit(60));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<ScheduleEvent, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+          setScheduleEvents(list);
+        },
+        (err) => console.error('Schedule events listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_schedule_v1';
+    const cached = readCachedDocs<ScheduleEvent>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setScheduleEvents(cached);
+      return;
+    }
+    const q = query(collection(db, 'scheduleEvents'), where('public', '==', true), limit(60));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<ScheduleEvent, 'id'>) }))
           .sort((a, b) => a.order - b.order);
         setScheduleEvents(list);
-      },
-      (err) => console.error('Schedule events listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Schedule events load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
-  // Hall of Fame Records (admin overrides & custom records)
+  // Hall of Fame Records — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isAdmin
-      ? query(collection(db, 'hallRecords'), limit(50))
-      : query(collection(db, 'hallRecords'), where('public', '==', true), limit(50));
-    return onSnapshot(
-      q,
-      (snap) => {
+    if (isAdmin) {
+      const q = query(collection(db, 'hallRecords'), limit(50));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<HallRecord, 'id'>) }))
+            .sort((a, b) => a.order - b.order);
+          setHallRecords(list);
+        },
+        (err) => console.error('Hall records listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_hall_records_v1';
+    const cached = readCachedDocs<HallRecord>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setHallRecords(cached);
+      return;
+    }
+    const q = query(collection(db, 'hallRecords'), where('public', '==', true), limit(50));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<HallRecord, 'id'>) }))
           .sort((a, b) => a.order - b.order);
         setHallRecords(list);
-      },
-      (err) => console.error('Hall records listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Hall records load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
-  // Admin-authored Contest Facts (public sees published, admin sees all)
+  // Admin-authored Contest Facts — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isAdmin
-      ? query(collection(db, 'contestFacts'), limit(100))
-      : query(collection(db, 'contestFacts'), where('public', '==', true), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreContestFact, 'id'>) }))
-          .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
+    const sortFacts = (list: FirestoreContestFact[]) =>
+      list.sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+    if (isAdmin) {
+      const q = query(collection(db, 'contestFacts'), limit(100));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = sortFacts(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreContestFact, 'id'>) }))
+          );
+          setContestFacts(list);
+        },
+        (err) => console.error('Contest facts listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_contest_facts_v1';
+    const cached = readCachedDocs<FirestoreContestFact>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setContestFacts(cached);
+      return;
+    }
+    const q = query(collection(db, 'contestFacts'), where('public', '==', true), limit(100));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
+        const list = sortFacts(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreContestFact, 'id'>) }))
+        );
         setContestFacts(list);
-      },
-      (err) => console.error('Contest facts listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Contest facts load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
   // Jury votes (live leaderboard)
@@ -1237,25 +1575,44 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, configExists, config.resultsPublic, isAdmin]);
 
-  // User Directory (signed-in sees active users, admin sees all)
+  // User Directory — live for admin, cached one-time read for regular signed-in users
   useEffect(() => {
     if (!authReady || !uid) {
       setDirectoryUsers([]);
       return;
     }
-    const q = isAdmin
-      ? query(collection(db, 'usersPublic'), limit(200))
-      : query(collection(db, 'usersPublic'), where('active', '==', true), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => d.data() as UserPublicProfile)
-          .sort((a, b) => (b.joinedAt?.toMillis() || 0) - (a.joinedAt?.toMillis() || 0));
+    const sortUsers = (list: UserPublicProfile[]) =>
+      list.sort((a, b) => (b.joinedAt?.toMillis?.() || 0) - (a.joinedAt?.toMillis?.() || 0));
+    if (isAdmin) {
+      const q = query(collection(db, 'usersPublic'), limit(200));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = sortUsers(snap.docs.map((d) => d.data() as UserPublicProfile));
+          setDirectoryUsers(list);
+        },
+        (err) => console.error('Directory users listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_users_dir_v1';
+    const cached = readCachedDocs<UserPublicProfile>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setDirectoryUsers(cached);
+      return;
+    }
+    const q = query(collection(db, 'usersPublic'), where('active', '==', true), limit(100));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
+        const list = sortUsers(snap.docs.map((d) => d.data() as UserPublicProfile));
         setDirectoryUsers(list);
-      },
-      (err) => console.error('Directory users listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Directory users load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, uid, isAdmin]);
 
   // Predictions Tournament (own prediction while open; full field once closed, results public, or admin)
@@ -1307,22 +1664,45 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady]);
 
-  // Admin-authored Quizzes (public sees published, admin sees all)
+  // Admin-authored Quizzes — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    const q = isAdmin
-      ? query(collection(db, 'quizzes'), limit(100))
-      : query(collection(db, 'quizzes'), where('published', '==', true), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreQuiz, 'id'>) }))
-          .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
+    const sortQuizzes = (list: FirestoreQuiz[]) =>
+      list.sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+    if (isAdmin) {
+      const q = query(collection(db, 'quizzes'), limit(100));
+      return onSnapshot(
+        q,
+        (snap) => {
+          const list = sortQuizzes(
+            snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreQuiz, 'id'>) }))
+          );
+          setQuizzes(list);
+        },
+        (err) => console.error('Quizzes listener error:', err)
+      );
+    }
+    let alive = true;
+    const cacheKey = 'sv09_cache_quizzes_v1';
+    const cached = readCachedDocs<FirestoreQuiz>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setQuizzes(cached);
+      return;
+    }
+    const q = query(collection(db, 'quizzes'), where('published', '==', true), limit(100));
+    getDocs(q)
+      .then((snap) => {
+        if (!alive) return;
+        const list = sortQuizzes(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreQuiz, 'id'>) }))
+        );
         setQuizzes(list);
-      },
-      (err) => console.error('Quizzes listener error:', err)
-    );
+        writeCachedDocs(cacheKey, list);
+      })
+      .catch((err) => console.error('Quizzes load error:', err));
+    return () => {
+      alive = false;
+    };
   }, [authReady, isAdmin]);
 
   // Admin-configurable competition stages

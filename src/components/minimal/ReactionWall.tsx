@@ -27,8 +27,17 @@ export function ReactionWall({ entryKey, compact = false, onSignIn, notify }: Re
     cry: false,
     shock: false,
   });
+  const [localDelta, setLocalDelta] = useState<{ fire: number; cry: number; shock: number }>({
+    fire: 0,
+    cry: 0,
+    shock: 0,
+  });
   const [busyKey, setBusyKey] = useState<ReactionKey | null>(null);
   const [popKey, setPopKey] = useState<ReactionKey | null>(null);
+
+  useEffect(() => {
+    setLocalDelta({ fire: 0, cry: 0, shock: 0 });
+  }, [safeKey]);
 
   useEffect(() => {
     let alive = true;
@@ -59,8 +68,12 @@ export function ReactionWall({ entryKey, compact = false, onSignIn, notify }: Re
     window.setTimeout(() => setPopKey((cur) => (cur === key ? null : cur)), 280);
 
     try {
+      const prevActive = mine[key];
       const next = await toggleEntryReaction(safeKey, key, user.uid);
       setMine(next);
+      if (next[key] !== prevActive) {
+        setLocalDelta((d) => ({ ...d, [key]: d[key] + (next[key] ? 1 : -1) }));
+      }
     } catch (err) {
       notify?.(
         'error',
@@ -76,7 +89,7 @@ export function ReactionWall({ entryKey, compact = false, onSignIn, notify }: Re
     <div className="flex flex-wrap items-center gap-1.5" aria-label="Стіна реакцій">
       {REACTION_ITEMS.map(({ key, emoji, label }) => {
         const active = mine[key];
-        const count = Number(counts[key] || 0);
+        const count = Math.max(0, Number(counts[key] || 0) + localDelta[key]);
         return (
           <button
             key={key}
