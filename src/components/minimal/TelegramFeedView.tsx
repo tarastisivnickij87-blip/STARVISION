@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Film,
@@ -11,10 +13,12 @@ import {
   Radio,
   RefreshCw,
   Search,
+  Share2,
   Terminal,
   X,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
+import { copyShareLink } from '../../lib/shareLinks';
 import { TelegramMediaItem, TelegramPost } from '../../lib/telegramClient';
 import { sanitizeSafeUrl } from '../../shared/scoring';
 import { NotificationKind } from '../../shared/types';
@@ -64,12 +68,270 @@ function renderSafeLinkedText(text: string) {
   });
 }
 
+interface LightboxPhoto {
+  url: string;
+  alt: string;
+}
+
+function PhotoLightbox({
+  photos,
+  index,
+  onChangeIndex,
+  onClose,
+}: {
+  photos: LightboxPhoto[];
+  index: number;
+  onChangeIndex: (next: number) => void;
+  onClose: () => void;
+}) {
+  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const total = photos.length;
+  const safeIndex = Math.max(0, Math.min(total - 1, index));
+  const current = photos[safeIndex];
+  const hasMultiple = total > 1;
+
+  const goPrev = () => {
+    if (!hasMultiple) return;
+    onChangeIndex((safeIndex - 1 + total) % total);
+  };
+
+  const goNext = () => {
+    if (!hasMultiple) return;
+    onChangeIndex((safeIndex + 1) % total);
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      if (e.key === 'ArrowLeft') goPrev();
+      if (e.key === 'ArrowRight') goNext();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
+  if (!current || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[110] bg-black/90 flex flex-col items-center justify-center p-3 sm:p-6 select-none"
+      onClick={onClose}
+      onTouchStart={(e) => setTouchStartX(e.touches[0]?.clientX ?? null)}
+      onTouchEnd={(e) => {
+        if (touchStartX === null || !hasMultiple) return;
+        const endX = e.changedTouches[0]?.clientX ?? touchStartX;
+        const delta = endX - touchStartX;
+        setTouchStartX(null);
+        if (Math.abs(delta) < 40) return;
+        if (delta > 0) goPrev();
+        else goNext();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Перегляд зображення"
+    >
+      {hasMultiple && (
+        <div className="absolute top-4 left-4 px-3 py-1.5 rounded-full bg-white/15 text-white text-xs font-tabular font-bold">
+          {safeIndex + 1} / {total}
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClose();
+        }}
+        className="absolute top-4 right-4 p-2.5 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+        aria-label="Закрити"
+      >
+        <X className="w-5 h-5" />
+      </button>
+
+      <div className="relative flex items-center justify-center w-full max-w-5xl flex-1 min-h-0">
+        {hasMultiple && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              goPrev();
+            }}
+            className="absolute left-1 sm:left-3 z-10 p-2.5 sm:p-3 rounded-full bg-black/55 hover:bg-black/75 text-white cursor-pointer transition-colors"
+            aria-label="Попереднє фото"
+          >
+            <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6" />
+          </button>
+        )}
+
+        <img
+          key={current.url}
+          src={current.url}
+          alt={current.alt}
+          onClick={(e) => e.stopPropagation()}
+          draggable={false}
+          className="max-w-full max-h-[80vh] rounded-2xl shadow-2xl object-contain"
+        />
+
+        {hasMultiple && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              goNext();
+            }}
+            className="absolute right-1 sm:right-3 z-10 p-2.5 sm:p-3 rounded-full bg-black/55 hover:bg-black/75 text-white cursor-pointer transition-colors"
+            aria-label="Наступне фото"
+          >
+            <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
+          </button>
+        )}
+      </div>
+
+      {hasMultiple && (
+        <div
+          className="mt-4 flex items-center gap-2 flex-wrap justify-center max-w-full px-4"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {photos.map((p, idx) => (
+            <button
+              key={`${p.url}_${idx}`}
+              type="button"
+              onClick={() => onChangeIndex(idx)}
+              className={`h-2 rounded-full transition-all cursor-pointer ${
+                idx === safeIndex ? 'w-6 bg-white' : 'w-2 bg-white/40 hover:bg-white/70'
+              }`}
+              aria-label={`Фото ${idx + 1}`}
+            />
+          ))}
+        </div>
+      )}
+    </div>,
+    document.body
+  );
+}
+
+function PhotoCarousel({
+  photos,
+  onOpenLightbox,
+}: {
+  photos: TelegramMediaItem[];
+  onOpenLightbox: (items: LightboxPhoto[], startIndex: number) => void;
+}) {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const total = photos.length;
+  const safeIdx = Math.max(0, Math.min(total - 1, activeIdx));
+  const current = photos[safeIdx];
+  const lightboxItems = useMemo<LightboxPhoto[]>(
+    () => photos.map((p) => ({ url: p.proxyUrl, alt: p.fileName || 'Фото з Новин' })),
+    [photos]
+  );
+
+  if (!current) return null;
+
+  if (total === 1) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenLightbox(lightboxItems, 0)}
+        className="group relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] cursor-zoom-in block w-full"
+      >
+        <img
+          src={current.proxyUrl}
+          alt={current.fileName || 'Медіа з Новин'}
+          loading="lazy"
+          className="w-full max-h-[480px] object-cover transition-transform duration-300 group-hover:scale-[1.02]"
+        />
+      </button>
+    );
+  }
+
+  const goPrev = () => setActiveIdx((prev) => (prev - 1 + total) % total);
+  const goNext = () => setActiveIdx((prev) => (prev + 1) % total);
+
+  return (
+    <div className="space-y-2.5">
+      <div
+        className="relative overflow-hidden rounded-2xl border border-[var(--border)] bg-black/15"
+        onTouchStart={(e) => setTouchStartX(e.touches[0]?.clientX ?? null)}
+        onTouchEnd={(e) => {
+          if (touchStartX === null) return;
+          const endX = e.changedTouches[0]?.clientX ?? touchStartX;
+          const delta = endX - touchStartX;
+          setTouchStartX(null);
+          if (Math.abs(delta) < 35) return;
+          if (delta > 0) goPrev();
+          else goNext();
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => onOpenLightbox(lightboxItems, safeIdx)}
+          className="block w-full cursor-zoom-in"
+          aria-label={`Відкрити фото ${safeIdx + 1} з ${total}`}
+        >
+          <img
+            key={current.fileId}
+            src={current.proxyUrl}
+            alt={current.fileName || `Фото ${safeIdx + 1}`}
+            loading="lazy"
+            draggable={false}
+            className="w-full h-64 sm:h-80 md:h-[420px] object-cover"
+          />
+        </button>
+
+        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-tabular font-bold pointer-events-none">
+          {safeIdx + 1} / {total}
+        </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            goPrev();
+          }}
+          className="absolute left-2.5 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/55 hover:bg-black/75 text-white cursor-pointer transition-colors"
+          aria-label="Попереднє фото"
+        >
+          <ChevronLeft className="w-4 h-4 sm:w-5 sm:h-5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            goNext();
+          }}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-2 rounded-full bg-black/55 hover:bg-black/75 text-white cursor-pointer transition-colors"
+          aria-label="Наступне фото"
+        >
+          <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
+        </button>
+      </div>
+
+      <div className="flex items-center justify-center gap-1.5 flex-wrap">
+        {photos.map((p, idx) => (
+          <button
+            key={p.fileId}
+            type="button"
+            onClick={() => setActiveIdx(idx)}
+            className={`h-1.5 rounded-full transition-all cursor-pointer ${
+              idx === safeIdx ? 'w-5 bg-[var(--accent)]' : 'w-1.5 bg-[var(--border-strong)] hover:bg-[var(--ink-muted)]'
+            }`}
+            aria-label={`Перейти до фото ${idx + 1}`}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function MediaGrid({
   media,
   onOpenImage,
 }: {
   media: TelegramMediaItem[];
-  onOpenImage: (url: string, alt: string) => void;
+  onOpenImage: (photos: LightboxPhoto[], startIndex: number) => void;
 }) {
   if (!media.length) return null;
 
@@ -80,35 +342,7 @@ function MediaGrid({
 
   return (
     <div className="space-y-3">
-      {photos.length > 0 && (
-        <div
-          className={`grid gap-2.5 ${
-            photos.length === 1
-              ? 'grid-cols-1'
-              : photos.length === 2
-                ? 'grid-cols-2'
-                : 'grid-cols-2 sm:grid-cols-3'
-          }`}
-        >
-          {photos.map((img) => (
-            <button
-              key={img.fileId}
-              type="button"
-              onClick={() => onOpenImage(img.proxyUrl, img.fileName || 'Фото з Новин')}
-              className="group relative overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] cursor-zoom-in block w-full"
-            >
-              <img
-                src={img.proxyUrl}
-                alt={img.fileName || 'Медіа з Новин'}
-                loading="lazy"
-                className={`w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] ${
-                  photos.length === 1 ? 'max-h-[480px]' : 'h-48 sm:h-56'
-                }`}
-              />
-            </button>
-          ))}
-        </div>
-      )}
+      {photos.length > 0 && <PhotoCarousel photos={photos} onOpenLightbox={onOpenImage} />}
 
       {videos.length > 0 && (
         <div className="space-y-2.5">
@@ -207,7 +441,7 @@ export function TelegramFeedView({
 
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FeedFilter>('all');
-  const [lightbox, setLightbox] = useState<{ url: string; alt: string } | null>(null);
+  const [lightbox, setLightbox] = useState<{ photos: LightboxPhoto[]; index: number } | null>(null);
   const [focusedPostId, setFocusedPostId] = useState<string | null>(initialPostId || null);
 
   useEffect(() => {
@@ -229,15 +463,6 @@ export function TelegramFeedView({
     onClearInitialPost?.();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
-
-  useEffect(() => {
-    if (!lightbox) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightbox(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [lightbox]);
 
   const songByMessageId = useMemo(() => {
     const map = new Map<number, (typeof telegramSongs)[number]>();
@@ -327,17 +552,35 @@ export function TelegramFeedView({
             <span>Усі новини</span>
           </button>
 
-          {focusedPost?.postUrl && (
-            <a
-              href={focusedPost.postUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap shrink-0"
-            >
-              <span>Відкрити в Telegram</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          )}
+          <div className="flex flex-wrap items-center gap-3">
+            {focusedPost && (
+              <button
+                type="button"
+                onClick={() =>
+                  copyShareLink(
+                    { post: focusedPost.id },
+                    (focusedPost.text || '').split(/\r?\n/)[0]?.slice(0, 40) || 'новину',
+                    notify
+                  )
+                }
+                className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold cursor-pointer"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>Поділитися</span>
+              </button>
+            )}
+            {focusedPost?.postUrl && (
+              <a
+                href={focusedPost.postUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap shrink-0"
+              >
+                <span>Відкрити в Telegram</span>
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            )}
+          </div>
         </div>
 
         {telegramLoading && !focusedPost ? (
@@ -389,7 +632,7 @@ export function TelegramFeedView({
 
             <MediaGrid
               media={focusedPost.media}
-              onOpenImage={(url, alt) => setLightbox({ url, alt })}
+              onOpenImage={(photos, index) => setLightbox({ photos, index })}
             />
 
             {songByMessageId.has(focusedPost.messageId) && (() => {
@@ -439,33 +682,16 @@ export function TelegramFeedView({
           </article>
         )}
 
-        {lightbox &&
-          typeof document !== 'undefined' &&
-          createPortal(
-            <div
-              className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-              onClick={() => setLightbox(null)}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Перегляд зображення"
-            >
-              <button
-                type="button"
-                onClick={() => setLightbox(null)}
-                className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
-                aria-label="Закрити"
-              >
-                <X className="w-5 h-5" />
-              </button>
-              <img
-                src={lightbox.url}
-                alt={lightbox.alt}
-                onClick={(e) => e.stopPropagation()}
-                className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
-              />
-            </div>,
-            document.body
-          )}
+        {lightbox && (
+          <PhotoLightbox
+            photos={lightbox.photos}
+            index={lightbox.index}
+            onChangeIndex={(next) =>
+              setLightbox((prev) => (prev ? { ...prev, index: next } : null))
+            }
+            onClose={() => setLightbox(null)}
+          />
+        )}
       </div>
     );
   }
@@ -717,6 +943,21 @@ export function TelegramFeedView({
                     <div className="flex items-center gap-3 shrink-0">
                       <button
                         type="button"
+                        onClick={() =>
+                          copyShareLink(
+                            { post: post.id },
+                            (post.text || '').split(/\r?\n/)[0]?.slice(0, 40) || 'новину',
+                            notify
+                          )
+                        }
+                        className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent)] font-semibold whitespace-nowrap cursor-pointer"
+                        title="Скопіювати пряме посилання на цю новину"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">Поділитися</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openSinglePost(post.id)}
                         className="text-[var(--ink-secondary)] hover:text-[var(--accent)] font-semibold whitespace-nowrap cursor-pointer"
                       >
@@ -744,7 +985,7 @@ export function TelegramFeedView({
 
                   <MediaGrid
                     media={post.media}
-                    onOpenImage={(url, alt) => setLightbox({ url, alt })}
+                    onOpenImage={(photos, index) => setLightbox({ photos, index })}
                   />
 
                   {songByMessageId.has(post.messageId) && (() => {
@@ -788,33 +1029,16 @@ export function TelegramFeedView({
       </div>
 
       {/* Lightbox for photos */}
-      {lightbox &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
-            onClick={() => setLightbox(null)}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Перегляд зображення"
-          >
-            <button
-              type="button"
-              onClick={() => setLightbox(null)}
-              className="absolute top-4 right-4 p-2 rounded-full bg-white/15 text-white hover:bg-white/25 cursor-pointer"
-              aria-label="Закрити"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <img
-              src={lightbox.url}
-              alt={lightbox.alt}
-              onClick={(e) => e.stopPropagation()}
-              className="max-w-full max-h-[88vh] rounded-2xl shadow-2xl object-contain"
-            />
-          </div>,
-          document.body
-        )}
+      {lightbox && (
+        <PhotoLightbox
+          photos={lightbox.photos}
+          index={lightbox.index}
+          onChangeIndex={(next) =>
+            setLightbox((prev) => (prev ? { ...prev, index: next } : null))
+          }
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </div>
   );
 }

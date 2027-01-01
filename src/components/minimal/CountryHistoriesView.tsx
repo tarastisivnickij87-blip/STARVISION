@@ -42,6 +42,9 @@ import { EntryReviewsPanel } from './EntryReviewsPanel';
 import { ReactionWall } from './ReactionWall';
 
 interface CountryHistoriesViewProps {
+  initialCountryCode?: string | null;
+  initialViewTab?: 'participants' | 'order' | 'history';
+  onClearInitialCountry?: () => void;
   onOpenArchive: (archiveId: string) => void;
   onOpenProfile?: (uid: string) => void;
   onSignIn?: () => void;
@@ -95,10 +98,18 @@ interface ParticipationDraft {
   totalPoints: number;
 }
 
-type SortKey = 'name' | 'points' | 'wins' | 'appearances';
+type SortKey = 'name' | 'points' | 'wins' | 'podiums' | 'top5' | 'top10' | 'avgRank' | 'avgPoints' | 'appearances';
 type FilterMode = 'all' | 'current' | 'winners' | 'profiled';
 
-export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, notify }: CountryHistoriesViewProps) {
+export function CountryHistoriesView({
+  initialCountryCode,
+  initialViewTab = 'participants',
+  onClearInitialCountry,
+  onOpenArchive,
+  onOpenProfile,
+  onSignIn,
+  notify,
+}: CountryHistoriesViewProps) {
   const {
     isAdmin,
     config,
@@ -111,7 +122,11 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
     directoryUsers,
   } = useFirebase();
 
-  const [viewTab, setViewTab] = useState<'participants' | 'order' | 'history'>('participants');
+  const [viewTab, setViewTab] = useState<'participants' | 'order' | 'history'>(initialViewTab);
+
+  useEffect(() => {
+    setViewTab(initialViewTab);
+  }, [initialViewTab]);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<SortKey>('points');
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
@@ -245,7 +260,11 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
           appearances: 0,
           wins: 0,
           podiums: 0,
+          top5: 0,
+          top10: 0,
           bestRank: null,
+          avgRank: null,
+          avgPoints: null,
           totalPoints: 0,
           entries: [],
         };
@@ -278,8 +297,10 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
         item.appearances += 1;
         item.totalPoints += s.totalPoints;
         if (s.rank === 1) item.wins += 1;
-        if (s.rank <= 3) item.podiums += 1;
-        if (item.bestRank === null || s.rank < item.bestRank) item.bestRank = s.rank;
+        if (s.rank >= 1 && s.rank <= 3) item.podiums += 1;
+        if (s.rank >= 1 && s.rank <= 5) item.top5 += 1;
+        if (s.rank >= 1 && s.rank <= 10) item.top10 += 1;
+        if (s.rank > 0 && (item.bestRank === null || s.rank < item.bestRank)) item.bestRank = s.rank;
         item.entries.push({
           archiveId: arch.id,
           archiveTitle: arch.title,
@@ -329,6 +350,15 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
           }
         );
       });
+      const validRanks = item.entries.map((e) => e.rank).filter((r) => r > 0);
+      item.avgRank =
+        validRanks.length > 0
+          ? validRanks.reduce((sum, r) => sum + r, 0) / validRanks.length
+          : null;
+      item.avgPoints =
+        item.entries.length > 0
+          ? item.totalPoints / item.entries.length
+          : null;
     }
 
     return Array.from(map.values());
@@ -363,6 +393,30 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
         if (b.wins !== a.wins) return b.wins - a.wins;
         return b.totalPoints - a.totalPoints;
       }
+      if (sortBy === 'podiums') {
+        if (b.podiums !== a.podiums) return b.podiums - a.podiums;
+        return b.totalPoints - a.totalPoints;
+      }
+      if (sortBy === 'top5') {
+        if (b.top5 !== a.top5) return b.top5 - a.top5;
+        return b.totalPoints - a.totalPoints;
+      }
+      if (sortBy === 'top10') {
+        if (b.top10 !== a.top10) return b.top10 - a.top10;
+        return b.totalPoints - a.totalPoints;
+      }
+      if (sortBy === 'avgRank') {
+        const aAvg = a.avgRank ?? Number.POSITIVE_INFINITY;
+        const bAvg = b.avgRank ?? Number.POSITIVE_INFINITY;
+        if (aAvg !== bAvg) return aAvg - bAvg;
+        return b.appearances - a.appearances;
+      }
+      if (sortBy === 'avgPoints') {
+        const aAvg = a.avgPoints ?? -1;
+        const bAvg = b.avgPoints ?? -1;
+        if (bAvg !== aAvg) return bAvg - aAvg;
+        return b.totalPoints - a.totalPoints;
+      }
       if (sortBy === 'appearances') {
         if (b.appearances !== a.appearances) return b.appearances - a.appearances;
         return a.nameUk.localeCompare(b.nameUk, 'uk');
@@ -379,6 +433,18 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
     () => (selectedCountryKey ? aggregated.find((c) => c.key === selectedCountryKey) || null : null),
     [selectedCountryKey, aggregated]
   );
+
+  useEffect(() => {
+    if (!initialCountryCode || aggregated.length === 0) return;
+    const norm = initialCountryCode.trim().toUpperCase();
+    const match = aggregated.find(
+      (c) => c.key.toUpperCase() === norm || c.code.toUpperCase() === norm
+    );
+    if (match) {
+      setSelectedCountryKey(match.key);
+      onClearInitialCountry?.();
+    }
+  }, [initialCountryCode, aggregated, onClearInitialCountry]);
 
   const openCountryPage = (key: string) => {
     setSelectedCountryKey(key);
@@ -961,7 +1027,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
           )}
         </div>
       ) : viewTab === 'order' ? (
-        <div className="space-y-3 sv-enter">
+        <div className="space-y-3">
           {orderedCountries.length === 0 ? (
             <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
               Поки що немає учасників для формування порядку виступів.
@@ -1109,6 +1175,11 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
               >
                 <option value="points">Сортувати: за балами в архіві</option>
                 <option value="wins">Сортувати: за перемогами</option>
+                <option value="podiums">Сортувати: за подіумами (Топ-3)</option>
+                <option value="top5">Сортувати: за Топ-5</option>
+                <option value="top10">Сортувати: за Топ-10</option>
+                <option value="avgRank">Сортувати: за середнім місцем</option>
+                <option value="avgPoints">Сортувати: за середнім балом</option>
                 <option value="appearances">Сортувати: за кількістю участей</option>
                 <option value="name">Сортувати: за назвою (А–Я)</option>
               </select>
@@ -1187,31 +1258,66 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
                       )}
                     </div>
 
-                    {/* Clean numeric stats strip */}
-                    <div className="grid grid-cols-4 gap-2 pt-2 border-t border-[var(--border)] text-center">
-                      <div>
-                        <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
-                          {c.appearances}
+                    {/* Clean numeric stats strip: core + podium/top-5/top-10 + arithmetic means */}
+                    <div className="space-y-2.5 pt-2.5 border-t border-[var(--border)]">
+                      <div className="grid grid-cols-4 gap-2 text-center">
+                        <div>
+                          <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
+                            {c.appearances}
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-muted)]">Участей</div>
                         </div>
-                        <div className="text-[11px] text-[var(--ink-muted)]">Участей</div>
+                        <div>
+                          <div className="font-tabular text-lg font-extrabold text-[var(--accent)]">
+                            {c.wins}
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-muted)]">Перемог</div>
+                        </div>
+                        <div>
+                          <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
+                            {c.bestRank ?? '—'}
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-muted)]">Найкраще</div>
+                        </div>
+                        <div>
+                          <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
+                            {c.totalPoints}
+                          </div>
+                          <div className="text-[11px] text-[var(--ink-muted)]">Балів</div>
+                        </div>
                       </div>
-                      <div>
-                        <div className="font-tabular text-lg font-extrabold text-[var(--accent)]">
-                          {c.wins}
+
+                      <div className="grid grid-cols-5 gap-1.5 pt-2 border-t border-[var(--border)]/60 text-center">
+                        <div>
+                          <div className="font-tabular text-sm font-extrabold text-[var(--gold)]">
+                            {c.podiums}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink-muted)]">Топ-3</div>
                         </div>
-                        <div className="text-[11px] text-[var(--ink-muted)]">Перемог</div>
-                      </div>
-                      <div>
-                        <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
-                          {c.bestRank ?? '—'}
+                        <div>
+                          <div className="font-tabular text-sm font-extrabold text-[var(--ink)]">
+                            {c.top5}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink-muted)]">Топ-5</div>
                         </div>
-                        <div className="text-[11px] text-[var(--ink-muted)]">Найкраще</div>
-                      </div>
-                      <div>
-                        <div className="font-tabular text-lg font-extrabold text-[var(--ink)]">
-                          {c.totalPoints}
+                        <div>
+                          <div className="font-tabular text-sm font-extrabold text-[var(--ink)]">
+                            {c.top10}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink-muted)]">Топ-10</div>
                         </div>
-                        <div className="text-[11px] text-[var(--ink-muted)]">Балів</div>
+                        <div>
+                          <div className="font-tabular text-sm font-extrabold text-[var(--accent)]">
+                            {c.avgRank !== null ? c.avgRank.toFixed(1) : '—'}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink-muted)]">Сер. м.</div>
+                        </div>
+                        <div>
+                          <div className="font-tabular text-sm font-extrabold text-[var(--ink)]">
+                            {c.avgPoints !== null ? c.avgPoints.toFixed(1) : '—'}
+                          </div>
+                          <div className="text-[10px] text-[var(--ink-muted)]">Сер. б.</div>
+                        </div>
                       </div>
                     </div>
 

@@ -49,9 +49,10 @@ function resolveInitialTab(): NavTab {
       return KNOWN_PATH_TABS[rawHash];
     }
     const params = new URLSearchParams(window.location.search);
-    if (params.get('post')) {
-      return 'telegram';
-    }
+    if (params.get('post')) return 'telegram';
+    if (params.get('country')) return 'countries';
+    if (params.get('profile')) return 'profiles';
+    if (params.get('compare')) return 'extras';
   } catch {
     // ignore location parsing errors
   }
@@ -83,9 +84,27 @@ export default function App() {
   });
   const [presentationMode, setPresentationMode] = useState(false);
   const [tab, setTab] = useState<NavTab>(() => resolveInitialTab());
-  const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>('duplicates');
-  const [adminSection, setAdminSection] = useState<AdminSection>('users');
+  const [extrasSubTab, setExtrasSubTab] = useState<ExtrasSubTab>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('compare')) return 'compare';
+    } catch {
+      // ignore location parsing errors
+    }
+    return 'hub';
+  });
+  const [adminSection, setAdminSection] = useState<AdminSection>('hub');
   const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(null);
+  const [countriesViewTab, setCountriesViewTab] = useState<'participants' | 'order' | 'history'>('participants');
+  const [linkedCountryCode, setLinkedCountryCode] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('country');
+      return raw ? raw.trim().toUpperCase() : null;
+    } catch {
+      return null;
+    }
+  });
   const [selectedNewsPostId, setSelectedNewsPostId] = useState<string | null>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -94,7 +113,14 @@ export default function App() {
       return null;
     }
   });
-  const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(null);
+  const [selectedProfileUid, setSelectedProfileUid] = useState<string | null>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('profile') || null;
+    } catch {
+      return null;
+    }
+  });
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const seq = useRef(0);
@@ -251,10 +277,18 @@ export default function App() {
   ) => {
     setIs404(false);
     setTab(next);
-    if (next === 'extras' && nextExtrasSub) {
-      setExtrasSubTab(nextExtrasSub);
+    if (next === 'extras') {
+      setExtrasSubTab(nextExtrasSub ?? 'hub');
+    }
+    if (next === 'admin') {
+      setAdminSection('hub');
     }
     if (next !== 'archive') setLinkedArchiveId(null);
+    if (next === 'countries') {
+      setCountriesViewTab('participants');
+    } else {
+      setLinkedCountryCode(null);
+    }
     if (next !== 'telegram') {
       setSelectedNewsPostId(null);
     } else if (!nextExtrasSub) {
@@ -300,10 +334,35 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openCountriesHistory = () => {
+    setIs404(false);
+    setLinkedCountryCode(null);
+    setCountriesViewTab('history');
+    setTab('countries');
+    applyCountryFlagGlow(null);
+    if (mobileMenu) {
+      pendingScrollTopRef.current = true;
+      setMobileMenu(false);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const openAdminSection = (section: AdminSection) => {
     if (!isAdmin) return;
     setAdminSection(section);
-    navigate('admin');
+    setIs404(false);
+    setTab('admin');
+    setLinkedArchiveId(null);
+    setLinkedCountryCode(null);
+    setSelectedNewsPostId(null);
+    applyCountryFlagGlow(null);
+    if (mobileMenu) {
+      pendingScrollTopRef.current = true;
+      setMobileMenu(false);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const openProfile = (targetUid: string) => {
@@ -610,6 +669,7 @@ export default function App() {
             <OverviewView
               onNavigate={navigate}
               onOpenNewsPost={openNewsPost}
+              onOpenCountryHistory={openCountriesHistory}
               onSignIn={handleSignIn}
               onOpenTheme={() => openAdminSection('theme')}
               onOpenTelegramAdmin={() => openAdminSection('telegram')}
@@ -635,6 +695,8 @@ export default function App() {
           {tab === 'extras' && (
             <InteractiveExtrasView
               initialSubTab={extrasSubTab}
+              onOpenArchive={openArchiveEdition}
+              onOpenProfile={openProfile}
               onSignIn={handleSignIn}
               notify={notify}
             />
@@ -648,6 +710,9 @@ export default function App() {
           )}
           {tab === 'countries' && (
             <CountryHistoriesView
+              initialCountryCode={linkedCountryCode}
+              initialViewTab={countriesViewTab}
+              onClearInitialCountry={() => setLinkedCountryCode(null)}
               onOpenArchive={openArchiveEdition}
               onOpenProfile={openProfile}
               onSignIn={handleSignIn}

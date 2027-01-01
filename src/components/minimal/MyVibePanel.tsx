@@ -467,7 +467,7 @@ export function MyVibePanel({
 
         {/* Quiz Active State */}
         {!vibeDone && currentQuestion ? (
-          <div key={vibeStep} className="sv-enter space-y-4">
+          <div key={vibeStep} className="space-y-4">
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs font-bold">
                 <span className="font-tabular text-[var(--accent)]">
@@ -553,7 +553,7 @@ export function MyVibePanel({
             </div>
           </div>
         ) : activeArchetype && stageKit ? (
-          <div className="sv-enter space-y-6">
+          <div className="space-y-6">
             {(() => {
               const meta = VIBE_CATEGORY_META[activeArchetype.category];
               return (

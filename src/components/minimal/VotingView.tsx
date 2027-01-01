@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import {
   Award,
   CheckCircle2,
+  Clock,
   IdCard,
   Layers,
   Lock,
@@ -44,10 +45,16 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     countries,
     juryVotes,
     teleVotes,
+    scheduleEvents,
     activeStage,
     activeStageJuryVotes,
     activeStageTeleVotes,
   } = useFirebase();
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [mode, setMode] = useState<'jury' | 'tele'>('jury');
   const [passportModal, setPassportModal] = useState<{
     template: 'voted' | 'passport';
@@ -718,6 +725,130 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
           </div>
         </div>
       )}
+
+      {/* Deadline & Ballot Status Reminder Card */}
+      {(() => {
+        const activeTargetIso = (() => {
+          if (config.countdownTarget) {
+            const ms = Date.parse(config.countdownTarget);
+            if (Number.isFinite(ms) && ms > nowMs) {
+              return { iso: config.countdownTarget, title: config.countdownTitle || 'До завершення етапу' };
+            }
+          }
+          const upcoming = [...scheduleEvents]
+            .filter((e) => e.public && (e.endDate || e.startDate))
+            .map((e) => ({
+              evt: e,
+              ms: Date.parse(e.endDate || e.startDate || ''),
+            }))
+            .filter((x) => Number.isFinite(x.ms) && x.ms > nowMs)
+            .sort((a, b) => a.ms - b.ms)[0];
+          if (upcoming) {
+            return {
+              iso: upcoming.evt.endDate || upcoming.evt.startDate,
+              title: upcoming.evt.title || 'Найближчий дедлайн',
+            };
+          }
+          return null;
+        })();
+
+        const diffSec = activeTargetIso
+          ? Math.max(0, Math.floor((Date.parse(activeTargetIso.iso) - nowMs) / 1000))
+          : null;
+        const dd = diffSec !== null ? Math.floor(diffSec / 86400) : 0;
+        const hh = diffSec !== null ? Math.floor((diffSec % 86400) / 3600) : 0;
+        const mm = diffSec !== null ? Math.floor((diffSec % 3600) / 60) : 0;
+        const ss = diffSec !== null ? diffSec % 60 : 0;
+
+        const submittedIdSet = new Set(activeJuryVotes.map((v) => v.fromCountryId));
+        const allVotersList = activeStage
+          ? activeStage.voterCountryIds.length > 0
+            ? countries.filter((c) => activeStage.voterCountryIds.includes(c.id))
+            : countries
+          : countries;
+        const pendingAll = allVotersList.filter((c) => !submittedIdSet.has(c.id));
+        const myPending = !isAdmin
+          ? assignedCountries.filter((c) => !submittedIdSet.has(c.id))
+          : [];
+        const mySubmittedCount = !isAdmin
+          ? assignedCountries.filter((c) => submittedIdSet.has(c.id)).length
+          : 0;
+
+        const showCountdown = Boolean(activeTargetIso && diffSec !== null && diffSec > 0);
+        const showMyReminder = Boolean(user && !isAdmin && assignedCountries.length > 0);
+        const showAdminProgress = Boolean(isAdmin && allVotersList.length > 0);
+        if (!showCountdown && !showMyReminder && !showAdminProgress) return null;
+
+        return (
+          <div className="min-card px-4 sm:px-5 py-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {showCountdown && activeTargetIso && (
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <Clock className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)] truncate">
+                      {activeTargetIso.title}
+                    </div>
+                    <div className="font-tabular text-sm sm:text-base font-extrabold text-[var(--ink)]">
+                      {dd > 0 ? `${dd} дн ` : ''}
+                      {String(hh).padStart(2, '0')}:{String(mm).padStart(2, '0')}:{String(ss).padStart(2, '0')}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {showMyReminder && (
+                <div className="text-xs font-semibold flex flex-wrap items-center gap-2">
+                  {myPending.length === 0 ? (
+                    <span className="inline-flex items-center gap-1.5 text-[var(--ok)]">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Усі ваші бюлетені журі здано ({mySubmittedCount}/{assignedCountries.length})</span>
+                    </span>
+                  ) : (
+                    <span className="text-[var(--warn)]">
+                      Нагадування: ще не здано журі для{' '}
+                      <strong className="text-[var(--ink)]">
+                        {myPending.map((c) => c.nameUk).join(', ')}
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {showAdminProgress && (
+                <div className="text-xs font-semibold text-[var(--ink-secondary)]">
+                  Прогрес журі:{' '}
+                  <span className="font-tabular font-extrabold text-[var(--ink)]">
+                    {allVotersList.length - pendingAll.length}/{allVotersList.length}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {showAdminProgress && pendingAll.length > 0 && (
+              <div className="pt-2.5 border-t border-[var(--border)] flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="font-semibold text-[var(--ink-muted)] mr-1">
+                  Очікуємо бюлетень:
+                </span>
+                {pendingAll.slice(0, 14).map((c) => (
+                  <span
+                    key={`wait_${c.id}`}
+                    className="inline-flex items-center gap-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-0.5 font-semibold text-[var(--ink)]"
+                  >
+                    <CountryFlag code={c.code} size="sm" />
+                    <span>{c.code}</span>
+                  </span>
+                ))}
+                {pendingAll.length > 14 && (
+                  <span className="font-tabular text-[var(--ink-muted)]">
+                    +{pendingAll.length - 14}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       {/* JURY VOTING */}
       {mode === 'jury' && (
@@ -1682,7 +1813,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
       {passportModal &&
         createPortal(
           <div
-            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm sv-pop"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm"
             onClick={() => setPassportModal(null)}
             role="dialog"
             aria-modal="true"

@@ -196,7 +196,7 @@ export function EntryReviewsPanel({
       {open &&
         createPortal(
           <div
-            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm sv-pop"
+            className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm"
             onClick={() => setOpen(false)}
             role="dialog"
             aria-modal="true"

@@ -8,6 +8,7 @@ import {
   Save,
   Search,
   Send,
+  Share2,
   Shield,
   Users,
   X,
@@ -15,6 +16,7 @@ import {
 import { useFirebase } from '../../lib/FirebaseContext';
 import { computeUserAwards } from '../../lib/contestAwards';
 import { adminUpdateUserRole, updateOwnProfile } from '../../lib/firestoreService';
+import { copyShareLink } from '../../lib/shareLinks';
 import {
   AppUserRole,
   computeFirestoreLeaderboard,
@@ -640,14 +642,31 @@ export function ProfilesView({
                     </div>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedUser(null)}
-                  className="p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer shrink-0"
-                  aria-label="Закрити"
-                >
-                  <X className="w-5 h-5" />
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      copyShareLink(
+                        { profile: selectedUser.uid },
+                        selectedUser.displayName,
+                        notify
+                      )
+                    }
+                    className="p-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:text-[var(--accent)] hover:border-[var(--accent)] cursor-pointer"
+                    title="Скопіювати пряме посилання на профіль"
+                    aria-label="Поділитися профілем"
+                  >
+                    <Share2 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUser(null)}
+                    className="p-1.5 text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                    aria-label="Закрити"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
 
               {selectedUser.bio && (
@@ -672,13 +691,21 @@ export function ProfilesView({
                 return (
                   <div className="space-y-2">
                     <div className="text-xs font-semibold text-[var(--ink-muted)]">
-                      Автоматичні відзнаки
+                      Бейджі та досягнення ({earned.length})
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {earned.map((b) => (
                         <div
                           key={b.id}
-                          className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-1.5 text-xs"
+                          className={`rounded-xl border px-3 py-1.5 text-xs ${
+                            b.tone === 'gold'
+                              ? 'border-amber-500/40 bg-amber-500/12'
+                              : b.tone === 'ok'
+                                ? 'border-emerald-500/40 bg-emerald-500/10'
+                                : b.tone === 'warn'
+                                  ? 'border-orange-500/40 bg-orange-500/10'
+                                  : 'border-[var(--accent)]/40 bg-[var(--accent-soft)]'
+                          }`}
                         >
                           <div className="font-bold text-[var(--ink)]">{b.label}</div>
                           <div className="text-[10px] text-[var(--ink-muted)]">{b.description}</div>

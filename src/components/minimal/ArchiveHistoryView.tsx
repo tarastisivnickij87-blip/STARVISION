@@ -494,7 +494,7 @@ export function ArchiveHistoryView({
   return (
     <div className="space-y-8 pb-16">
       {selectedEdition ? (
-        <div className="-mt-2.5 sm:-mt-3 space-y-2.5 sm:space-y-3 sv-enter">
+        <div className="-mt-2.5 sm:-mt-3 space-y-2.5 sm:space-y-3">
           {/* Compact Top Back Bar */}
           <div className="flex items-center justify-between gap-3">
             <button
@@ -907,51 +907,142 @@ export function ArchiveHistoryView({
                     </div>
                   </div>
 
-                  <div className="overflow-x-auto min-scroll">
-                    <table className="w-full text-left border-collapse text-sm">
-                      <thead>
-                        <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-xs text-[var(--ink-muted)]">
-                          <th className="py-3 px-4 w-12">№</th>
-                          <th className="py-3 px-4">Країна</th>
-                          <th className="py-3 px-4">Артист · Пісня</th>
-                          <th className="py-3 px-4 text-right">Журі</th>
-                          <th className="py-3 px-4 text-right">Глядачі</th>
-                          <th className="py-3 px-4 text-right">Разом</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-[var(--border)]">
-                        {selectedEdition.archive.standings.map((row, idx) => (
-                          <tr
-                            key={`${selectedEdition.key}_${row.countryId}_${row.rank}_${idx}`}
-                            className="hover:bg-[var(--surface-hover)] transition-colors"
-                          >
-                            <td className="py-2.5 px-4 font-tabular font-bold text-xs">
-                              {row.rank}
-                            </td>
-                            <td className="py-2.5 px-4">
-                              <div className="flex items-center gap-2 font-semibold text-[var(--ink)]">
-                                <CountryFlag code={row.code} size="sm" />
-                                <span>{row.nameUk}</span>
+                  {(() => {
+                    const maxPts = Math.max(
+                      1,
+                      ...selectedEdition.archive!.standings.map((r) => r.totalPoints || 0)
+                    );
+                    const rankTone = (rank: number) => {
+                      if (rank === 1)
+                        return 'bg-amber-500/18 text-amber-700 dark:text-amber-300 border border-amber-500/35';
+                      if (rank === 2)
+                        return 'bg-slate-400/18 text-slate-700 dark:text-slate-200 border border-slate-400/35';
+                      if (rank === 3)
+                        return 'bg-orange-500/16 text-orange-700 dark:text-orange-300 border border-orange-500/35';
+                      return 'bg-[var(--surface-muted)] text-[var(--ink-muted)] border border-transparent';
+                    };
+                    return (
+                      <>
+                        {/* Mobile compact scoreboard cards (no horizontal scroll needed to see points) */}
+                        <div className="md:hidden divide-y divide-[var(--border)]">
+                          {selectedEdition.archive!.standings.map((row, idx) => {
+                            const widthPct = Math.round(((row.totalPoints || 0) / maxPts) * 100);
+                            return (
+                              <div
+                                key={`${selectedEdition.key}_m_${row.countryId}_${row.rank}_${idx}`}
+                                className="p-3.5 space-y-2.5"
+                              >
+                                <div className="flex items-center justify-between gap-3">
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <span
+                                      className={`inline-flex items-center justify-center w-8 h-8 rounded-xl font-tabular text-xs font-extrabold shrink-0 ${rankTone(
+                                        row.rank
+                                      )}`}
+                                    >
+                                      {String(row.rank).padStart(2, '0')}
+                                    </span>
+                                    <CountryFlag code={row.code} size="sm" />
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-bold text-[var(--ink)] truncate">
+                                        {row.nameUk}
+                                      </div>
+                                      <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                                        {row.artist} · «{row.songTitle}»
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="text-right shrink-0 pl-2">
+                                    <div
+                                      className={`font-tabular text-lg font-extrabold leading-none ${
+                                        row.rank <= 3 ? 'text-[var(--accent)]' : 'text-[var(--ink)]'
+                                      }`}
+                                    >
+                                      {row.totalPoints}
+                                    </div>
+                                    <div className="text-[10px] text-[var(--ink-muted)] mt-1 font-tabular">
+                                      Ж {row.juryPoints} · Г {row.telePoints}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                                  <div
+                                    className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
+                                    style={{ width: `${widthPct}%` }}
+                                  />
+                                </div>
                               </div>
-                            </td>
-                            <td className="py-2.5 px-4 text-[var(--ink-secondary)]">
-                              <span className="text-[var(--ink)] font-medium">{row.artist}</span>{' '}
-                              · «{row.songTitle}»
-                            </td>
-                            <td className="py-2.5 px-4 text-right font-tabular text-xs">
-                              {row.juryPoints}
-                            </td>
-                            <td className="py-2.5 px-4 text-right font-tabular text-xs">
-                              {row.telePoints}
-                            </td>
-                            <td className="py-2.5 px-4 text-right font-tabular font-bold text-[var(--accent)]">
-                              {row.totalPoints}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                            );
+                          })}
+                        </div>
+
+                        {/* Desktop dense standings table */}
+                        <div className="hidden md:block overflow-x-auto min-scroll">
+                          <table className="w-full text-left border-collapse text-sm">
+                            <thead>
+                              <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
+                                <th className="py-3 px-4 w-16">Місце</th>
+                                <th className="py-3 px-4">Країна</th>
+                                <th className="py-3 px-4">Артист · Пісня</th>
+                                <th className="py-3 px-4 text-right w-24">Журі</th>
+                                <th className="py-3 px-4 text-right w-24">Глядачі</th>
+                                <th className="py-3 px-4 text-right w-28">Разом</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-[var(--border)]">
+                              {selectedEdition.archive!.standings.map((row, idx) => {
+                                const widthPct = Math.round(((row.totalPoints || 0) / maxPts) * 100);
+                                return (
+                                  <tr
+                                    key={`${selectedEdition.key}_${row.countryId}_${row.rank}_${idx}`}
+                                    className="hover:bg-[var(--surface-hover)] transition-colors"
+                                  >
+                                    <td className="py-3 px-4">
+                                      <span
+                                        className={`inline-flex items-center justify-center w-8 h-7 rounded-lg font-tabular text-xs font-extrabold ${rankTone(
+                                          row.rank
+                                        )}`}
+                                      >
+                                        {String(row.rank).padStart(2, '0')}
+                                      </span>
+                                    </td>
+                                    <td className="py-3 px-4 min-w-[200px]">
+                                      <div className="flex items-center gap-2.5 font-semibold text-[var(--ink)]">
+                                        <CountryFlag code={row.code} size="sm" />
+                                        <span>{row.nameUk}</span>
+                                      </div>
+                                      <div className="mt-1.5 h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                                        <div
+                                          className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
+                                          style={{ width: `${widthPct}%` }}
+                                        />
+                                      </div>
+                                    </td>
+                                    <td className="py-3 px-4 text-xs text-[var(--ink-secondary)]">
+                                      <span className="font-semibold text-[var(--ink)]">
+                                        {row.artist}
+                                      </span>{' '}
+                                      · «{row.songTitle}»
+                                    </td>
+                                    <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
+                                      {row.juryPoints}
+                                    </td>
+                                    <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
+                                      {row.telePoints}
+                                    </td>
+                                    <td className="py-3 px-4 text-right font-tabular text-base font-extrabold text-[var(--ink)]">
+                                      {row.totalPoints}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      </>
+                    );
+                  })()}
                 </section>
               ) : (
                 <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">

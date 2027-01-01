@@ -1,6 +1,8 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  ArrowLeft,
+  ArrowRight,
   Clock,
   Flag,
   HelpCircle,
@@ -49,6 +51,7 @@ import {
 import { CLASSIC_JURY_POINTS, DEFAULT_JURY_POINTS } from '../../shared/defaults';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
+import { ScrollReveal } from '../ScrollReveal';
 import { AdminFactsTab } from './AdminFactsTab';
 import { AdminStagesTab } from './AdminStagesTab';
 import { AdminTelegramTab } from './AdminTelegramTab';
@@ -56,6 +59,7 @@ import { AdminQuizzesTab } from './AdminQuizzesTab';
 import { ThemeStudio } from './ThemeStudio';
 
 export type AdminSection =
+  | 'hub'
   | 'users'
   | 'countries'
   | 'stages'
@@ -122,7 +126,7 @@ function ToggleSwitch({
 }
 
 export function AdminPanelView({
-  initialSection = 'users',
+  initialSection = 'hub',
   onSignIn,
   notify,
 }: AdminPanelViewProps) {
@@ -638,223 +642,255 @@ export function AdminPanelView({
     }
   };
 
-  const navGroups: Array<{
-    groupLabel: string;
-    items: Array<{ id: AdminSection; label: string; Icon: typeof Users; badge?: number }>;
+  const sectionCards: Array<{
+    id: Exclude<AdminSection, 'hub'>;
+    title: string;
+    description: string;
+    Icon: typeof Users;
+    badge?: number;
+    gold?: boolean;
   }> = [
     {
-      groupLabel: 'Ефір та учасники',
-      items: [
-        { id: 'settings', label: 'Налаштування', Icon: Settings },
-        { id: 'stages', label: 'Етапи', Icon: Layers, badge: stages.length },
-        { id: 'countries', label: 'Країни та журі', Icon: Flag, badge: countries.length },
-        { id: 'users', label: 'Профілі й ролі', Icon: Users, badge: directoryUsers.length },
-      ],
+      id: 'settings',
+      title: 'Налаштування',
+      description: 'Статуси ефіру, дедлайни, шкала балів, телеголосування й таймер події.',
+      Icon: Settings,
     },
     {
-      groupLabel: 'Контент та інтерактив',
-      items: [
-        { id: 'telegram', label: 'Новини і TG', Icon: Radio },
-        { id: 'facts', label: 'Факти конкурсу', Icon: Sparkles, badge: contestFacts.length },
-        { id: 'quizzes', label: 'Вікторини', Icon: HelpCircle, badge: quizzes.length },
-      ],
+      id: 'stages',
+      title: 'Етапи',
+      description: 'Півфінали, другий шанс, золотий тур, фінал і видимість результатів.',
+      Icon: Layers,
+      badge: stages.length,
     },
     {
-      groupLabel: 'Система і стиль',
-      items: [
-        { id: 'theme', label: 'Дизайн і фон', Icon: Palette },
-        { id: 'archive', label: 'Архів і скидання', Icon: Archive },
-      ],
+      id: 'countries',
+      title: 'Країни та журі',
+      description: 'Заявки учасників, пісні, куратори, порядок виступів і блокування бюлетенів.',
+      Icon: Flag,
+      badge: countries.length,
+    },
+    {
+      id: 'users',
+      title: 'Профілі й ролі',
+      description: 'Ролі користувачів, прив’язані й заблоковані країни та очищення застарілих ID.',
+      Icon: Users,
+      badge: directoryUsers.length,
+    },
+    {
+      id: 'telegram',
+      title: 'Новини і TG',
+      description: 'Синхронізація Telegram-каналу, пости, автооформлення й імпорт сезонів.',
+      Icon: Radio,
+    },
+    {
+      id: 'facts',
+      title: 'Факти конкурсу',
+      description: 'Цікаві факти, які показуються на головній сторінці поруч із показниками.',
+      Icon: Sparkles,
+      badge: contestFacts.length,
+      gold: true,
+    },
+    {
+      id: 'quizzes',
+      title: 'Вікторини',
+      description: 'Створення, редагування, порядок питань і публікація інтерактивних квізів.',
+      Icon: HelpCircle,
+      badge: quizzes.length,
+    },
+    {
+      id: 'theme',
+      title: 'Дизайн і фон',
+      description: 'Теми оформлення, акценти, фонове фото, розмиття та налаштування скла.',
+      Icon: Palette,
+    },
+    {
+      id: 'archive',
+      title: 'Архів і скидання',
+      description: 'Збереження результатів в історію, керування архівами та скидання голосів.',
+      Icon: Archive,
+      badge: archives.length,
     },
   ];
-  const allNavItems = navGroups.flatMap((g) => g.items);
+
+  const activeSectionCard =
+    section === 'hub' ? null : sectionCards.find((c) => c.id === section) || null;
+
+  const openSection = (next: AdminSection) => {
+    setSection(next);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
 
   return (
     <div className="space-y-6 pb-16">
-      {/* Unified Studio Header + Integrated 4-KPI Strip */}
-      <header className="min-card overflow-hidden">
-        <div className="px-5 py-5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
-              STAR VISION · Адміністрування
-            </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] tracking-tight">
-              Студія адміністратора
-            </h1>
-            <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
-              Керуйте статусами ефіру, шкалами балів, учасниками, фактами конкурсу, новинами й темою сайту.
-            </p>
-          </div>
-          {!configExists && (
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await initializeCoreDatabase(user.uid);
-                  notify('success', 'Базу ініціалізовано', 'Початкові налаштування і чати створено.');
-                } catch (err) {
-                  notify(
-                    'error',
-                    'Помилка ініціалізації',
-                    err instanceof Error ? err.message : 'Не вдалося ініціалізувати базу.'
-                  );
-                }
-              }}
-              className="min-btn-primary px-4 py-2.5 text-xs font-bold cursor-pointer shrink-0"
-            >
-              Ініціалізувати базу
-            </button>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-[var(--border)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] bg-[var(--surface-muted)]/40">
-          <button
-            type="button"
-            onClick={() => setSection('countries')}
-            className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-          >
-            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Країни-учасниці</div>
-            <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)]">
-              {countries.length}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSection('users')}
-            className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer border-l border-[var(--border)] sm:border-l-0"
-          >
-            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Користувачі</div>
-            <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)]">
-              {directoryUsers.length}
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSection('settings');
-              setSettingsSubTab('broadcast');
-            }}
-            className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
-          >
-            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Бюлетені журі</div>
-            <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)] flex items-baseline gap-2">
-              <span>{juryVotes.length}</span>
-              <span
-                className={`text-[11px] font-semibold ${
-                  config.juryOpen ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                {config.juryOpen ? 'відкрито' : 'закрито'}
-              </span>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSection('settings');
-              setSettingsSubTab('broadcast');
-            }}
-            className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer border-l border-[var(--border)] sm:border-l-0"
-          >
-            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Телеголоси</div>
-            <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)] flex items-baseline gap-2">
-              <span>{teleVotes.length}</span>
-              <span
-                className={`text-[11px] font-semibold ${
-                  config.teleOpen ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
-                }`}
-              >
-                {config.teleOpen ? 'відкрито' : 'закрито'}
-              </span>
-            </div>
-          </button>
-        </div>
-      </header>
-
-      {/* Mobile / Tablet Compact Scrollable Navigation Strip */}
-      <nav
-        className="xl:hidden min-card p-1.5 flex items-center gap-1 overflow-x-auto min-scroll"
-        aria-label="Розділи адміністрування"
-      >
-        {allNavItems.map(({ id, label, Icon, badge }) => {
-          const active = section === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setSection(id)}
-              className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-                active
-                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
-                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{label}</span>
-              {badge !== undefined && (
-                <span
-                  className={`font-tabular text-[11px] ${
-                    active ? 'opacity-90' : 'text-[var(--ink-muted)]'
-                  }`}
-                >
-                  {badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </nav>
-
-      {/* Desktop 2-Column Studio Workspace: Sticky Sidebar + Active Panel */}
-      <div className="xl:grid xl:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start">
-        <aside
-          className="hidden xl:block xl:sticky xl:top-20 min-card p-3 space-y-4"
-          aria-label="Бічна навігація адміністратора"
-        >
-          {navGroups.map((group) => (
-            <div key={group.groupLabel} className="space-y-1">
-              <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-                {group.groupLabel}
+      {section === 'hub' ? (
+        <>
+          {/* Unified Studio Header + Integrated 4-KPI Strip */}
+          <header className="min-card overflow-hidden">
+            <div className="px-5 py-5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                  STAR VISION · Адміністрування
+                </div>
+                <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] tracking-tight">
+                  Студія адміністратора
+                </h1>
+                <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
+                  Обирайте розділ у вигляді карток: керування ефіром, етапами, учасниками, новинами й дизайном сайту.
+                </p>
               </div>
-              {group.items.map(({ id, label, Icon, badge }) => {
-                const active = section === id;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => setSection(id)}
-                    className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold cursor-pointer transition-all ${
-                      active
-                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
-                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)]'
+              {!configExists && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await initializeCoreDatabase(user.uid);
+                      notify('success', 'Базу ініціалізовано', 'Початкові налаштування і чати створено.');
+                    } catch (err) {
+                      notify(
+                        'error',
+                        'Помилка ініціалізації',
+                        err instanceof Error ? err.message : 'Не вдалося ініціалізувати базу.'
+                      );
+                    }
+                  }}
+                  className="min-btn-primary px-4 py-2.5 text-xs font-bold cursor-pointer shrink-0"
+                >
+                  Ініціалізувати базу
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-[var(--border)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] bg-[var(--surface-muted)]/40">
+              <button
+                type="button"
+                onClick={() => openSection('countries')}
+                className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Країни-учасниці</div>
+                <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)]">
+                  {countries.length}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openSection('users')}
+                className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer border-l border-[var(--border)] sm:border-l-0"
+              >
+                <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Користувачі</div>
+                <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)]">
+                  {directoryUsers.length}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsSubTab('broadcast');
+                  openSection('settings');
+                }}
+                className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+              >
+                <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Бюлетені журі</div>
+                <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)] flex items-baseline gap-2">
+                  <span>{juryVotes.length}</span>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      config.juryOpen ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
                     }`}
                   >
-                    <span className="inline-flex items-center gap-2.5 min-w-0">
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span className="truncate">{label}</span>
-                    </span>
-                    {badge !== undefined && (
-                      <span
-                        className={`font-tabular text-[11px] px-1.5 py-0.5 rounded-md ${
-                          active
-                            ? 'bg-black/15 text-current'
-                            : 'bg-[var(--surface-muted)] text-[var(--ink-muted)]'
-                        }`}
-                      >
-                        {badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
-        </aside>
+                    {config.juryOpen ? 'відкрито' : 'закрито'}
+                  </span>
+                </div>
+              </button>
 
-        {/* Main Studio Viewport */}
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsSubTab('broadcast');
+                  openSection('settings');
+                }}
+                className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer border-l border-[var(--border)] sm:border-l-0"
+              >
+                <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Телеголоси</div>
+                <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)] flex items-baseline gap-2">
+                  <span>{teleVotes.length}</span>
+                  <span
+                    className={`text-[11px] font-semibold ${
+                      config.teleOpen ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
+                    }`}
+                  >
+                    {config.teleOpen ? 'відкрито' : 'закрито'}
+                  </span>
+                </div>
+              </button>
+            </div>
+          </header>
+
+          {/* Liquid Glass 3x3 Card Hub (matches Overview bottom cards) */}
+          <ScrollReveal>
+            <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {sectionCards.map(({ id, title, description, Icon, badge, gold }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => openSection(id)}
+                  className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Icon className={`w-5 h-5 ${gold ? 'text-[var(--gold)]' : 'text-[var(--accent)]'}`} />
+                      {badge !== undefined && (
+                        <span className="font-tabular text-xs font-extrabold text-[var(--ink-muted)]">
+                          {badge}
+                        </span>
+                      )}
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+                  </div>
+                  <div className="font-display text-base font-extrabold text-[var(--ink)]">
+                    {title}
+                  </div>
+                  <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                    {description}
+                  </p>
+                </button>
+              ))}
+            </section>
+          </ScrollReveal>
+        </>
+      ) : (
+        <div className="border-b border-[var(--border)] pb-4 space-y-3">
+          <button
+            type="button"
+            onClick={() => openSection('hub')}
+            className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>Усі розділи адмін-панелі</span>
+          </button>
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
+              {activeSectionCard && (
+                <activeSectionCard.Icon
+                  className={`w-7 h-7 ${activeSectionCard.gold ? 'text-[var(--gold)]' : 'text-[var(--accent)]'}`}
+                />
+              )}
+              <span>{activeSectionCard ? activeSectionCard.title : 'Студія адміністратора'}</span>
+            </h1>
+            {activeSectionCard && (
+              <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
+                {activeSectionCard.description}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Full-Width Active Admin Section */}
+      {section !== 'hub' && (
+      <div>
         <div className="space-y-5 min-w-0">
           {/* THEME & BACKDROP */}
           {section === 'theme' && (
@@ -2581,6 +2617,7 @@ export function AdminPanelView({
         )}
         </div>
       </div>
+      )}
     </div>
   );
 }

@@ -24,6 +24,7 @@ export type NavTab =
 interface OverviewViewProps {
   onNavigate: (tab: NavTab, extrasSubTab?: ExtrasSubTab) => void;
   onOpenNewsPost?: (postId: string) => void;
+  onOpenCountryHistory?: () => void;
   onSignIn: () => void;
   onOpenTheme: () => void;
   onOpenTelegramAdmin?: () => void;
@@ -79,6 +80,7 @@ function getTelegramPreview(post: TelegramPost): { headline: string; body: strin
 export function OverviewView({
   onNavigate,
   onOpenNewsPost,
+  onOpenCountryHistory,
   onSignIn,
   onOpenTheme,
   onOpenTelegramAdmin,
@@ -100,7 +102,7 @@ export function OverviewView({
   } = useFirebase();
   const { t } = useI18n();
 
-  const topNews = useMemo(() => telegramPosts.slice(0, 18), [telegramPosts]);
+  const topNews = useMemo(() => telegramPosts.slice(0, 20), [telegramPosts]);
 
   const seasonFacts = useMemo(() => {
     const jurySubmittedCount = countries.filter(
@@ -440,7 +442,7 @@ export function OverviewView({
 
           <button
             type="button"
-            onClick={() => onNavigate('extras', 'duplicates')}
+            onClick={() => onNavigate('extras')}
             className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
           >
             <div className="flex items-center justify-between">
@@ -452,6 +454,25 @@ export function OverviewView({
             </div>
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
               Турнір прогнозів, тексти «Мій вайб», вікторини, генератор афіш 9:16 та розклад.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              onOpenCountryHistory ? onOpenCountryHistory() : onNavigate('countries')
+            }
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Globe className="w-5 h-5 text-[var(--gold)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              Країни за всю історію
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Результати всіх сезонів: перемоги, подіуми (топ-3/5/10), середні місця, бали та профілі країн.
             </p>
           </button>
 

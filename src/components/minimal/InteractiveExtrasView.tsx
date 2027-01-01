@@ -1,14 +1,20 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   CalendarClock,
   CheckCircle2,
   Download,
+  Globe2,
   ListOrdered,
   Pencil,
   Plus,
   Search,
   Shuffle,
   Sparkles,
+  Swords,
   Trash2,
   Trophy,
   AlertTriangle,
@@ -31,7 +37,9 @@ import { scorePredictionsTournament } from '../../lib/contestAwards';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
+import { CountryHistoriesView } from './CountryHistoriesView';
 import { EntryReviewsPanel } from './EntryReviewsPanel';
+import { HeadToHeadPanel } from './HeadToHeadPanel';
 import { MyVibePanel } from './MyVibePanel';
 import { PassportCardPanel } from './PassportCardPanel';
 import { PosterGeneratorPanel } from './PosterGeneratorPanel';
@@ -39,6 +47,8 @@ import { QuizzesPlayPanel } from './QuizzesPlayPanel';
 import { ReactionWall } from './ReactionWall';
 
 export type ExtrasSubTab =
+  | 'hub'
+  | 'compare'
   | 'predict'
   | 'top5'
   | 'timeline'
@@ -47,10 +57,13 @@ export type ExtrasSubTab =
   | 'vibe'
   | 'posters'
   | 'passport'
-  | 'quizzes';
+  | 'quizzes'
+  | 'history';
 
 interface InteractiveExtrasViewProps {
   initialSubTab?: ExtrasSubTab;
+  onOpenArchive?: (archiveId: string) => void;
+  onOpenProfile?: (uid: string) => void;
   onSignIn: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
@@ -70,6 +83,7 @@ interface UnifiedEntry {
 }
 
 const TOP5_STORAGE_KEY = 'sv09_my_top5';
+const TOP_SIZE_STORAGE_KEY = 'sv09_my_top_size';
 const PREDICT_STORAGE_KEY = 'sv09_my_top3';
 
 function readStoredList(key: string, maxLen: number): string[] {
@@ -127,7 +141,17 @@ function renderShareCardPng(opts: {
   ink: string;
 }): Promise<Blob | null> {
   const width = 1080;
-  const height = opts.items.length > 3 ? 1240 : 1080;
+  const pad = 64;
+  const count = opts.items.length;
+  const compactRows = count > 5;
+  const rowH = count > 5 ? 112 : count > 3 ? 136 : 168;
+  const startY = pad + 312;
+  const height =
+    count > 5
+      ? Math.max(1240, startY + count * rowH + pad + 90)
+      : count > 3
+        ? 1240
+        : 1080;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -156,7 +180,6 @@ function renderShareCardPng(opts: {
   ctx.fillRect(0, 0, width, height);
 
   // Glass border panel
-  const pad = 64;
   ctx.fillStyle = 'rgba(255,255,255,0.06)';
   ctx.strokeStyle = 'rgba(255,255,255,0.22)';
   ctx.lineWidth = 2;
@@ -185,39 +208,40 @@ function renderShareCardPng(opts: {
   ctx.fillRect(pad + 56, pad + 264, width - pad * 2 - 112, 2);
 
   // Ranked rows
-  const rowH = opts.items.length > 3 ? 136 : 168;
-  const startY = pad + 312;
   opts.items.forEach((item, i) => {
     const y = startY + i * rowH;
+    const cardH = rowH - (compactRows ? 16 : 22);
+    const badgeSize = compactRows ? 56 : 68;
     ctx.fillStyle = i === 0 ? 'rgba(226, 189, 93, 0.16)' : 'rgba(255,255,255,0.07)';
     ctx.strokeStyle = i === 0 ? 'rgba(226, 189, 93, 0.5)' : 'rgba(255,255,255,0.14)';
     ctx.lineWidth = 2;
     ctx.beginPath();
-    drawRoundRect(ctx, pad + 56, y, width - pad * 2 - 112, rowH - 22, 28);
+    drawRoundRect(ctx, pad + 56, y, width - pad * 2 - 112, cardH, compactRows ? 22 : 28);
     ctx.fill();
     ctx.stroke();
 
     // Rank badge
     ctx.fillStyle = i === 0 ? '#E2BD5D' : i === 1 ? '#CBD5E1' : i === 2 ? '#D97757' : opts.accent;
     ctx.beginPath();
-    drawRoundRect(ctx, pad + 86, y + (rowH - 22) / 2 - 34, 68, 68, 18);
+    drawRoundRect(ctx, pad + 82, y + (cardH - badgeSize) / 2, badgeSize, badgeSize, compactRows ? 15 : 18);
     ctx.fill();
     ctx.fillStyle = i < 2 ? '#0F172A' : '#FFFFFF';
-    ctx.font = '900 34px Unbounded, system-ui, sans-serif';
+    ctx.font = compactRows ? '900 28px Unbounded, system-ui, sans-serif' : '900 34px Unbounded, system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(String(item.rank), pad + 120, y + (rowH - 22) / 2 + 12);
+    ctx.fillText(String(item.rank), pad + 82 + badgeSize / 2, y + cardH / 2 + (compactRows ? 10 : 12));
     ctx.textAlign = 'left';
 
     // Country + Song
+    const textX = pad + (compactRows ? 164 : 182);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '800 32px Montserrat, system-ui, sans-serif';
-    ctx.fillText(`${item.code} · ${item.country}`, pad + 182, y + 48);
+    ctx.font = compactRows ? '800 27px Montserrat, system-ui, sans-serif' : '800 32px Montserrat, system-ui, sans-serif';
+    ctx.fillText(`${item.code} · ${item.country}`, textX, y + (compactRows ? 40 : 48));
 
     ctx.fillStyle = 'rgba(255,255,255,0.82)';
-    ctx.font = '600 24px Montserrat, system-ui, sans-serif';
+    ctx.font = compactRows ? '600 21px Montserrat, system-ui, sans-serif' : '600 24px Montserrat, system-ui, sans-serif';
     const sub = `${item.artist} — «${item.song}»`;
-    const clipped = sub.length > 42 ? `${sub.slice(0, 41)}…` : sub;
-    ctx.fillText(clipped, pad + 182, y + 88);
+    const clipped = sub.length > 46 ? `${sub.slice(0, 45)}…` : sub;
+    ctx.fillText(clipped, textX, y + (compactRows ? 72 : 88));
   });
 
   // Footer
@@ -235,7 +259,9 @@ const STATUS_LABELS: Record<ScheduleStatus, string> = {
 };
 
 export function InteractiveExtrasView({
-  initialSubTab = 'duplicates',
+  initialSubTab = 'hub',
+  onOpenArchive,
+  onOpenProfile,
   onSignIn,
   notify,
 }: InteractiveExtrasViewProps) {
@@ -359,10 +385,28 @@ export function InteractiveExtrasView({
     });
   };
 
-  // --- My Top-5 Poll ---
-  const [top5, setTop5] = useState<string[]>(() => readStoredList(TOP5_STORAGE_KEY, 5));
+  // --- My Personal Ranking (Top-5 / Top-10) ---
+  const [rankingSize, setRankingSize] = useState<5 | 10>(() => {
+    try {
+      return window.localStorage.getItem(TOP_SIZE_STORAGE_KEY) === '10' ? 10 : 5;
+    } catch {
+      return 5;
+    }
+  });
+  const [topList, setTopList] = useState<string[]>(() => readStoredList(TOP5_STORAGE_KEY, 10));
+  const activeTopList = useMemo(() => topList.slice(0, rankingSize), [topList, rankingSize]);
+
+  const changeRankingSize = (size: 5 | 10) => {
+    setRankingSize(size);
+    try {
+      window.localStorage.setItem(TOP_SIZE_STORAGE_KEY, String(size));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const updateTop5 = (idx: number, val: string) => {
-    setTop5((prev) => {
+    setTopList((prev) => {
       const next = [...prev];
       if (val) {
         for (let i = 0; i < next.length; i++) {
@@ -375,8 +419,21 @@ export function InteractiveExtrasView({
     });
   };
 
+  const moveTopItem = (idx: number, dir: -1 | 1) => {
+    const target = idx + dir;
+    if (target < 0 || target >= rankingSize) return;
+    setTopList((prev) => {
+      const next = [...prev];
+      const temp = next[idx];
+      next[idx] = next[target];
+      next[target] = temp;
+      writeStoredList(TOP5_STORAGE_KEY, next);
+      return next;
+    });
+  };
+
   const downloadRankingCard = async (mode: 'top3' | 'top5') => {
-    const pickedKeys = (mode === 'top3' ? top3 : top5).filter(Boolean);
+    const pickedKeys = (mode === 'top3' ? top3 : activeTopList).filter(Boolean);
     const items = pickedKeys
       .map((k, idx) => {
         const entry = allEntries.find((e) => e.key === k);
@@ -399,7 +456,7 @@ export function InteractiveExtrasView({
     setExporting(true);
     try {
       const blob = await renderShareCardPng({
-        title: mode === 'top3' ? 'МІЙ ПРОГНОЗ ТОП-3' : 'МІЙ ТОП-5',
+        title: mode === 'top3' ? 'МІЙ ПРОГНОЗ ТОП-3' : `МІЙ ТОП-${rankingSize}`,
         subtitle: `${config.contestName} · ${config.hostCity}, ${config.contestYear}`,
         contestName: config.contestName,
         items,
@@ -411,7 +468,7 @@ export function InteractiveExtrasView({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `starvision-${mode}.png`;
+      a.download = mode === 'top3' ? 'starvision-top3.png' : `starvision-top${rankingSize}.png`;
       a.click();
       URL.revokeObjectURL(url);
       notify('success', 'Картку збережено', 'PNG готовий для репосту в Telegram або сторіз.');
@@ -564,52 +621,161 @@ export function InteractiveExtrasView({
     }
   };
 
-  const tabs: Array<{ id: ExtrasSubTab; label: string; Icon: typeof Search }> = [
-    { id: 'predict', label: 'Турнір прогнозів', Icon: Trophy },
-    { id: 'passport', label: 'Паспорт PNG', Icon: IdCard },
-    { id: 'posters', label: 'Афіші 9:16', Icon: ImageIcon },
-    { id: 'quizzes', label: `Вікторини (${quizzes.filter((q) => q.published).length})`, Icon: HelpCircle },
-    { id: 'vibe', label: 'Мій «вайб»', Icon: Sparkles },
-    { id: 'top5', label: 'Мій Топ-5', Icon: ListOrdered },
-    { id: 'duplicates', label: 'Дублікати', Icon: Search },
-    { id: 'random', label: 'Випадкова пісня', Icon: Shuffle },
-    { id: 'timeline', label: 'Розклад', Icon: CalendarClock },
+  const publishedQuizzesCount = quizzes.filter((q) => q.published).length;
+
+  const toolCards: Array<{
+    id: Exclude<ExtrasSubTab, 'hub'>;
+    title: string;
+    description: string;
+    Icon: typeof Search;
+    gold?: boolean;
+  }> = [
+    {
+      id: 'compare',
+      title: 'Порівняння учасників',
+      description: 'Дуель двох країн: місця, бали, перемоги, спільні сезони та взаємне голосування журі.',
+      Icon: Swords,
+    },
+    {
+      id: 'top5',
+      title: 'Особистий рейтинг',
+      description: 'Складай власний Топ-5 або Топ-10, змінюй порядок стрілками та зберігай PNG для репосту.',
+      Icon: ListOrdered,
+    },
+    {
+      id: 'predict',
+      title: 'Турнір прогнозів',
+      description: 'Спрогнозуй Топ-3 поточного сезону та змагайся за бали з іншими глядачами наживо.',
+      Icon: Trophy,
+      gold: true,
+    },
+    {
+      id: 'passport',
+      title: 'Паспорт PNG',
+      description: 'Згенеруй власну картку учасника або бейдж голосування у високій якості.',
+      Icon: IdCard,
+    },
+    {
+      id: 'posters',
+      title: 'Афіші 9:16',
+      description: 'Готові вертикальні постери для сторіз, Telegram-каналу та анонсів сезону.',
+      Icon: ImageIcon,
+    },
+    {
+      id: 'quizzes',
+      title: publishedQuizzesCount > 0 ? `Вікторини (${publishedQuizzesCount})` : 'Вікторини',
+      description: 'Перевір свої знання про сезони, переможців та пісні в інтерактивних квізах.',
+      Icon: HelpCircle,
+    },
+    {
+      id: 'vibe',
+      title: 'Мій «вайб»',
+      description: 'Короткий тест настрою, який підбере для тебе ідеальні саундтреки з конкурсу.',
+      Icon: Sparkles,
+    },
+    {
+      id: 'duplicates',
+      title: 'Перевірка дублікатів',
+      description: 'Швидкий пошук артиста або пісні по поточному сезону та всіх архівах STARVISION.',
+      Icon: Search,
+    },
+    {
+      id: 'random',
+      title: 'Випадкова пісня',
+      description: 'Відкрий випадкового учасника з архіву чи поточного сезону та залиш реакцію.',
+      Icon: Shuffle,
+    },
+    {
+      id: 'timeline',
+      title: 'Розклад',
+      description: 'Таймлайн заявок, голосування журі, глядачів та оголошення результатів сезону.',
+      Icon: CalendarClock,
+    },
+    {
+      id: 'history',
+      title: 'Результати країн за всю історію',
+      description: 'Усі виступи, перемоги, подіуми (топ-3/5/10), середні місця, бали та профілі кожної країни.',
+      Icon: Globe2,
+      gold: true,
+    },
   ];
+
+  const activeCard = subTab === 'hub' ? null : toolCards.find((c) => c.id === subTab) || null;
 
   return (
     <div className="space-y-6 pb-16">
-      <div className="border-b border-[var(--border)] pb-4 space-y-4">
+      <div className="border-b border-[var(--border)] pb-4 space-y-3">
+        {subTab !== 'hub' && (
+          <button
+            type="button"
+            onClick={() => setSubTab('hub')}
+            className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent)]" />
+            <span>Усі інструменти</span>
+          </button>
+        )}
         <div>
           <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
-            <Sparkles className="w-7 h-7 text-[var(--accent)]" />
-            <span>Інтерактив STARVISION</span>
+            {activeCard ? (
+              <activeCard.Icon className={`w-7 h-7 ${activeCard.gold ? 'text-[var(--gold)]' : 'text-[var(--accent)]'}`} />
+            ) : (
+              <Sparkles className="w-7 h-7 text-[var(--accent)]" />
+            )}
+            <span>{activeCard ? activeCard.title : 'Інтерактив STARVISION'}</span>
           </h1>
           <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
-            Усі інтерактивні інструменти з опитування каналу в одному швидкому розділі.
+            {activeCard
+              ? activeCard.description
+              : 'Обирай будь-який інтерактивний інструмент, порівняння або генератор у вигляді карток.'}
           </p>
         </div>
+      </div>
 
-        <div className="flex flex-wrap gap-2">
-          {tabs.map(({ id, label, Icon }) => {
-            const active = subTab === id;
-            return (
+      {/* HUB CARD GRID (matches Overview bottom quick-launch cards) */}
+      {subTab === 'hub' && (
+        <ScrollReveal>
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {toolCards.map(({ id, title, description, Icon, gold }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setSubTab(id)}
-                className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
-                    : 'bg-[var(--glass-bg-strong)] text-[var(--ink-secondary)] border border-[var(--border)] hover:border-[var(--accent)] hover:text-[var(--ink)]'
-                }`}
+                className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
               >
-                <Icon className="w-3.5 h-3.5" />
-                <span>{label}</span>
+                <div className="flex items-center justify-between">
+                  <Icon className={`w-5 h-5 ${gold ? 'text-[var(--gold)]' : 'text-[var(--accent)]'}`} />
+                  <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+                </div>
+                <div className="font-display text-base font-extrabold text-[var(--ink)]">
+                  {title}
+                </div>
+                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                  {description}
+                </p>
               </button>
-            );
-          })}
-        </div>
-      </div>
+            ))}
+          </section>
+        </ScrollReveal>
+      )}
+
+      {/* HEAD-TO-HEAD COMPARISON */}
+      {subTab === 'compare' && (
+        <ScrollReveal>
+          <HeadToHeadPanel notify={notify} />
+        </ScrollReveal>
+      )}
+
+      {/* ALL-TIME COUNTRY RESULTS */}
+      {subTab === 'history' && (
+        <CountryHistoriesView
+          initialViewTab="history"
+          onOpenArchive={onOpenArchive ?? (() => {})}
+          onOpenProfile={onOpenProfile}
+          onSignIn={onSignIn}
+          notify={notify}
+        />
+      )}
 
       {/* PASSPORT & VOTE BADGE PNG */}
       {subTab === 'passport' && (
@@ -818,15 +984,15 @@ export function InteractiveExtrasView({
                     <h2 className="font-display text-lg font-extrabold text-[var(--ink)]">
                       {subTab === 'predict'
                         ? 'Турнір прогнозів (Топ-3)'
-                        : 'Опитування «Мій Топ-5»'}
+                        : `Особистий рейтинг (Топ-${rankingSize})`}
                     </h2>
                     <p className="text-xs text-[var(--ink-muted)] mt-1">
                       {subTab === 'predict'
                         ? 'Збережи прогноз у хмарній базі й змагайся з іншими глядачами. Точне 1-ше місце: 12 б., 2–3 місце: 8 б., похибка ±1: 5 б., потрапляння в Топ-3: +4 б.'
-                        : 'Вибір зберігається локально у твоєму браузері. Картку можна завантажити PNG-файлом для репосту.'}
+                        : 'Вибір зберігається локально у твоєму браузері. Переставляй місця стрілками та завантажуй PNG для репосту.'}
                     </p>
                   </div>
-                  {subTab === 'predict' && (
+                  {subTab === 'predict' ? (
                     <span
                       className={`inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-1 rounded-lg ${
                         predictionsLocked
@@ -837,6 +1003,23 @@ export function InteractiveExtrasView({
                       {predictionsLocked && <Lock className="w-3 h-3" />}
                       {predictionsLocked ? 'Закрито' : 'Відкрито'}
                     </span>
+                  ) : (
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-1">
+                      {([5, 10] as const).map((sz) => (
+                        <button
+                          key={sz}
+                          type="button"
+                          onClick={() => changeRankingSize(sz)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                            rankingSize === sz
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                              : 'text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          Топ-{sz}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
 
@@ -847,10 +1030,10 @@ export function InteractiveExtrasView({
                 )}
 
                 <div className="space-y-3">
-                  {(subTab === 'predict' ? top3 : top5).map((val, idx) => (
-                    <div key={idx} className="flex items-center gap-3">
+                  {(subTab === 'predict' ? top3 : activeTopList).map((val, idx) => (
+                    <div key={idx} className="flex items-center gap-2 sm:gap-3">
                       <div
-                        className={`w-10 h-10 rounded-xl font-display font-black text-sm flex items-center justify-center shrink-0 ${
+                        className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl font-display font-black text-xs sm:text-sm flex items-center justify-center shrink-0 ${
                           idx === 0
                             ? 'bg-[var(--gold)] text-slate-900'
                             : 'bg-[var(--accent)] text-[var(--accent-ink)]'
@@ -875,6 +1058,30 @@ export function InteractiveExtrasView({
                           </option>
                         ))}
                       </select>
+                      {subTab === 'top5' && (
+                        <div className="flex flex-col gap-0.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() => moveTopItem(idx, -1)}
+                            className="p-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-30 cursor-pointer"
+                            title="Підняти вище"
+                            aria-label="Підняти вище"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === rankingSize - 1}
+                            onClick={() => moveTopItem(idx, 1)}
+                            className="p-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-30 cursor-pointer"
+                            title="Опустити нижче"
+                            aria-label="Опустити нижче"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -982,8 +1189,8 @@ export function InteractiveExtrasView({
                                 }
                               }
                             } else {
-                              const empty = ['', '', '', '', ''];
-                              setTop5(empty);
+                              const empty = Array(10).fill('');
+                              setTopList(empty);
                               writeStoredList(TOP5_STORAGE_KEY, empty);
                             }
                             setConfirmClearRanking(null);
@@ -1038,12 +1245,12 @@ export function InteractiveExtrasView({
                       {config.contestName} · {config.contestYear}
                     </div>
                     <div className="font-display text-2xl font-black tracking-tight">
-                      {subTab === 'predict' ? 'МІЙ ПРОГНОЗ ТОП-3' : 'МІЙ ТОП-5'}
+                      {subTab === 'predict' ? 'МІЙ ПРОГНОЗ ТОП-3' : `МІЙ ТОП-${rankingSize}`}
                     </div>
                   </div>
 
                   <div className="space-y-2.5">
-                    {(subTab === 'predict' ? top3 : top5).map((val, idx) => {
+                    {(subTab === 'predict' ? top3 : activeTopList).map((val, idx) => {
                       const entry = allEntries.find((e) => e.key === val);
                       return (
                         <div

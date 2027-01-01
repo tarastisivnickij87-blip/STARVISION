@@ -583,6 +583,18 @@ html.dark .sv-design-photo {
   transition-delay: calc(var(--sv-reveal-delay, 0ms) + 270ms);
 }
 
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(8) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 315ms);
+}
+
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(9) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 360ms);
+}
+
+.sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(10) {
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 405ms);
+}
+
 .sv-reveal-root:not(:has(.min-card))[data-reveal='pending'] {
   opacity: 0;
   transform: translate3d(0, 22px, 0);
@@ -681,7 +693,8 @@ html.dark .sv-design-photo {
 }
 
 .sv-enter {
-  animation: sv-view-fade-up 380ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  /* Keep glass-bearing containers free of opacity/transform animations so backdrop-filter never flashes transparent -> matte */
+  opacity: 1;
 }
 
 .sv-pop {

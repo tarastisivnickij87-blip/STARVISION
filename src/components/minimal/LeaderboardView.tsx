@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
+  ArrowLeft,
+  ArrowRight,
   Award,
   BarChart3,
   Download,
@@ -27,6 +29,7 @@ import { useI18n } from '../../lib/i18n';
 import { compareSeasons } from '../../lib/seasonOrder';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
+import { ScrollReveal } from '../ScrollReveal';
 import { AffinityDiscrepancyPanel } from './AffinityDiscrepancyPanel';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
 import { VotingMatrixPanel } from './VotingMatrixPanel';
@@ -35,7 +38,7 @@ interface LeaderboardViewProps {
   notify?: (kind: NotificationKind, title: string, message: string) => void;
 }
 
-type LeaderboardTab = 'combined' | 'jury' | 'tele' | 'matrix' | 'analytics' | 'archive';
+type LeaderboardTab = 'hub' | 'combined' | 'jury' | 'tele' | 'matrix' | 'analytics' | 'archive';
 
 interface DisplayStandingRow {
   key: string;
@@ -74,7 +77,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
     isStaff,
   } = useFirebase();
   const { t } = useI18n();
-  const [tab, setTab] = useState<LeaderboardTab>('combined');
+  const [tab, setTab] = useState<LeaderboardTab>('hub');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedArchiveId, setSelectedArchiveId] = useState<string>('');
   const [selectedStageId, setSelectedStageId] = useState<string>('');
@@ -371,14 +374,53 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
     }
   };
 
-  const tabItems: Array<{ id: LeaderboardTab; label: string; icon: typeof Trophy }> = [
-    { id: 'combined', label: 'Загальний', icon: Trophy },
-    { id: 'jury', label: 'Журі', icon: Award },
-    { id: 'tele', label: 'Глядачі', icon: Users },
-    { id: 'matrix', label: 'Матриця балів', icon: Grid3X3 },
-    { id: 'analytics', label: t('analytics.tab'), icon: BarChart3 },
-    { id: 'archive', label: `Архів (${archives.length})`, icon: Archive },
+  const tabCards: Array<{
+    id: Exclude<LeaderboardTab, 'hub'>;
+    label: string;
+    description: string;
+    icon: typeof Trophy;
+    gold?: boolean;
+  }> = [
+    {
+      id: 'combined',
+      label: 'Загальний',
+      description: 'Підсумкова турнірна таблиця з об’єднаними балами журі та глядачів.',
+      icon: Trophy,
+      gold: true,
+    },
+    {
+      id: 'jury',
+      label: 'Журі',
+      description: 'Окремий рейтинг за оцінками професійного журі та країн-учасниць.',
+      icon: Award,
+    },
+    {
+      id: 'tele',
+      label: 'Глядачі',
+      description: 'Результати телеголосування глядачів за поточний сезон чи етап.',
+      icon: Users,
+    },
+    {
+      id: 'matrix',
+      label: 'Матриця балів',
+      description: 'Повна сітка того, яка країна кому і скільки балів поставила.',
+      icon: Grid3X3,
+    },
+    {
+      id: 'analytics',
+      label: t('analytics.tab'),
+      description: 'Порівняння думок журі й глядачів та графіки взаємних симпатій.',
+      icon: BarChart3,
+    },
+    {
+      id: 'archive',
+      label: `Архів (${archives.length})`,
+      description: 'Історичні таблиці та переможці всіх завершених сезонів.',
+      icon: Archive,
+    },
   ];
+
+  const activeTabCard = tab === 'hub' ? null : tabCards.find((c) => c.id === tab) || null;
 
   const renderStandingsBoard = (
     rows: DisplayStandingRow[],
@@ -603,8 +645,57 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
   };
 
   return (
-    <div className="space-y-5 pb-16 sv-enter">
+    <div className="space-y-5 pb-16">
+      {tab !== 'hub' && (
+        <div className="border-b border-[var(--border)] pb-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('hub');
+                setSearchQuery('');
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>Усі розділи таблиці</span>
+            </button>
+
+            {canExportPng && (
+              <button
+                type="button"
+                disabled={exportingPng}
+                onClick={handleExportCurrentTablePng}
+                className="min-btn-secondary inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs cursor-pointer whitespace-nowrap shrink-0"
+                title="Зберегти цю таблицю як зображення PNG"
+              >
+                <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                <span>{exportingPng ? 'Формування PNG...' : 'Експорт PNG'}</span>
+              </button>
+            )}
+          </div>
+
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
+              {activeTabCard && (
+                <activeTabCard.icon
+                  className={`w-7 h-7 ${activeTabCard.gold ? 'text-[var(--gold)]' : 'text-[var(--accent)]'}`}
+                />
+              )}
+              <span>{activeTabCard ? activeTabCard.label : 'Результати'}</span>
+            </h1>
+            {activeTabCard && (
+              <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
+                {activeTabCard.description}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Unified High-Contrast Scoreboard Header + 4-KPI Strip */}
+      {tab === 'hub' && (
       <section className="min-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
@@ -615,19 +706,6 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
               {config.contestName} {config.contestYear} · Синхронізований підрахунок балів журі та телеголосування.
             </p>
           </div>
-
-          {canExportPng && (
-            <button
-              type="button"
-              disabled={exportingPng}
-              onClick={handleExportCurrentTablePng}
-              className="min-btn-secondary inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-xs cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
-              title="Зберегти цю таблицю як зображення PNG"
-            >
-              <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span>{exportingPng ? 'Формування PNG...' : 'Експорт PNG'}</span>
-            </button>
-          )}
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-[var(--border)]">
@@ -666,19 +744,9 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
 
           <div className="space-y-0.5 min-w-0">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              {tab === 'archive' && selectedArchive ? 'Переможець архіву' : 'Поточний лідер'}
+              Поточний лідер
             </div>
-            {tab === 'archive' && selectedArchive ? (
-              <div className="flex items-center gap-2 min-w-0">
-                <CountryFlag code={selectedArchive.winnerCode} size="sm" />
-                <span className="text-sm font-bold text-[var(--ink)] truncate">
-                  {selectedArchive.winnerNameUk}
-                </span>
-                <span className="font-tabular text-sm font-extrabold text-[var(--accent)] shrink-0">
-                  {selectedArchive.winnerTotalPoints}
-                </span>
-              </div>
-            ) : !visible ? (
+            {!visible ? (
               <div className="text-sm font-bold text-[var(--ink-muted)]">Приховано</div>
             ) : winner && winner.totalPoints > 0 ? (
               <div className="flex items-center gap-2 min-w-0">
@@ -698,12 +766,13 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
           </div>
         </div>
       </section>
+      )}
 
-      {/* Stage Switcher (only shown when stages are configured) */}
+      {/* Stage Switcher (flex-wrap so there is no horizontal scrollbar clipping bug) */}
       {visibleStages.length > 0 && tab !== 'archive' && (
-        <div className="min-card p-1.5 overflow-x-auto min-scroll">
-          <div className="flex items-center gap-1 min-w-max">
-            <span className="inline-flex items-center gap-1.5 px-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)] shrink-0">
+        <div className="min-card p-2.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5 px-2 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)] shrink-0">
               <Layers className="w-3.5 h-3.5 text-[var(--accent)]" />
               <span>Етап:</span>
             </span>
@@ -757,39 +826,42 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
         </div>
       )}
 
-      {/* Single-line Horizontal Scrollable Tab Switcher */}
-      <nav
-        aria-label="Розділи результатів"
-        className="min-card p-1.5 overflow-x-auto min-scroll"
-      >
-        <div className="flex items-center gap-1 min-w-max">
-          {tabItems.map((item) => {
-            const Icon = item.icon;
-            const active = tab === item.id;
-            return (
+      {/* Overview-style Liquid Glass Card Hub */}
+      {tab === 'hub' && (
+        <ScrollReveal>
+          <section
+            aria-label="Розділи результатів"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
+          >
+            {tabCards.map(({ id, label, description, icon: Icon, gold }) => (
               <button
-                key={item.id}
+                key={id}
                 type="button"
                 onClick={() => {
-                  setTab(item.id);
+                  setTab(id);
                   setSearchQuery('');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
-                  active
-                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
-                    : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-hover)]'
-                }`}
+                className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
               >
-                <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span>{item.label}</span>
+                <div className="flex items-center justify-between">
+                  <Icon className={`w-5 h-5 ${gold ? 'text-[var(--gold)]' : 'text-[var(--accent)]'}`} />
+                  <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+                </div>
+                <div className="font-display text-base font-extrabold text-[var(--ink)]">
+                  {label}
+                </div>
+                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                  {description}
+                </p>
               </button>
-            );
-          })}
-        </div>
-      </nav>
+            ))}
+          </section>
+        </ScrollReveal>
+      )}
 
       {/* Active View Body */}
-      {tab === 'analytics' ? (
+      {tab === 'hub' ? null : tab === 'analytics' ? (
         <AffinityDiscrepancyPanel
           countriesOverride={boardCountries}
           juryVotesOverride={boardJuryVotes}
@@ -838,9 +910,9 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
           </div>
         ) : (
           <div className="space-y-4">
-            {/* Scrollable archived contests switcher (ordered 1 -> N) */}
-            <div className="min-card p-2 overflow-x-auto min-scroll">
-              <div className="flex items-center gap-1.5 min-w-max">
+            {/* Wrapped archived contests switcher (ordered 1 -> N, no scrollbar clipping) */}
+            <div className="min-card p-2.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {orderedArchives.map((arch) => {
                   const active = selectedArchive?.id === arch.id;
                   return (
@@ -866,7 +938,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
             </div>
 
             {selectedArchive && (
-              <div className="space-y-4 sv-enter">
+              <div className="space-y-4">
                 <div className="min-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="flex items-center gap-3.5 min-w-0">
                     <CountryFlag code={selectedArchive.winnerCode} size="lg" />
@@ -961,7 +1033,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
           )}
         </div>
       ) : (
-        <div className="space-y-5 sv-enter">
+        <div className="space-y-5">
           {/* Top-3 Podium Highlight Strip when votes exist */}
           {podiumRows.length > 0 && (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">

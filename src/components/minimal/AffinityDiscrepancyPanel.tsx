@@ -96,10 +96,10 @@ export function AffinityDiscrepancyPanel({
   const scoresVisible = !scoresHidden && (juryVotes.length > 0 || teleVotes.length > 0);
 
   return (
-    <div className="space-y-4 sv-enter">
+    <div className="space-y-4">
       {/* Section selector */}
-      <div className="min-card p-1.5 overflow-x-auto min-scroll">
-        <div className="flex items-center gap-1 min-w-max">
+      <div className="min-card p-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = section === tab.id;

@@ -346,7 +346,51 @@ export function computeUserAwards(
     });
   }
 
-  // Champion delegator badge if one of assigned countries won current or archived season
+  // Early jury ballot badge (top 3 earliest locked ballots by updatedAt)
+  const sortedBallots = [...ctx.juryVotes]
+    .filter((v) => v.locked)
+    .sort((a, b) => {
+      const ams = a.updatedAt ? a.updatedAt.toMillis() : Number.MAX_SAFE_INTEGER;
+      const bms = b.updatedAt ? b.updatedAt.toMillis() : Number.MAX_SAFE_INTEGER;
+      return ams - bms;
+    });
+  if (
+    sortedBallots.length > 0 &&
+    sortedBallots.slice(0, 3).some((v) => v.memberId === member.uid)
+  ) {
+    badges.push({
+      id: 'early-jury',
+      label: 'Серед перших у журі',
+      description: 'Здав бюлетень журі одним із перших 3',
+      tone: 'accent',
+    });
+  }
+
+  // Max score (12 points) supporter badge
+  const maxPossiblePt = ctx.countries.length > 0 ? 12 : 0;
+  const gaveMax = submittedBallots.some((b) =>
+    b.allocations?.some((a) => a.points >= maxPossiblePt && maxPossiblePt > 0)
+  );
+  if (gaveMax) {
+    badges.push({
+      id: 'twelve-lover',
+      label: 'Власник 12 балів',
+      description: 'Віддав найвищий бал у своєму голосуванні журі',
+      tone: 'warn',
+    });
+  }
+
+  // Full season activist (both televote + prediction)
+  if (memberTeleCount > 0 && hasPred) {
+    badges.push({
+      id: 'full-season-fan',
+      label: 'Активіст сезону',
+      description: 'Проголосував у телеголосуванні та зробив прогноз',
+      tone: 'ok',
+    });
+  }
+
+  // Champion, Podium & Veteran delegator badges based on archive history
   const assignedIds = new Set(member.assignedCountryIds || []);
   const assignedCodes = new Set(
     ctx.countries
@@ -365,9 +409,39 @@ export function computeUserAwards(
       description: 'Країна учасника перемагала в минулому сезоні',
       tone: 'gold',
     });
+  } else {
+    const podiumArchive = ctx.archives.some((a) =>
+      a.standings?.some(
+        (s) =>
+          s.rank >= 1 &&
+          s.rank <= 3 &&
+          s.code &&
+          assignedCodes.has(s.code.toUpperCase())
+      )
+    );
+    if (podiumArchive) {
+      badges.push({
+        id: 'podium-delegate',
+        label: 'Призер історії',
+        description: 'Країна учасника входила до Топ-3 в архіві',
+        tone: 'gold',
+      });
+    }
   }
 
-  return badges.slice(0, 6);
+  const archivedAppearances = ctx.archives.filter((a) =>
+    a.standings?.some((s) => s.code && assignedCodes.has(s.code.toUpperCase()))
+  ).length;
+  if (archivedAppearances >= 3) {
+    badges.push({
+      id: 'veteran',
+      label: `Ветеран (${archivedAppearances} сез.)`,
+      description: 'Країна учасника виступала у 3+ сезонах',
+      tone: 'accent',
+    });
+  }
+
+  return badges.slice(0, 10);
 }
 
 // ---------- Season Automatic Nominations ----------
