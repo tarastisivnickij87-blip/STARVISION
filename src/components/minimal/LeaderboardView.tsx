@@ -647,7 +647,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
   return (
     <div className="space-y-5 pb-16">
       {tab !== 'hub' && (
-        <div className="border-b border-[var(--border)] pb-4 space-y-3">
+        <div className="-mt-2 border-b border-[var(--border)] pb-3.5 space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <button
               type="button"
@@ -656,10 +656,11 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
                 setSearchQuery('');
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="Усі розділи таблиці"
+              title="Усі розділи таблиці"
             >
-              <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent)]" />
-              <span>Усі розділи таблиці</span>
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
             </button>
 
             {canExportPng && (

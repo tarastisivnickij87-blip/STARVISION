@@ -704,15 +704,16 @@ export function InteractiveExtrasView({
 
   return (
     <div className="space-y-6 pb-16">
-      <div className="border-b border-[var(--border)] pb-4 space-y-3">
+      <div className={`${subTab !== 'hub' ? '-mt-2 pb-3.5 space-y-2' : 'pb-4 space-y-3'} border-b border-[var(--border)]`}>
         {subTab !== 'hub' && (
           <button
             type="button"
             onClick={() => setSubTab('hub')}
-            className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+            className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="Усі інструменти"
+            title="Усі інструменти"
           >
-            <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>Усі інструменти</span>
+            <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
           </button>
         )}
         <div>

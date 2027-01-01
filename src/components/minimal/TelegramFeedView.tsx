@@ -541,15 +541,16 @@ export function TelegramFeedView({
 
   if (focusedPostId) {
     return (
-      <div className="max-w-3xl mx-auto space-y-5 pb-16">
+      <div className="max-w-3xl mx-auto -mt-2 space-y-3 pb-16">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <button
             type="button"
             onClick={showAllPosts}
-            className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs sm:text-sm font-bold cursor-pointer"
+            className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="Усі новини"
+            title="Усі новини"
           >
             <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
-            <span>Усі новини</span>
           </button>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -669,14 +670,15 @@ export function TelegramFeedView({
               </div>
             )}
 
-            <div className="pt-4 border-t border-[var(--border)] flex justify-start">
+            <div className="pt-3 border-t border-[var(--border)] flex justify-start">
               <button
                 type="button"
                 onClick={showAllPosts}
-                className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs font-bold cursor-pointer"
+                className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
+                aria-label="Повернутися до усіх новин"
+                title="Повернутися до усіх новин"
               >
-                <ArrowLeft className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>Повернутися до усіх новин</span>
+                <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
               </button>
             </div>
           </article>
