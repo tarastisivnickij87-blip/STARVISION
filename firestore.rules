@@ -121,6 +121,14 @@ service cloud.firestore {
         );
     }
 
+    function stageExists(stageId) {
+      return exists(/databases/$(database)/documents/stages/$(stageId));
+    }
+
+    function stageDoc(stageId) {
+      return get(/databases/$(database)/documents/stages/$(stageId)).data;
+    }
+
     // ---------- Validation Blueprints ----------
     function isValidHexColor(val) {
       return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
@@ -149,6 +157,7 @@ service cloud.firestore {
           'countdownEnabled', 'countdownTitle', 'countdownTarget', 'countdownFinishedText',
           'predictionsOpen', 'predictionsDeadline',
           'teleRequireCode', 'teleBlockedCount',
+          'activeStageId',
           'updatedAt'
         ])
         && data.contestName is string && data.contestName.size() > 0 && data.contestName.size() <= 80
@@ -190,6 +199,7 @@ service cloud.firestore {
         && isOptString(data, 'countdownFinishedText', 120)
         && (!('predictionsOpen' in data) || data.predictionsOpen is bool)
         && isOptString(data, 'predictionsDeadline', 40)
+        && (!('activeStageId' in data) || (data.activeStageId is string && data.activeStageId.size() <= 64 && (data.activeStageId == '' || isValidId(data.activeStageId))))
         && data.updatedAt is timestamp;
     }
 
@@ -740,6 +750,33 @@ service cloud.firestore {
         && data.rating is int && data.rating >= 1 && data.rating <= 10
         && data.comment is string && data.comment.size() <= 200
         && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContestStage(data) {
+      return data.keys().hasAll([
+          'id', 'title', 'kind', 'order', 'enabled',
+          'participantCountryIds', 'voterCountryIds', 'qualifiersCount',
+          'allowJury', 'allowTele', 'juryOpen', 'teleOpen', 'resultsPublic', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'kind', 'order', 'enabled',
+          'participantCountryIds', 'voterCountryIds', 'qualifiersCount',
+          'allowJury', 'allowTele', 'juryOpen', 'teleOpen', 'resultsPublic', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() > 0 && data.title.size() <= 80
+        && data.kind in ['semifinal', 'second_chance', 'golden', 'final', 'custom']
+        && data.order is number && data.order >= 0 && data.order <= 100
+        && data.enabled is bool
+        && isValidStrList(data.participantCountryIds, 100)
+        && isValidStrList(data.voterCountryIds, 100)
+        && data.qualifiersCount is number && data.qualifiersCount >= 0 && data.qualifiersCount <= 100
+        && data.allowJury is bool
+        && data.allowTele is bool
+        && data.juryOpen is bool
+        && data.teleOpen is bool
+        && data.resultsPublic is bool
         && data.updatedAt is timestamp;
     }
 
@@ -1348,6 +1385,150 @@ service cloud.firestore {
       allow delete: if isValidId(entryKey)
         && isValidId(uid)
         && (isAdmin() || (isSignedIn() && existing().authorId == request.auth.uid));
+    }
+
+    match /stages/{stageId} {
+      allow get: if isValidId(stageId) && (isAdmin() || existing().enabled == true);
+      allow list: if isAdmin() || resource.data.enabled == true;
+      allow create: if isAdmin()
+        && isValidId(stageId)
+        && isValidContestStage(incoming())
+        && incoming().id == stageId
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(stageId)
+        && isValidContestStage(incoming())
+        && incoming().id == existing().id
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'kind', 'order', 'enabled',
+          'participantCountryIds', 'voterCountryIds', 'qualifiersCount',
+          'allowJury', 'allowTele', 'juryOpen', 'teleOpen', 'resultsPublic', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(stageId);
+
+      match /juryVotes/{fromCountryId} {
+        allow get: if isValidId(stageId)
+          && isValidId(fromCountryId)
+          && (isStaff() || (stageExists(stageId) && stageDoc(stageId).resultsPublic == true));
+        allow list: if isValidId(stageId)
+          && (isStaff() || (stageExists(stageId) && stageDoc(stageId).resultsPublic == true && resource.data.locked == true));
+        allow create: if isVerifiedEmail()
+          && isValidId(stageId)
+          && isValidId(fromCountryId)
+          && isValidJuryVote(incoming())
+          && incoming().fromCountryId == fromCountryId
+          && incoming().memberId == request.auth.uid
+          && incoming().locked == true
+          && incoming().submittedAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/countries/$(fromCountryId))
+          && canVoteForCountry(fromCountryId)
+          && (
+            isAdmin()
+            || (
+              stageExists(stageId)
+              && stageDoc(stageId).enabled == true
+              && stageDoc(stageId).allowJury == true
+              && stageDoc(stageId).juryOpen == true
+              && fromCountryId in stageDoc(stageId).voterCountryIds
+            )
+          );
+        allow update: if isVerifiedEmail()
+          && isValidId(stageId)
+          && isValidId(fromCountryId)
+          && isValidJuryVote(incoming())
+          && incoming().fromCountryId == existing().fromCountryId
+          && incoming().submittedAt == existing().submittedAt
+          && incoming().updatedAt == request.time
+          && (
+            (
+              isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'locked', 'allocations', 'memberId', 'voterName', 'updatedAt'
+              ])
+            )
+            || (
+              canVoteForCountry(fromCountryId)
+              && existing().locked == false
+              && incoming().locked == true
+              && incoming().memberId == request.auth.uid
+              && stageExists(stageId)
+              && stageDoc(stageId).enabled == true
+              && stageDoc(stageId).allowJury == true
+              && stageDoc(stageId).juryOpen == true
+              && fromCountryId in stageDoc(stageId).voterCountryIds
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'allocations', 'memberId', 'voterName', 'locked', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isAdmin() && isValidId(stageId) && isValidId(fromCountryId);
+      }
+
+      match /teleVotes/{voteId} {
+        allow get: if isValidId(stageId)
+          && isValidId(voteId)
+          && (isAdmin() || (isSignedIn() && existing().voterId == request.auth.uid));
+        allow list: if isValidId(stageId)
+          && (
+            isAdmin()
+            || (stageExists(stageId) && stageDoc(stageId).resultsPublic == true && resource.data.submittedAt > timestamp.date(1970, 1, 1))
+          );
+        allow create: if isVerifiedEmail()
+          && isValidId(stageId)
+          && isValidId(voteId)
+          && isValidTeleVote(incoming())
+          && incoming().voterId == request.auth.uid
+          && incoming().submittedAt == request.time
+          && stageExists(stageId)
+          && stageDoc(stageId).enabled == true
+          && stageDoc(stageId).allowTele == true
+          && stageDoc(stageId).teleOpen == true
+          && (
+            (
+              exists(/databases/$(database)/documents/votingCodes/$(incoming().code))
+              && get(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.used == false
+              && get(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.revoked == false
+              && getAfter(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.used == true
+              && getAfter(/databases/$(database)/documents/votingCodes/$(incoming().code)).data.usedBy == request.auth.uid
+            )
+            || (
+              voteId == 'open_' + request.auth.uid
+              && incoming().code == 'OPEN'
+              && (
+                !exists(/databases/$(database)/documents/config/main)
+                || !('teleRequireCode' in get(/databases/$(database)/documents/config/main).data)
+                || get(/databases/$(database)/documents/config/main).data.teleRequireCode == false
+              )
+            )
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(stageId) && isValidId(voteId);
+      }
+
+      match /juryStatuses/{countryId} {
+        allow get: if isValidId(stageId) && isValidId(countryId);
+        allow list: if isValidId(stageId) && (isAdmin() || resource.data.submitted in [true, false]);
+        allow create, update: if isVerifiedEmail()
+          && isValidId(stageId)
+          && isValidId(countryId)
+          && isValidJuryStatus(incoming())
+          && incoming().countryId == countryId
+          && incoming().updatedAt == request.time
+          && canVoteForCountry(countryId)
+          && (
+            isAdmin()
+            || (
+              stageExists(stageId)
+              && stageDoc(stageId).enabled == true
+              && stageDoc(stageId).allowJury == true
+              && stageDoc(stageId).juryOpen == true
+              && countryId in stageDoc(stageId).voterCountryIds
+            )
+          );
+        allow delete: if isAdmin() && isValidId(stageId) && isValidId(countryId);
+      }
     }
   }
 }

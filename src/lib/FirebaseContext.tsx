@@ -24,6 +24,7 @@ import {
   makeDefaultConfig,
   saveCountry,
   saveTelegramPostsToFirestore,
+  subscribeToStageVotes,
 } from './firestoreService';
 import { isPastSeasonSong, parseSongRecord, resolveCountryEntry } from './telegramSongParser';
 import { compareSeasons } from './seasonOrder';
@@ -31,6 +32,7 @@ import {
   AppearanceConfig,
   ContestEdition,
   ContestHistoryRecord,
+  ContestStage,
   CountryHistoryRecord,
   EntryReaction,
   FirestoreArchive,
@@ -93,6 +95,11 @@ interface FirebaseContextValue {
   predictions: FirestorePrediction[];
   juryStatuses: Record<string, FirestoreJuryStatus>;
   quizzes: FirestoreQuiz[];
+  stages: ContestStage[];
+  activeStage: ContestStage | null;
+  activeStageJuryVotes: FirestoreJuryVote[];
+  activeStageTeleVotes: FirestoreTeleVote[];
+  activeStageJuryStatuses: Record<string, FirestoreJuryStatus>;
   activeTheme: ThemeSettings;
   userSurfaceMode: 'light' | 'dark';
   toggleSurfaceMode: () => void;
@@ -158,6 +165,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [predictions, setPredictions] = useState<FirestorePrediction[]>([]);
   const [juryStatuses, setJuryStatuses] = useState<Record<string, FirestoreJuryStatus>>({});
   const [quizzes, setQuizzes] = useState<FirestoreQuiz[]>([]);
+  const [stages, setStages] = useState<ContestStage[]>([]);
+  const [activeStageJuryVotes, setActiveStageJuryVotes] = useState<FirestoreJuryVote[]>([]);
+  const [activeStageTeleVotes, setActiveStageTeleVotes] = useState<FirestoreTeleVote[]>([]);
+  const [activeStageJuryStatuses, setActiveStageJuryStatuses] = useState<Record<string, FirestoreJuryStatus>>({});
   // Strictly admin-only live design preview (never saved to visitor localStorage)
   const [adminPreviewTheme, setAdminPreviewTheme] = useState<ThemeSettings | null>(null);
   // Visitor-only Light/Dark surface preference (preserves admin accent color)
@@ -1287,6 +1298,53 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, isAdmin]);
 
+  // Admin-configurable competition stages
+  useEffect(() => {
+    if (!authReady) return;
+    const q = isAdmin
+      ? query(collection(db, 'stages'), limit(40))
+      : query(collection(db, 'stages'), where('enabled', '==', true), limit(40));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestStage, 'id'>) }))
+          .sort((a, b) => a.order - b.order);
+        setStages(list);
+      },
+      (err) => console.error('Stages listener error:', err)
+    );
+  }, [authReady, isAdmin]);
+
+  const activeStage = useMemo(
+    () =>
+      config.activeStageId
+        ? stages.find((s) => s.id === config.activeStageId && s.enabled) ?? null
+        : null,
+    [stages, config.activeStageId]
+  );
+
+  // Sync only the currently active stage's votes (1 active listener set at most)
+  const activeStageId = activeStage?.id ?? '';
+  const activeStageResultsPublic = Boolean(activeStage?.resultsPublic);
+  useEffect(() => {
+    if (!authReady || !activeStageId) {
+      setActiveStageJuryVotes([]);
+      setActiveStageTeleVotes([]);
+      setActiveStageJuryStatuses({});
+      return;
+    }
+    return subscribeToStageVotes(
+      { id: activeStageId, resultsPublic: activeStageResultsPublic },
+      { isStaff, isAdmin },
+      {
+        onJuryVotes: setActiveStageJuryVotes,
+        onTeleVotes: setActiveStageTeleVotes,
+        onJuryStatuses: setActiveStageJuryStatuses,
+      }
+    );
+  }, [authReady, activeStageId, activeStageResultsPublic, isStaff, isAdmin]);
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -1314,6 +1372,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         predictions,
         juryStatuses,
         quizzes,
+        stages,
+        activeStage,
+        activeStageJuryVotes,
+        activeStageTeleVotes,
+        activeStageJuryStatuses,
         activeTheme,
         userSurfaceMode: activeTheme.themeSurfaceMode,
         toggleSurfaceMode,

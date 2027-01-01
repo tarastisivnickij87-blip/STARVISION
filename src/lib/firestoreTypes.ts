@@ -3,8 +3,26 @@ import { Timestamp } from 'firebase/firestore';
 export type AppUserRole = 'participant' | 'jury' | 'curator' | 'admin';
 
 export type ContestStatus = 'upcoming' | 'registration' | 'active' | 'finished';
+export type ContestStageKind = 'semifinal' | 'second_chance' | 'golden' | 'final' | 'custom';
 export type NewsCategory = 'announcement' | 'results' | 'rules' | 'schedule';
 export type HallRecordTone = 'gold' | 'accent' | 'ok' | 'warn';
+
+export interface ContestStage {
+  id: string;
+  title: string;
+  kind: ContestStageKind;
+  order: number;
+  enabled: boolean;
+  participantCountryIds: string[];
+  voterCountryIds: string[];
+  qualifiersCount: number;
+  allowJury: boolean;
+  allowTele: boolean;
+  juryOpen: boolean;
+  teleOpen: boolean;
+  resultsPublic: boolean;
+  updatedAt?: Timestamp;
+}
 
 export interface HallRecord {
   id: string;
@@ -102,6 +120,7 @@ export interface PersistentContestConfig {
   countdownFinishedText?: string;
   predictionsOpen?: boolean;
   predictionsDeadline?: string;
+  activeStageId?: string;
   updatedAt?: Timestamp;
 }
 

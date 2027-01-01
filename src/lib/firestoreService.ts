@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
@@ -30,11 +31,16 @@ import {
 import {
   AppearanceConfig,
   AppUserRole,
+  ContestStage,
+  ContestStageKind,
   ContestStatus,
   CountryHistoryRecord,
   EntryReview,
   FirestoreArchive,
   FirestoreCountry,
+  FirestoreJuryStatus,
+  FirestoreJuryVote,
+  FirestoreTeleVote,
   FirestoreVotingCode,
   HallRecordTone,
   NewsCategory,
@@ -98,6 +104,7 @@ export function makeDefaultConfig(): PersistentContestConfig {
     countdownFinishedText: 'Подія вже триває або розпочалась!',
     predictionsOpen: true,
     predictionsDeadline: '',
+    activeStageId: '',
     ...DEFAULT_THEME_SETTINGS,
   };
 }
@@ -322,6 +329,7 @@ export async function saveContestConfig(next: Omit<PersistentContestConfig, 'upd
       countdownFinishedText: clampStr(next.countdownFinishedText || '', 120),
       predictionsOpen: next.predictionsOpen !== false,
       predictionsDeadline: clampStr(next.predictionsDeadline || '', 40),
+      activeStageId: next.activeStageId ? safeId(next.activeStageId) : '',
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
@@ -1913,3 +1921,365 @@ export async function deleteContestFact(id: string): Promise<void> {
     handleFirestoreError(err, OperationType.DELETE, `contestFacts/${safe}`);
   }
 }
+
+// ---------- Flexible Contest Stages (Semifinals, Second Chance, Golden Round, Final) ----------
+const VALID_STAGE_KINDS: ContestStageKind[] = [
+  'semifinal',
+  'second_chance',
+  'golden',
+  'final',
+  'custom',
+];
+
+export async function saveContestStage(input: {
+  id?: string;
+  title: string;
+  kind: ContestStageKind;
+  order: number;
+  enabled: boolean;
+  participantCountryIds: string[];
+  voterCountryIds: string[];
+  qualifiersCount: number;
+  allowJury: boolean;
+  allowTele: boolean;
+  juryOpen: boolean;
+  teleOpen: boolean;
+  resultsPublic: boolean;
+}): Promise<string> {
+  const id = input.id
+    ? safeId(input.id)
+    : `stage_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  const title = clampStr(input.title, 80);
+  if (!title) {
+    throw new Error('Вкажіть назву етапу (наприклад, «Півфінал 1» або «Золотий тур»).');
+  }
+  const kind: ContestStageKind = VALID_STAGE_KINDS.includes(input.kind) ? input.kind : 'custom';
+  const participantCountryIds = Array.from(
+    new Set(input.participantCountryIds.map((cid) => clampStr(cid, 64)).filter(Boolean))
+  ).slice(0, 100);
+  const voterCountryIds = Array.from(
+    new Set(input.voterCountryIds.map((cid) => clampStr(cid, 64)).filter(Boolean))
+  ).slice(0, 100);
+
+  try {
+    await setDoc(doc(db, 'stages', id), {
+      id,
+      title,
+      kind,
+      order: Math.max(0, Math.min(100, Math.round(Number(input.order) || 0))),
+      enabled: Boolean(input.enabled),
+      participantCountryIds,
+      voterCountryIds,
+      qualifiersCount: Math.max(0, Math.min(100, Math.round(Number(input.qualifiersCount) || 0))),
+      allowJury: Boolean(input.allowJury),
+      allowTele: Boolean(input.allowTele),
+      juryOpen: Boolean(input.juryOpen),
+      teleOpen: Boolean(input.teleOpen),
+      resultsPublic: Boolean(input.resultsPublic),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stages/${id}`);
+  }
+}
+
+export async function deleteContestStage(stageId: string): Promise<void> {
+  const safe = safeId(stageId);
+  try {
+    const jurySnap = await getDocs(collection(db, 'stages', safe, 'juryVotes'));
+    const teleSnap = await getDocs(collection(db, 'stages', safe, 'teleVotes'));
+    const statusSnap = await getDocs(collection(db, 'stages', safe, 'juryStatuses'));
+    const allRefs = [
+      ...jurySnap.docs.map((d) => d.ref),
+      ...teleSnap.docs.map((d) => d.ref),
+      ...statusSnap.docs.map((d) => d.ref),
+    ];
+    for (let i = 0; i < allRefs.length; i += 400) {
+      const batch = writeBatch(db);
+      allRefs.slice(i, i + 400).forEach((r) => batch.delete(r));
+      await batch.commit();
+    }
+    await deleteDoc(doc(db, 'stages', safe));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `stages/${safe}`);
+  }
+}
+
+export async function reorderContestStages(
+  updates: Array<{ id: string; order: number }>
+): Promise<void> {
+  if (updates.length === 0) return;
+  try {
+    const batch = writeBatch(db);
+    updates.slice(0, 50).forEach((item) => {
+      batch.update(doc(db, 'stages', safeId(item.id)), {
+        order: Math.max(0, Math.min(100, Math.round(item.order))),
+        updatedAt: serverTimestamp(),
+      });
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'stages');
+  }
+}
+
+export async function setActiveContestStage(stageId: string): Promise<void> {
+  const safe = stageId.trim() ? safeId(stageId) : '';
+  try {
+    await updateDoc(doc(db, 'config', 'main'), {
+      activeStageId: safe,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, 'config/main');
+  }
+}
+
+export async function submitStageJuryBallot(
+  stageId: string,
+  input: {
+    fromCountryId: string;
+    memberId: string;
+    voterName: string;
+    allocations: VoteAllocation[];
+  }
+): Promise<void> {
+  const safeStage = safeId(stageId);
+  const safeFrom = safeId(input.fromCountryId);
+  const ref = doc(db, 'stages', safeStage, 'juryVotes', safeFrom);
+  const statusRef = doc(db, 'stages', safeStage, 'juryStatuses', safeFrom);
+  try {
+    const existingSnap = await getDoc(ref);
+    const batch = writeBatch(db);
+    if (existingSnap.exists()) {
+      batch.update(ref, {
+        memberId: input.memberId,
+        voterName: clampStr(input.voterName, 80),
+        allocations: input.allocations,
+        locked: true,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      batch.set(ref, {
+        fromCountryId: safeFrom,
+        memberId: input.memberId,
+        voterName: clampStr(input.voterName, 80),
+        allocations: input.allocations,
+        locked: true,
+        submittedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    batch.set(statusRef, {
+      countryId: safeFrom,
+      submitted: true,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stages/${safeStage}/juryVotes/${safeFrom}`);
+  }
+}
+
+export async function toggleStageJuryBallotLock(
+  stageId: string,
+  fromCountryId: string,
+  locked: boolean
+): Promise<void> {
+  const safeStage = safeId(stageId);
+  const safeFrom = safeId(fromCountryId);
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'stages', safeStage, 'juryVotes', safeFrom), {
+      locked,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'stages', safeStage, 'juryStatuses', safeFrom), {
+      countryId: safeFrom,
+      submitted: locked,
+      updatedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, `stages/${safeStage}/juryVotes/${safeFrom}`);
+  }
+}
+
+export async function submitStageTeleVoteAtomic(
+  stageId: string,
+  input: {
+    code: string;
+    homeCountryId: string;
+    voterLabel: string;
+    allocations: VoteAllocation[];
+  }
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Увійдіть через Google, щоб проголосувати.');
+  const safeStage = safeId(stageId);
+  const code = input.code.trim().toUpperCase();
+  const voteId = `tele_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'votingCodes', code), {
+      used: true,
+      usedBy: uid,
+      usedAt: new Date().toISOString().slice(0, 40),
+    });
+    batch.set(doc(db, 'stages', safeStage, 'teleVotes', voteId), {
+      code,
+      homeCountryId: clampStr(input.homeCountryId, 64),
+      voterId: uid,
+      voterLabel: clampStr(input.voterLabel || 'Глядач', 80),
+      allocations: input.allocations,
+      submittedAt: serverTimestamp(),
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `stages/${safeStage}/teleVotes/${voteId}`);
+  }
+}
+
+export async function submitStageOpenTeleVote(
+  stageId: string,
+  input: {
+    voterLabel: string;
+    blockedCountryIds: string[];
+    allocations: VoteAllocation[];
+  }
+): Promise<void> {
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('Увійдіть через Google, щоб проголосувати.');
+  const safeStage = safeId(stageId);
+  const voteId = `open_${uid}`;
+  const cleanBlocked = Array.from(
+    new Set(input.blockedCountryIds.map((id) => clampStr(id, 64)).filter(Boolean))
+  ).slice(0, 20);
+  try {
+    await setDoc(doc(db, 'stages', safeStage, 'teleVotes', voteId), {
+      code: 'OPEN',
+      homeCountryId: cleanBlocked[0] || '',
+      blockedCountryIds: cleanBlocked,
+      voterId: uid,
+      voterLabel: clampStr(input.voterLabel || 'Глядач', 80),
+      allocations: input.allocations,
+      submittedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, `stages/${safeStage}/teleVotes/${voteId}`);
+  }
+}
+
+export async function resetStageVotes(
+  stageId: string,
+  scope: 'jury' | 'tele' | 'both'
+): Promise<number> {
+  const safeStage = safeId(stageId);
+  let deleted = 0;
+  try {
+    const refs: ReturnType<typeof doc>[] = [];
+    if (scope === 'jury' || scope === 'both') {
+      const jSnap = await getDocs(collection(db, 'stages', safeStage, 'juryVotes'));
+      const sSnap = await getDocs(collection(db, 'stages', safeStage, 'juryStatuses'));
+      jSnap.docs.forEach((d) => refs.push(d.ref));
+      sSnap.docs.forEach((d) => refs.push(d.ref));
+    }
+    if (scope === 'tele' || scope === 'both') {
+      const tSnap = await getDocs(collection(db, 'stages', safeStage, 'teleVotes'));
+      tSnap.docs.forEach((d) => refs.push(d.ref));
+    }
+    for (let i = 0; i < refs.length; i += 400) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + 400).forEach((r) => batch.delete(r));
+      await batch.commit();
+      deleted += Math.min(400, refs.length - i);
+    }
+    return deleted;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `stages/${safeStage}`);
+  }
+}
+
+export function subscribeToStageVotes(
+  stage: Pick<ContestStage, 'id' | 'resultsPublic'>,
+  opts: { isStaff: boolean; isAdmin: boolean },
+  callbacks: {
+    onJuryVotes: (rows: FirestoreJuryVote[]) => void;
+    onTeleVotes: (rows: FirestoreTeleVote[]) => void;
+    onJuryStatuses: (map: Record<string, FirestoreJuryStatus>) => void;
+  }
+): () => void {
+  const safeStage = safeId(stage.id);
+  const unsubs: Array<() => void> = [];
+
+  if (opts.isStaff || stage.resultsPublic) {
+    const jq = opts.isStaff
+      ? query(collection(db, 'stages', safeStage, 'juryVotes'), limit(100))
+      : query(
+          collection(db, 'stages', safeStage, 'juryVotes'),
+          where('locked', '==', true),
+          limit(100)
+        );
+    unsubs.push(
+      onSnapshot(
+        jq,
+        (snap) => callbacks.onJuryVotes(snap.docs.map((d) => d.data() as FirestoreJuryVote)),
+        (err) => console.error('Stage juryVotes listener error:', err)
+      )
+    );
+  } else {
+    callbacks.onJuryVotes([]);
+  }
+
+  if (opts.isAdmin || stage.resultsPublic) {
+    const tq = opts.isAdmin
+      ? query(collection(db, 'stages', safeStage, 'teleVotes'), limit(200))
+      : query(
+          collection(db, 'stages', safeStage, 'teleVotes'),
+          where('submittedAt', '>', new Date(0)),
+          orderBy('submittedAt', 'desc'),
+          limit(200)
+        );
+    unsubs.push(
+      onSnapshot(
+        tq,
+        (snap) =>
+          callbacks.onTeleVotes(
+            snap.docs.map((d) => ({
+              id: d.id,
+              ...(d.data() as Omit<FirestoreTeleVote, 'id'>),
+            }))
+          ),
+        (err) => console.error('Stage teleVotes listener error:', err)
+      )
+    );
+  } else {
+    callbacks.onTeleVotes([]);
+  }
+
+  const sq = query(
+    collection(db, 'stages', safeStage, 'juryStatuses'),
+    where('submitted', 'in', [true, false]),
+    limit(150)
+  );
+  unsubs.push(
+    onSnapshot(
+      sq,
+      (snap) => {
+        const map: Record<string, FirestoreJuryStatus> = {};
+        snap.docs.forEach((d) => {
+          const data = d.data() as FirestoreJuryStatus;
+          map[data.countryId || d.id] = { ...data, countryId: data.countryId || d.id };
+        });
+        callbacks.onJuryStatuses(map);
+      },
+      (err) => console.error('Stage juryStatuses listener error:', err)
+    )
+  );
+
+  return () => {
+    unsubs.forEach((fn) => fn());
+  };
+}
+

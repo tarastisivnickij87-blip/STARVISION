@@ -5,6 +5,7 @@ import {
   BarChart3,
   Download,
   Grid3X3,
+  Layers,
   Lock,
   Pencil,
   Search,
@@ -14,7 +15,14 @@ import {
 import { useFirebase } from '../../lib/FirebaseContext';
 import { computeSeasonNominations } from '../../lib/contestAwards';
 import { exportStandingsToPng } from '../../lib/exportVotingMatrixPng';
-import { computeFirestoreLeaderboard, FirestoreArchive } from '../../lib/firestoreTypes';
+import { subscribeToStageVotes } from '../../lib/firestoreService';
+import {
+  computeFirestoreLeaderboard,
+  FirestoreArchive,
+  FirestoreJuryStatus,
+  FirestoreJuryVote,
+  FirestoreTeleVote,
+} from '../../lib/firestoreTypes';
 import { useI18n } from '../../lib/i18n';
 import { compareSeasons } from '../../lib/seasonOrder';
 import { NotificationKind } from '../../shared/types';
@@ -50,13 +58,109 @@ function getRankTone(rank: number): string {
 }
 
 export function LeaderboardView({ notify }: LeaderboardViewProps) {
-  const { config, countries, juryVotes, teleVotes, archives, isAdmin } = useFirebase();
+  const {
+    config,
+    countries,
+    juryVotes,
+    teleVotes,
+    juryStatuses,
+    archives,
+    stages,
+    activeStage,
+    activeStageJuryVotes,
+    activeStageTeleVotes,
+    activeStageJuryStatuses,
+    isAdmin,
+    isStaff,
+  } = useFirebase();
   const { t } = useI18n();
   const [tab, setTab] = useState<LeaderboardTab>('combined');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedArchiveId, setSelectedArchiveId] = useState<string>('');
+  const [selectedStageId, setSelectedStageId] = useState<string>('');
+  const [stageTouchedByUser, setStageTouchedByUser] = useState(false);
+  const [otherStageJuryVotes, setOtherStageJuryVotes] = useState<FirestoreJuryVote[]>([]);
+  const [otherStageTeleVotes, setOtherStageTeleVotes] = useState<FirestoreTeleVote[]>([]);
+  const [otherStageJuryStatuses, setOtherStageJuryStatuses] = useState<Record<string, FirestoreJuryStatus>>({});
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
   const [exportingPng, setExportingPng] = useState(false);
+
+  const visibleStages = useMemo(
+    () => (isAdmin ? stages : stages.filter((s) => s.enabled)),
+    [stages, isAdmin]
+  );
+
+  useEffect(() => {
+    if (visibleStages.length === 0) {
+      setSelectedStageId('__season__');
+      return;
+    }
+    if (!stageTouchedByUser) {
+      setSelectedStageId(activeStage?.id || visibleStages[0].id);
+      return;
+    }
+    if (
+      selectedStageId &&
+      selectedStageId !== '__season__' &&
+      !visibleStages.some((s) => s.id === selectedStageId)
+    ) {
+      setSelectedStageId(activeStage?.id || '__season__');
+    }
+  }, [visibleStages, activeStage?.id, stageTouchedByUser, selectedStageId]);
+
+  const selectedStage = useMemo(
+    () =>
+      selectedStageId && selectedStageId !== '__season__'
+        ? visibleStages.find((s) => s.id === selectedStageId) ?? null
+        : null,
+    [visibleStages, selectedStageId]
+  );
+
+  const isViewingActiveStage = Boolean(selectedStage && activeStage?.id === selectedStage.id);
+  const selectedStageKey = selectedStage?.id ?? '';
+  const selectedStageResultsPublic = Boolean(selectedStage?.resultsPublic);
+
+  useEffect(() => {
+    if (!selectedStageKey || isViewingActiveStage) {
+      setOtherStageJuryVotes([]);
+      setOtherStageTeleVotes([]);
+      setOtherStageJuryStatuses({});
+      return;
+    }
+    return subscribeToStageVotes(
+      { id: selectedStageKey, resultsPublic: selectedStageResultsPublic },
+      { isStaff, isAdmin },
+      {
+        onJuryVotes: setOtherStageJuryVotes,
+        onTeleVotes: setOtherStageTeleVotes,
+        onJuryStatuses: setOtherStageJuryStatuses,
+      }
+    );
+  }, [selectedStageKey, selectedStageResultsPublic, isViewingActiveStage, isStaff, isAdmin]);
+
+  const boardCountries = useMemo(() => {
+    if (!selectedStage) return countries;
+    const set = new Set(selectedStage.participantCountryIds);
+    return countries.filter((c) => set.has(c.id));
+  }, [countries, selectedStage]);
+
+  const boardJuryVotes = selectedStage
+    ? isViewingActiveStage
+      ? activeStageJuryVotes
+      : otherStageJuryVotes
+    : juryVotes;
+
+  const boardTeleVotes = selectedStage
+    ? isViewingActiveStage
+      ? activeStageTeleVotes
+      : otherStageTeleVotes
+    : teleVotes;
+
+  const boardJuryStatuses = selectedStage
+    ? isViewingActiveStage
+      ? activeStageJuryStatuses
+      : otherStageJuryStatuses
+    : juryStatuses;
 
   const orderedArchives = useMemo(
     () =>
@@ -76,13 +180,20 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
   }, [orderedArchives, selectedArchiveId]);
 
   const { leaderboard, winner } = useMemo(
-    () => computeFirestoreLeaderboard(countries, juryVotes, teleVotes, config.juryPoints),
-    [countries, juryVotes, teleVotes, config.juryPoints]
+    () =>
+      computeFirestoreLeaderboard(
+        boardCountries,
+        boardJuryVotes,
+        boardTeleVotes,
+        config.juryPoints
+      ),
+    [boardCountries, boardJuryVotes, boardTeleVotes, config.juryPoints]
   );
 
   const seasonNominations = useMemo(
-    () => computeSeasonNominations(leaderboard, countries, juryVotes, teleVotes),
-    [leaderboard, countries, juryVotes, teleVotes]
+    () =>
+      computeSeasonNominations(leaderboard, boardCountries, boardJuryVotes, boardTeleVotes),
+    [leaderboard, boardCountries, boardJuryVotes, boardTeleVotes]
   );
 
   const sortedRows = useMemo(() => {
@@ -201,7 +312,8 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
     return Math.max(1, ...selectedArchive.standings.map((s) => s.totalPoints));
   }, [selectedArchive]);
 
-  const visible = config.resultsPublic || isAdmin;
+  const visible = selectedStage ? selectedStage.resultsPublic || isAdmin : config.resultsPublic || isAdmin;
+  const qualifiersCutoff = selectedStage && selectedStage.qualifiersCount > 0 ? selectedStage.qualifiersCount : 0;
   const canExportPng =
     tab !== 'matrix' &&
     tab !== 'analytics' &&
@@ -222,14 +334,15 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
         });
         notify?.('success', 'PNG збережено', `Файл ${filename} завантажено.`);
       } else {
+        const stageSuffix = selectedStage ? `${selectedStage.title} · ` : '';
         const subtitle =
           tab === 'jury'
-            ? `Голосування журі · ${config.contestName} ${config.contestYear}`
+            ? `${stageSuffix}Голосування журі · ${config.contestName} ${config.contestYear}`
             : tab === 'tele'
-              ? `Телеголосування глядачів · ${config.contestName} ${config.contestYear}`
-              : `Підсумкова таблиця · ${config.contestName} ${config.contestYear}`;
+              ? `${stageSuffix}Телеголосування глядачів · ${config.contestName} ${config.contestYear}`
+              : `${stageSuffix}Підсумкова таблиця · ${config.contestName} ${config.contestYear}`;
         const filename = await exportStandingsToPng({
-          title: `${config.mainTitle || 'STAR VISION'} · Результати`,
+          title: `${config.mainTitle || 'STAR VISION'}${selectedStage ? ` · ${selectedStage.title}` : ''} · Результати`,
           subtitle,
           rows: sortedRows.map((r) => ({
             rank: r.displayRank,
@@ -242,7 +355,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
             totalPoints: r.totalPoints,
           })),
           focusMetric: tab === 'jury' ? 'jury' : tab === 'tele' ? 'tele' : 'total',
-          filenameSlug: `starvision-results-${tab}-${config.contestYear}`,
+          filenameSlug: `starvision-results-${selectedStage ? selectedStage.id + '-' : ''}${tab}-${config.contestYear}`,
           footerText: config.footerText || config.contestName,
         });
         notify?.('success', 'PNG збережено', `Файл ${filename} завантажено.`);
@@ -320,8 +433,12 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
             <div className="md:hidden divide-y divide-[var(--border)]">
               {rows.map((row) => {
                 const widthPct = Math.round((row.focusPoints / maxPoints) * 100);
+                const passesStage = qualifiersCutoff > 0 && row.rank <= qualifiersCutoff;
                 return (
-                  <div key={row.key} className="p-3.5 space-y-2.5">
+                  <div
+                    key={row.key}
+                    className={`p-3.5 space-y-2.5 ${passesStage ? 'border-l-4 border-l-emerald-500' : ''}`}
+                  >
                     <div className="flex items-center justify-between gap-3">
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
@@ -335,6 +452,11 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
                         <div className="min-w-0">
                           <div className="text-sm font-bold text-[var(--ink)] truncate">
                             {row.nameUk}
+                            {passesStage && (
+                              <span className="ml-1.5 text-[10px] font-bold text-[var(--ok)]">
+                                · Проходить
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-[var(--ink-muted)] truncate">
                             {row.artist} · «{row.songTitle}»
@@ -403,8 +525,14 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
                 <tbody className="divide-y divide-[var(--border)]">
                   {rows.map((row) => {
                     const widthPct = Math.round((row.focusPoints / maxPoints) * 100);
+                    const passesStage = qualifiersCutoff > 0 && row.rank <= qualifiersCutoff;
                     return (
-                      <tr key={row.key} className="hover:bg-[var(--surface-hover)] transition-colors">
+                      <tr
+                        key={row.key}
+                        className={`hover:bg-[var(--surface-hover)] transition-colors ${
+                          passesStage ? 'bg-emerald-500/[0.04]' : ''
+                        }`}
+                      >
                         <td className="py-3 px-4">
                           <span
                             className={`inline-flex items-center justify-center w-8 h-7 rounded-lg font-tabular text-xs font-extrabold ${getRankTone(
@@ -418,6 +546,11 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
                           <div className="flex items-center gap-2.5 font-semibold text-[var(--ink)]">
                             <CountryFlag code={row.code} size="sm" />
                             <span>{row.nameUk}</span>
+                            {passesStage && (
+                              <span className="text-[10px] font-bold text-[var(--ok)]">
+                                · Проходить
+                              </span>
+                            )}
                           </div>
                           <div className="mt-1.5 h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
                             <div
@@ -500,10 +633,10 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-4 border-t border-[var(--border)]">
           <div className="space-y-0.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-              Учасників сезону
+              {selectedStage ? `Учасників (${selectedStage.title})` : 'Учасників сезону'}
             </div>
             <div className="font-tabular text-lg sm:text-xl font-extrabold text-[var(--ink)]">
-              {countries.length}
+              {boardCountries.length}
             </div>
           </div>
 
@@ -512,11 +645,11 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
               Бюлетені журі
             </div>
             <div className="font-tabular text-lg sm:text-xl font-extrabold text-[var(--ink)]">
-              {juryVotes.length}
-              {countries.length > 0 && (
+              {boardJuryVotes.length}
+              {(selectedStage ? selectedStage.voterCountryIds.length : boardCountries.length) > 0 && (
                 <span className="text-xs font-semibold text-[var(--ink-muted)]">
                   {' '}
-                  / {countries.length}
+                  / {selectedStage ? selectedStage.voterCountryIds.length : boardCountries.length}
                 </span>
               )}
             </div>
@@ -527,7 +660,7 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
               Телеголоси
             </div>
             <div className="font-tabular text-lg sm:text-xl font-extrabold text-[var(--ink)]">
-              {teleVotes.length}
+              {boardTeleVotes.length}
             </div>
           </div>
 
@@ -559,12 +692,70 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
               </div>
             ) : (
               <div className="text-sm font-bold text-[var(--ink-muted)]">
-                {countries.length === 0 ? 'Немає учасників' : 'Очікування балів'}
+                {boardCountries.length === 0 ? 'Немає учасників' : 'Очікування балів'}
               </div>
             )}
           </div>
         </div>
       </section>
+
+      {/* Stage Switcher (only shown when stages are configured) */}
+      {visibleStages.length > 0 && tab !== 'archive' && (
+        <div className="min-card p-1.5 overflow-x-auto min-scroll">
+          <div className="flex items-center gap-1 min-w-max">
+            <span className="inline-flex items-center gap-1.5 px-2.5 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)] shrink-0">
+              <Layers className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>Етап:</span>
+            </span>
+            {visibleStages.map((st) => {
+              const active = selectedStage?.id === st.id;
+              const isLiveNow = activeStage?.id === st.id;
+              return (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => {
+                    setStageTouchedByUser(true);
+                    setSelectedStageId(st.id);
+                    setSearchQuery('');
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                      : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-hover)]'
+                  }`}
+                >
+                  <span>{st.title}</span>
+                  {isLiveNow && (
+                    <span
+                      className={`text-[10px] font-semibold ${
+                        active ? 'opacity-90' : 'text-[var(--ok)]'
+                      }`}
+                    >
+                      · Зараз
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setStageTouchedByUser(true);
+                setSelectedStageId('__season__');
+                setSearchQuery('');
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
+                !selectedStage
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                  : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-hover)]'
+              }`}
+            >
+              Загальний сезон
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Single-line Horizontal Scrollable Tab Switcher */}
       <nav
@@ -599,7 +790,13 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
 
       {/* Active View Body */}
       {tab === 'analytics' ? (
-        <AffinityDiscrepancyPanel />
+        <AffinityDiscrepancyPanel
+          countriesOverride={boardCountries}
+          juryVotesOverride={boardJuryVotes}
+          teleVotesOverride={boardTeleVotes}
+          juryStatusesOverride={boardJuryStatuses}
+          scoresHidden={!visible}
+        />
       ) : !visible && tab !== 'archive' ? (
         <div className="min-card p-10 text-center space-y-3">
           <div className="w-11 h-11 rounded-2xl bg-[var(--surface-muted)] flex items-center justify-center mx-auto text-[var(--ink-muted)]">
@@ -730,9 +927,9 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
         )
       ) : tab === 'matrix' ? (
         <VotingMatrixPanel
-          countries={countries}
-          juryVotes={juryVotes}
-          teleVotes={teleVotes}
+          countries={boardCountries}
+          juryVotes={boardJuryVotes}
+          teleVotes={boardTeleVotes}
           leaderboard={leaderboard}
           config={config}
           notify={notify}
@@ -810,12 +1007,22 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
             filteredLiveRows,
             liveMaxScore,
             tab === 'jury' ? 'jury' : tab === 'tele' ? 'tele' : 'combined',
-            tab === 'jury'
-              ? 'Рейтинг професійного журі'
-              : tab === 'tele'
-                ? 'Рейтинг телеголосування'
-                : 'Загальна турнірна таблиця',
-            `${config.contestName} ${config.contestYear} · Учасників: ${sortedRows.length}`
+            selectedStage
+              ? `${selectedStage.title} · ${
+                  tab === 'jury'
+                    ? 'Рейтинг журі'
+                    : tab === 'tele'
+                      ? 'Рейтинг глядачів'
+                      : 'Турнірна таблиця етапу'
+                }`
+              : tab === 'jury'
+                ? 'Рейтинг професійного журі'
+                : tab === 'tele'
+                  ? 'Рейтинг телеголосування'
+                  : 'Загальна турнірна таблиця',
+            `${config.contestName} ${config.contestYear} · Учасників: ${sortedRows.length}${
+              qualifiersCutoff > 0 ? ` · Проходять: ТОП-${qualifiersCutoff}` : ''
+            }`
           )}
 
           {seasonNominations.length > 0 && (

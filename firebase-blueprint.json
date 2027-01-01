@@ -44,6 +44,7 @@
         "countdownFinishedText": { "type": "string", "maxLength": 120 },
         "predictionsOpen": { "type": "boolean" },
         "predictionsDeadline": { "type": "string", "maxLength": 40 },
+        "activeStageId": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["contestName", "mainTitle", "juryOpen", "teleOpen", "resultsPublic", "updatedAt"]
@@ -480,6 +481,28 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["label", "value", "detail", "public", "updatedAt"]
+    },
+    "ContestStage": {
+      "title": "ContestStage",
+      "description": "Admin-configurable competition round (semifinal, second chance, golden round, final, or custom stage) with per-stage participants, eligible voters, and voting controls.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 80 },
+        "kind": { "type": "string", "enum": ["semifinal", "second_chance", "golden", "final", "custom"] },
+        "order": { "type": "number" },
+        "enabled": { "type": "boolean" },
+        "participantCountryIds": { "type": "array" },
+        "voterCountryIds": { "type": "array" },
+        "qualifiersCount": { "type": "number" },
+        "allowJury": { "type": "boolean" },
+        "allowTele": { "type": "boolean" },
+        "juryOpen": { "type": "boolean" },
+        "teleOpen": { "type": "boolean" },
+        "resultsPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "kind", "order", "enabled", "participantCountryIds", "voterCountryIds", "qualifiersCount", "allowJury", "allowTele", "juryOpen", "teleOpen", "resultsPublic", "updatedAt"]
     }
   },
   "firestore": {
@@ -590,6 +613,22 @@
     "/contestFacts/{factId}": {
       "schema": { "$ref": "#/entities/ContestFact" },
       "description": "Admin-editable custom contest facts displayed on the homepage."
+    },
+    "/stages/{stageId}": {
+      "schema": { "$ref": "#/entities/ContestStage" },
+      "description": "Admin-managed flexible competition stages (semifinals, second chance, golden round, final)."
+    },
+    "/stages/{stageId}/juryVotes/{fromCountryId}": {
+      "schema": { "$ref": "#/entities/JuryVote" },
+      "description": "Stage-isolated official jury ballots cast by eligible voting countries."
+    },
+    "/stages/{stageId}/teleVotes/{voteId}": {
+      "schema": { "$ref": "#/entities/TeleVote" },
+      "description": "Stage-isolated viewer televote ballots."
+    },
+    "/stages/{stageId}/juryStatuses/{countryId}": {
+      "schema": { "$ref": "#/entities/JuryStatus" },
+      "description": "Stage-isolated jury ballot submission status checklist."
     }
   }
 }

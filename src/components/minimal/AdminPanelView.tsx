@@ -4,6 +4,7 @@ import {
   Clock,
   Flag,
   HelpCircle,
+  Layers,
   Lock,
   Palette,
   Plus,
@@ -49,6 +50,7 @@ import { CLASSIC_JURY_POINTS, DEFAULT_JURY_POINTS } from '../../shared/defaults'
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { AdminFactsTab } from './AdminFactsTab';
+import { AdminStagesTab } from './AdminStagesTab';
 import { AdminTelegramTab } from './AdminTelegramTab';
 import { AdminQuizzesTab } from './AdminQuizzesTab';
 import { ThemeStudio } from './ThemeStudio';
@@ -56,6 +58,7 @@ import { ThemeStudio } from './ThemeStudio';
 export type AdminSection =
   | 'users'
   | 'countries'
+  | 'stages'
   | 'facts'
   | 'theme'
   | 'telegram'
@@ -136,6 +139,7 @@ export function AdminPanelView({
     archives,
     quizzes,
     contestFacts,
+    stages,
     activeTheme,
     clearTelegramArchives,
   } = useFirebase();
@@ -458,6 +462,7 @@ export function AdminPanelView({
         countdownTitle: settingsDraft.countdownTitle,
         countdownTarget: settingsDraft.countdownTarget,
         countdownFinishedText: settingsDraft.countdownFinishedText,
+        activeStageId: config.activeStageId || '',
         seeded: true,
         ...activeTheme,
         festiveMode: false,
@@ -641,6 +646,7 @@ export function AdminPanelView({
       groupLabel: 'Ефір та учасники',
       items: [
         { id: 'settings', label: 'Налаштування', Icon: Settings },
+        { id: 'stages', label: 'Етапи', Icon: Layers, badge: stages.length },
         { id: 'countries', label: 'Країни та журі', Icon: Flag, badge: countries.length },
         { id: 'users', label: 'Профілі й ролі', Icon: Users, badge: directoryUsers.length },
       ],
@@ -856,6 +862,9 @@ export function AdminPanelView({
               <ThemeStudio notify={notify} />
             </div>
           )}
+
+          {/* FLEXIBLE CONTEST STAGES */}
+          {section === 'stages' && <AdminStagesTab notify={notify} />}
 
           {/* LIVE FEED & SEASONS IMPORT */}
           {section === 'telegram' && <AdminTelegramTab notify={notify} />}

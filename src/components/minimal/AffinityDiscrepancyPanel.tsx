@@ -12,14 +12,44 @@ import {
   computeJuryVsTeleDiscrepancy,
   computeStabilityIndex,
 } from '../../lib/contestAwards';
-import { computeFirestoreLeaderboard } from '../../lib/firestoreTypes';
+import {
+  computeFirestoreLeaderboard,
+  FirestoreCountry,
+  FirestoreJuryStatus,
+  FirestoreJuryVote,
+  FirestoreTeleVote,
+} from '../../lib/firestoreTypes';
 import { useI18n } from '../../lib/i18n';
 import { CountryFlag } from '../CountryFlag';
 
 type SubSection = 'status' | 'discrepancy' | 'affinity' | 'stability';
 
-export function AffinityDiscrepancyPanel() {
-  const { config, countries, juryVotes, teleVotes, juryStatuses } = useFirebase();
+interface AffinityDiscrepancyPanelProps {
+  countriesOverride?: FirestoreCountry[];
+  juryVotesOverride?: FirestoreJuryVote[];
+  teleVotesOverride?: FirestoreTeleVote[];
+  juryStatusesOverride?: Record<string, FirestoreJuryStatus>;
+  scoresHidden?: boolean;
+}
+
+export function AffinityDiscrepancyPanel({
+  countriesOverride,
+  juryVotesOverride,
+  teleVotesOverride,
+  juryStatusesOverride,
+  scoresHidden = false,
+}: AffinityDiscrepancyPanelProps = {}) {
+  const {
+    config,
+    countries: ctxCountries,
+    juryVotes: ctxJuryVotes,
+    teleVotes: ctxTeleVotes,
+    juryStatuses: ctxJuryStatuses,
+  } = useFirebase();
+  const countries = countriesOverride ?? ctxCountries;
+  const juryVotes = juryVotesOverride ?? ctxJuryVotes;
+  const teleVotes = teleVotesOverride ?? ctxTeleVotes;
+  const juryStatuses = juryStatusesOverride ?? ctxJuryStatuses;
   const { t } = useI18n();
   const [section, setSection] = useState<SubSection>('status');
 
@@ -63,7 +93,7 @@ export function AffinityDiscrepancyPanel() {
     { id: 'stability', label: t('analytics.stability'), icon: Activity },
   ];
 
-  const scoresVisible = juryVotes.length > 0 || teleVotes.length > 0;
+  const scoresVisible = !scoresHidden && (juryVotes.length > 0 || teleVotes.length > 0);
 
   return (
     <div className="space-y-4 sv-enter">
