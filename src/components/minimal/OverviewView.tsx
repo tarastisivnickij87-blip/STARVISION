@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Globe, Globe2, Newspaper, Palette, Radio, RefreshCw, Sparkles, Trophy } from 'lucide-react';
+import { ArrowRight, Globe, Globe2, Newspaper, Palette, Plus, Radio, RefreshCw, Sparkles, Table2, Trophy, Users } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { computeSeasonFacts, getFreshnessBadge } from '../../lib/contestAwards';
 import { useI18n } from '../../lib/i18n';
@@ -19,7 +19,6 @@ export type NavTab =
   | 'telegram'
   | 'voting'
   | 'results'
-  | 'complaints'
   | 'admin';
 
 interface OverviewViewProps {
@@ -28,6 +27,7 @@ interface OverviewViewProps {
   onOpenTheme: () => void;
   onOpenTelegramAdmin?: () => void;
   onOpenCountdownSettings?: () => void;
+  onOpenFactsAdmin?: () => void;
 }
 
 function formatTelegramPostDate(iso?: string): string {
@@ -81,6 +81,7 @@ export function OverviewView({
   onOpenTheme,
   onOpenTelegramAdmin,
   onOpenCountdownSettings,
+  onOpenFactsAdmin,
 }: OverviewViewProps) {
   const {
     user,
@@ -89,6 +90,7 @@ export function OverviewView({
     countries,
     telegramPosts,
     archives,
+    contestFacts,
     juryVotes,
     teleVotes,
     juryStatuses,
@@ -96,7 +98,7 @@ export function OverviewView({
   } = useFirebase();
   const { t } = useI18n();
 
-  const topNews = useMemo(() => telegramPosts.slice(0, 5), [telegramPosts]);
+  const topNews = useMemo(() => telegramPosts.slice(0, 10), [telegramPosts]);
 
   const seasonFacts = useMemo(() => {
     const jurySubmittedCount = countries.filter(
@@ -111,87 +113,89 @@ export function OverviewView({
       hostCity: config.hostCity,
       hostCountry: config.hostCountry,
       predictionsCount: predictions.length,
+      customFacts: contestFacts.filter((f) => f.public),
     });
-  }, [countries, archives, juryVotes, teleVotes, juryStatuses, config.hostCity, config.hostCountry, predictions.length]);
+  }, [countries, archives, contestFacts, juryVotes, teleVotes, juryStatuses, config.hostCity, config.hostCountry, predictions.length]);
 
   const [factIdx, setFactIdx] = useState(0);
   const currentFact = seasonFacts[factIdx % Math.max(1, seasonFacts.length)];
 
   return (
     <div className="space-y-10 pb-16">
-      {/* Transparent Liquid Glass Hero + Separate Countdown Above News Card */}
+      {/* Event Countdown directly ABOVE the main Hero column + News column beside it */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 min-card rounded-3xl p-6 sm:p-10 lg:p-12 flex flex-col justify-between space-y-6">
-          <div className="space-y-5">
-            <div className="sv-stagger-1 text-xs font-semibold tracking-wide text-[var(--accent)] flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <span>Міжнародний музичний конкурс</span>
-              <span className="text-[var(--ink-muted)]">·</span>
-              <span className="text-[var(--ink-secondary)]">
-                {config.hostCity}, {config.hostCountry}
-              </span>
-              <span className="text-[var(--ink-muted)]">·</span>
-              <span className="font-tabular text-[var(--ink)]">{config.contestYear}</span>
+        <div className="lg:col-span-7 flex flex-col gap-4">
+          <EventCountdownCard onOpenSettings={onOpenCountdownSettings} />
+
+          <div className="min-card flex-1 rounded-3xl p-6 sm:p-10 lg:p-12 flex flex-col justify-between space-y-6">
+            <div className="space-y-5">
+              <div className="sv-stagger-1 text-xs font-semibold tracking-wide text-[var(--accent)] flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                <span>Міжнародний музичний конкурс</span>
+                <span className="text-[var(--ink-muted)]">·</span>
+                <span className="text-[var(--ink-secondary)]">
+                  {config.hostCity}, {config.hostCountry}
+                </span>
+                <span className="text-[var(--ink-muted)]">·</span>
+                <span className="font-tabular text-[var(--ink)]">{config.contestYear}</span>
+              </div>
+
+              <h1 className="sv-stagger-2 font-display text-3xl sm:text-5xl lg:text-[54px] font-black tracking-tight text-[var(--ink)] leading-[1.04] text-balance">
+                {config.mainTitle}
+              </h1>
+
+              <p className="sv-stagger-3 text-sm sm:text-base text-[var(--ink-secondary)] max-w-2xl leading-relaxed font-medium">
+                {config.slogan}
+              </p>
             </div>
 
-            <h1 className="sv-stagger-2 font-display text-3xl sm:text-5xl lg:text-[54px] font-black tracking-tight text-[var(--ink)] leading-[1.04] text-balance">
-              {config.mainTitle}
-            </h1>
-
-            <p className="sv-stagger-3 text-sm sm:text-base text-[var(--ink-secondary)] max-w-2xl leading-relaxed font-medium">
-              {config.slogan}
-            </p>
-          </div>
-
-          <div className="sv-stagger-4 flex flex-wrap items-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => onNavigate('countries')}
-              className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Globe className="w-4 h-4" />
-              Країни-учасниці
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('results')}
-              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Результати
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('archive')}
-              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Конкурси і результати
-            </button>
-            {!user && (
+            <div className="sv-stagger-4 flex flex-wrap items-center gap-3 pt-1">
               <button
                 type="button"
-                onClick={onSignIn}
-                className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => onNavigate('countries')}
+                className="min-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Увійти
-                <ArrowRight className="w-4 h-4" />
+                <Globe className="w-4 h-4" />
+                Країни-учасниці
               </button>
-            )}
-            {isAdmin && (
               <button
                 type="button"
-                onClick={onOpenTheme}
-                className="inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => onNavigate('results')}
+                className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
               >
-                <Palette className="w-4 h-4" />
-                Дизайн сайту
+                Результати
               </button>
-            )}
+              <button
+                type="button"
+                onClick={() => onNavigate('archive')}
+                className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Конкурси і результати
+              </button>
+              {!user && (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-sm whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Увійти
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenTheme}
+                  className="inline-flex items-center gap-1.5 rounded-2xl px-3.5 py-2.5 text-xs font-semibold text-[var(--ink-secondary)] hover:text-[var(--accent)] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Palette className="w-4 h-4" />
+                  Дизайн сайту
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* Upcoming event countdown placed neatly ABOVE the News card (single-elevation) */}
-        <div className="lg:col-span-5 sv-stagger-4 flex flex-col gap-4">
-          <EventCountdownCard onOpenSettings={onOpenCountdownSettings} />
-
+        <div className="lg:col-span-5 sv-stagger-4 flex flex-col">
           <div className="min-card flex-1 p-5 sm:p-6 flex flex-col justify-between gap-4">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ink)]">
@@ -222,23 +226,23 @@ export function OverviewView({
                       key={post.id}
                       type="button"
                       onClick={() => onNavigate('telegram')}
-                      className="w-full text-left py-2.5 first:pt-1 last:pb-1 space-y-0.5 group cursor-pointer"
+                      className="w-full text-left py-3 first:pt-1.5 last:pb-1.5 space-y-1 group cursor-pointer"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate inline-flex items-center gap-1.5 min-w-0">
+                      <div className="flex items-center justify-between gap-2.5">
+                        <span className="text-[15px] sm:text-base font-bold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors truncate inline-flex items-center gap-1.5 min-w-0">
                           <span className="truncate">{preview.headline}</span>
                           {fresh && (
-                            <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+                            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
                               {fresh === 'new' ? t('badge.new') : t('badge.updated')}
                             </span>
                           )}
                         </span>
-                        <span className="text-[11px] font-tabular text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
+                        <span className="text-xs font-tabular text-[var(--ink-muted)] shrink-0 whitespace-nowrap">
                           {formatTelegramPostDate(post.publishedAt)}
                         </span>
                       </div>
                       {preview.body && (
-                        <p className="text-xs text-[var(--ink-secondary)] line-clamp-1 leading-relaxed">
+                        <p className="text-xs sm:text-[13px] text-[var(--ink-secondary)] line-clamp-2 leading-relaxed">
                           {preview.body}
                         </p>
                       )}
@@ -288,9 +292,16 @@ export function OverviewView({
           </button>
 
           {currentFact && (
-            <button
-              type="button"
+            <div
+              role="button"
+              tabIndex={0}
               onClick={() => setFactIdx((i) => i + 1)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setFactIdx((i) => i + 1);
+                }
+              }}
               className="sm:col-span-2 min-card sv-glass-hover px-5 py-4 text-left cursor-pointer group transition-all flex items-center justify-between gap-4"
               title={t('fact.next')}
             >
@@ -298,9 +309,6 @@ export function OverviewView({
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)] flex items-center gap-1.5">
                   <Sparkles className="w-3 h-3 shrink-0" />
                   <span>{t('fact.title')}</span>
-                  <span className="font-tabular text-[var(--ink-muted)]">
-                    · {(factIdx % Math.max(1, seasonFacts.length)) + 1}/{seasonFacts.length}
-                  </span>
                 </div>
                 <div className="text-sm font-semibold text-[var(--ink)] leading-snug">
                   {currentFact.label}:{' '}
@@ -312,18 +320,33 @@ export function OverviewView({
                   {currentFact.detail}
                 </div>
               </div>
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)] group-hover:text-[var(--accent)] shrink-0 whitespace-nowrap">
-                <RefreshCw className="w-3.5 h-3.5 transition-transform duration-300 group-hover:rotate-90" />
-                {t('fact.next')}
-              </span>
-            </button>
+              <div className="flex flex-col items-end gap-2 shrink-0">
+                {isAdmin && onOpenFactsAdmin && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onOpenFactsAdmin();
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--surface-muted)] text-[11px] font-semibold text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Додати факт</span>
+                  </button>
+                )}
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ink-muted)] group-hover:text-[var(--accent)] whitespace-nowrap">
+                  <RefreshCw className="w-3.5 h-3.5 transition-transform duration-300 group-hover:rotate-90" />
+                  {t('fact.next')}
+                </span>
+              </div>
+            </div>
           )}
         </section>
       </ScrollReveal>
 
       {/* New Features Quick Launch Grid */}
       <ScrollReveal>
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <button
             type="button"
             onClick={() => onNavigate('map')}
@@ -338,6 +361,23 @@ export function OverviewView({
             </div>
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
               Інтерактивна карта світу: клік по країні відкриває її заявку, історію та реакції.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('results')}
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Table2 className="w-5 h-5 text-[var(--accent)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              Таблиця
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Турнірна таблиця результатів у реальному часі, оцінки журі, телеголоси та матриця балів.
             </p>
           </button>
 
@@ -360,6 +400,23 @@ export function OverviewView({
 
           <button
             type="button"
+            onClick={() => onNavigate('profiles')}
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Users className="w-5 h-5 text-[var(--accent)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              Профілі
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Куратори країн, журі й учасники: улюблені країни, контакти та ролі в конкурсі.
+            </p>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onNavigate('extras', 'duplicates')}
             className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
           >
@@ -371,7 +428,7 @@ export function OverviewView({
               Інтерактив
             </div>
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
-              Турнір прогнозів, 150+ текстів «вайб», вікторини, генератор афіш 9:16 та розклад.
+              Турнір прогнозів, тексти «Мій вайб», вікторини, генератор афіш 9:16 та розклад.
             </p>
           </button>
 

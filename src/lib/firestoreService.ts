@@ -30,8 +30,6 @@ import {
 import {
   AppearanceConfig,
   AppUserRole,
-  ComplaintCategory,
-  ComplaintStatus,
   ContestStatus,
   CountryHistoryRecord,
   EntryReview,
@@ -633,58 +631,6 @@ export async function deleteNewsPost(id: string) {
   }
 }
 
-// ---------- Complaints ----------
-export async function submitComplaint(input: {
-  authorId: string;
-  authorName: string;
-  category: ComplaintCategory;
-  subject: string;
-  message: string;
-  countryCode: string;
-}) {
-  const id = `cmp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  try {
-    await setDoc(doc(db, 'complaints', id), {
-      authorId: input.authorId,
-      authorName: clampStr(input.authorName, 80),
-      category: input.category,
-      subject: clampStr(input.subject, 120),
-      message: clampStr(input.message, 2000),
-      countryCode: clampStr(input.countryCode, 8).toUpperCase(),
-      status: 'new',
-      adminReply: '',
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `complaints/${id}`);
-  }
-}
-
-export async function adminRespondComplaint(
-  id: string,
-  status: ComplaintStatus,
-  adminReply: string
-) {
-  try {
-    await updateDoc(doc(db, 'complaints', id), {
-      status,
-      adminReply: clampStr(adminReply, 1500),
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `complaints/${id}`);
-  }
-}
-
-export async function adminDeleteComplaint(id: string) {
-  try {
-    await deleteDoc(doc(db, 'complaints', id));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `complaints/${id}`);
-  }
-}
-
 // ---------- Jury Voting ----------
 export async function submitJuryBallot(input: {
   fromCountryId: string;
@@ -1058,6 +1004,7 @@ export async function updateArchiveDetails(
     juryBallotsCount: number;
     teleBallotsCount: number;
     public: boolean;
+    contestDate?: string;
     sortOrder?: number;
   }
 ) {
@@ -1076,6 +1023,9 @@ export async function updateArchiveDetails(
     teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
     public: Boolean(payload.public),
   };
+  if (payload.contestDate !== undefined) {
+    updateData.contestDate = clampStr(payload.contestDate, 64);
+  }
   if (typeof payload.sortOrder === 'number' && Number.isFinite(payload.sortOrder)) {
     updateData.sortOrder = Math.max(0, Math.min(999, Math.round(payload.sortOrder)));
   }
@@ -1120,6 +1070,7 @@ export async function createManualArchive(payload: {
   juryBallotsCount: number;
   teleBallotsCount: number;
   public: boolean;
+  contestDate?: string;
   sortOrder?: number;
 }): Promise<string> {
   const id = `arch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -1138,6 +1089,9 @@ export async function createManualArchive(payload: {
     public: Boolean(payload.public),
     archivedAt: serverTimestamp(),
   };
+  if (payload.contestDate !== undefined) {
+    data.contestDate = clampStr(payload.contestDate, 64);
+  }
   if (typeof payload.sortOrder === 'number' && Number.isFinite(payload.sortOrder)) {
     data.sortOrder = Math.max(0, Math.min(999, Math.round(payload.sortOrder)));
   }
@@ -1254,6 +1208,7 @@ export async function saveContestHistory(input: {
   keyMoments: string;
   participantsSummary: string;
   public: boolean;
+  contestDate?: string;
   sortOrder?: number;
 }) {
   const id = input.id ? safeId(input.id) : `hist_${Date.now().toString(36)}`;
@@ -1274,6 +1229,9 @@ export async function saveContestHistory(input: {
     public: Boolean(input.public),
     updatedAt: serverTimestamp(),
   };
+  if (input.contestDate !== undefined) {
+    data.contestDate = clampStr(input.contestDate, 64);
+  }
   if (typeof input.sortOrder === 'number' && Number.isFinite(input.sortOrder)) {
     data.sortOrder = Math.max(0, Math.min(999, Math.round(input.sortOrder)));
   }
@@ -1911,5 +1869,47 @@ export async function deleteEntryReview(entryKey: string, uid: string): Promise<
     await deleteDoc(doc(db, 'entryReviews', safeKey, 'reviews', exactUid));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, `entryReviews/${safeKey}/reviews/${exactUid}`);
+  }
+}
+
+// ---------- Custom Contest Facts (Admin-Authored) ----------
+export async function saveContestFact(input: {
+  id?: string;
+  label: string;
+  value: string;
+  detail: string;
+  public: boolean;
+}): Promise<string> {
+  const id = input.id
+    ? safeId(input.id)
+    : `fact_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  const label = clampStr(input.label, 100);
+  const value = clampStr(input.value, 40) || 'ФАКТ';
+  const detail = clampStr(input.detail, 400);
+
+  if (!label) {
+    throw new Error('Вкажіть заголовок або тему факту.');
+  }
+
+  try {
+    await setDoc(doc(db, 'contestFacts', id), {
+      label,
+      value,
+      detail,
+      public: Boolean(input.public),
+      updatedAt: serverTimestamp(),
+    });
+    return id;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `contestFacts/${id}`);
+  }
+}
+
+export async function deleteContestFact(id: string): Promise<void> {
+  const safe = safeId(id);
+  try {
+    await deleteDoc(doc(db, 'contestFacts', safe));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, `contestFacts/${safe}`);
   }
 }

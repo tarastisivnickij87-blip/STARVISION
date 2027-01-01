@@ -38,31 +38,21 @@ export function useScrollReveal<T extends HTMLElement = HTMLDivElement>() {
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight * 0.94) {
+          if (entry.isIntersecting || entry.boundingClientRect.top <= window.innerHeight * 0.96) {
             setVisible(true);
             observer.disconnect();
             break;
           }
         }
       },
-      { threshold: 0.05, rootMargin: '0px 0px -24px 0px' }
+      { threshold: 0.01, rootMargin: '80px 0px 80px 0px' }
     );
 
     observer.observe(el);
 
-    const onScroll = () => {
-      if (revealIfInView()) {
-        observer.disconnect();
-        window.removeEventListener('scroll', onScroll);
-      }
-    };
-
-    window.addEventListener('scroll', onScroll, { passive: true });
-
     return () => {
       window.cancelAnimationFrame(rafId);
       observer.disconnect();
-      window.removeEventListener('scroll', onScroll);
     };
   }, []);
 

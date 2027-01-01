@@ -16,7 +16,6 @@ const MESSAGES = {
     'nav.profiles': 'Профілі',
     'nav.archive': 'Конкурси',
     'nav.history': 'Історія',
-    'nav.complaints': 'Скарги',
     'nav.admin': 'Адмін',
     'action.signIn': 'Увійти',
     'action.signOut': 'Вийти',

@@ -13,10 +13,12 @@ interface ArchiveSeasonEditorModalProps {
     title?: string;
     contestName?: string;
     contestYear?: string;
+    contestDate?: string;
     hostCity?: string;
     hostCountry?: string;
   };
   onCreated?: (newArchiveId: string) => void | Promise<void>;
+  onSaved?: (savedMeta: { contestDate: string }) => void | Promise<void>;
   onClose: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
@@ -27,6 +29,7 @@ export function ArchiveSeasonEditorModal({
   archive,
   initialMeta,
   onCreated,
+  onSaved,
   onClose,
   notify,
 }: ArchiveSeasonEditorModalProps) {
@@ -37,6 +40,9 @@ export function ArchiveSeasonEditorModal({
   );
   const [contestYear] = useState(
     archive?.contestYear || initialMeta?.contestYear || ''
+  );
+  const [contestDate, setContestDate] = useState(
+    archive?.contestDate || initialMeta?.contestDate || ''
   );
   const [sortOrderStr, setSortOrderStr] = useState(
     typeof archive?.sortOrder === 'number' && archive.sortOrder > 0
@@ -161,6 +167,7 @@ export function ArchiveSeasonEditorModal({
           title: title.trim(),
           contestName: contestName.trim() || title.trim(),
           contestYear: contestYear.trim(),
+          contestDate: contestDate.trim(),
           hostCity: hostCity.trim(),
           hostCountry: hostCountry.trim(),
           standings: ordered,
@@ -176,10 +183,12 @@ export function ArchiveSeasonEditorModal({
           'Новий сезон із результатами додано в конкурси, на карту та в рекорди.'
         );
       } else {
+        const cleanDate = contestDate.trim();
         await updateArchiveDetails(archive.id, {
           title: title.trim(),
           contestName: contestName.trim() || title.trim(),
           contestYear: contestYear.trim(),
+          contestDate: cleanDate,
           hostCity: hostCity.trim(),
           hostCountry: hostCountry.trim(),
           standings: ordered,
@@ -188,6 +197,7 @@ export function ArchiveSeasonEditorModal({
           public: isPublic,
           ...(parsedOrder !== undefined ? { sortOrder: parsedOrder } : {}),
         });
+        await onSaved?.({ contestDate: cleanDate });
         notify(
           'success',
           'Сезон збережено',
@@ -281,7 +291,18 @@ export function ArchiveSeasonEditorModal({
               />
             </label>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <label className="block space-y-1 text-xs">
+              <span className="font-semibold text-[var(--ink-secondary)]">Дата конкурсу</span>
+              <input
+                type="text"
+                maxLength={64}
+                value={contestDate}
+                onChange={(e) => setContestDate(e.target.value)}
+                className="min-input w-full px-3 py-2 text-sm"
+                placeholder="напр. 15 травня 2025"
+              />
+            </label>
             <label className="block space-y-1 text-xs">
               <span className="font-semibold text-[var(--ink-secondary)]">Місто проведення</span>
               <input

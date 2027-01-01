@@ -131,6 +131,9 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
+  contain: strict;
+  transform: translateZ(0);
+  will-change: transform;
   background-repeat: no-repeat;
   background-image:
     radial-gradient(
@@ -189,12 +192,14 @@ html.dark .sv-ambient-canvas {
   inset: -24px;
   z-index: 0;
   pointer-events: none;
+  contain: strict;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
   filter: blur(14px) saturate(118%);
   opacity: 0.34;
-  transform: scale(1.04);
+  transform: translate3d(0, 0, 0) scale(1.04);
+  will-change: transform;
   transition: opacity 320ms ease;
 }
 
@@ -272,11 +277,15 @@ html.dark .sv-design-photo {
   }
 
   .sv-glass-bar {
-    background: var(--header-bg);
+    background: rgba(15, 23, 42, 0.72);
     backdrop-filter: blur(14px) saturate(135%);
     -webkit-backdrop-filter: blur(14px) saturate(135%);
-    border-bottom: 1px solid var(--glass-outer-border);
-    box-shadow: 0 8px 28px -22px rgba(15, 23, 42, 0.24), inset 0 -1px 0 rgba(255, 255, 255, 0.28);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 30px -18px rgba(2, 6, 23, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  }
+
+  html.dark .sv-glass-bar {
+    background: rgba(10, 15, 28, 0.82);
   }
 
   .sv-glass-footer {
@@ -358,8 +367,6 @@ html.dark .sv-design-photo {
 
   .min-btn-secondary {
     background: var(--glass-bg-strong);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
     color: var(--ink);
     border: 1px solid var(--border-strong);
     border-radius: 14px;
@@ -540,6 +547,7 @@ html.dark .sv-design-photo {
 .sv-reveal-visible {
   opacity: 1;
   transform: translate3d(0, 0, 0) scale(1);
+  will-change: auto;
 }
 
 /* Festive Christmas animations (compositor-only, respects reduced motion) */
@@ -677,7 +685,7 @@ html[data-flag-glow='on'] .sv-ambient-canvas {
 
 @media (max-width: 768px) {
   :root {
-    --glass-blur: 10px;
+    --glass-blur: 6px;
   }
   .sv-glass-hover::after {
     display: none;

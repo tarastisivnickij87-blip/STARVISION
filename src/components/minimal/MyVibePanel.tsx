@@ -1,19 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   Check,
   Copy,
   Download,
   Flame,
-  History,
-  Palette,
   RotateCcw,
-  Search,
   Shuffle,
   Sparkles,
-  Trash2,
-  Users,
-  Zap,
 } from 'lucide-react';
 import {
   getArchetypeStageKit,
@@ -21,7 +15,6 @@ import {
   resolveVibeArchetype,
   VIBE_ARCHETYPES,
   VIBE_CATEGORY_META,
-  VIBE_QUESTIONS,
   VibeArchetype,
   VibeCategory,
   VibeQuestion,
@@ -50,38 +43,7 @@ interface MyVibePanelProps {
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
-const HISTORY_STORAGE_KEY = 'sv_vibe_history_v1';
 const CATEGORY_KEYS: VibeCategory[] = ['drama', 'energy', 'art', 'chaos'];
-
-interface StoredVibeRecord {
-  id: string;
-  title: string;
-  category: VibeCategory;
-  at: number;
-}
-
-function readVibeHistory(): StoredVibeRecord[] {
-  try {
-    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is StoredVibeRecord =>
-        item && typeof item.id === 'string' && typeof item.title === 'string' && CATEGORY_KEYS.includes(item.category)
-    );
-  } catch {
-    return [];
-  }
-}
-
-function writeVibeHistory(items: StoredVibeRecord[]) {
-  try {
-    window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items.slice(0, 120)));
-  } catch {
-    // ignore storage errors
-  }
-}
 
 function wrapCanvasText(
   ctx: CanvasRenderingContext2D,
@@ -356,19 +318,8 @@ export function MyVibePanel({
   const [vibeDone, setVibeDone] = useState(false);
   const [vibeSalt, setVibeSalt] = useState(0);
   const [matchOffset, setMatchOffset] = useState(0);
-  const [manualArchetype, setManualArchetype] = useState<VibeArchetype | null>(null);
   const [exportingPng, setExportingPng] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  // Saved collection in localStorage
-  const [unlocked, setUnlocked] = useState<StoredVibeRecord[]>(() =>
-    typeof window !== 'undefined' ? readVibeHistory() : []
-  );
-
-  // Catalog browser state
-  const [catalogOpen, setCatalogOpen] = useState(false);
-  const [catalogFilter, setCatalogFilter] = useState<'all' | VibeCategory>('all');
-  const [catalogSearch, setCatalogSearch] = useState('');
 
   const vibeCounts = useMemo<Record<VibeCategory, number>>(() => {
     const base: Record<VibeCategory, number> = { drama: 0, energy: 0, art: 0, chaos: 0 };
@@ -378,30 +329,8 @@ export function MyVibePanel({
 
   const activeArchetype = useMemo<VibeArchetype | null>(() => {
     if (!vibeDone) return null;
-    if (manualArchetype) return manualArchetype;
     return resolveVibeArchetype(vibeCounts, vibeSalt);
-  }, [vibeDone, manualArchetype, vibeCounts, vibeSalt]);
-
-  // Save unlocked archetype to local collection
-  useEffect(() => {
-    if (!vibeDone || !activeArchetype) return;
-    setUnlocked((prev) => {
-      const filtered = prev.filter((item) => item.id !== activeArchetype.id);
-      const next: StoredVibeRecord[] = [
-        {
-          id: activeArchetype.id,
-          title: activeArchetype.title,
-          category: activeArchetype.category,
-          at: Date.now(),
-        },
-        ...filtered,
-      ];
-      writeVibeHistory(next);
-      return next;
-    });
-  }, [vibeDone, activeArchetype]);
-
-  const unlockedIds = useMemo(() => new Set(unlocked.map((u) => u.id)), [unlocked]);
+  }, [vibeDone, vibeCounts, vibeSalt]);
 
   const stageKit = useMemo(() => {
     if (!activeArchetype) return null;
@@ -420,17 +349,19 @@ export function MyVibePanel({
     );
     const count = Math.min(3, targetPool.length);
     const picked: VibeEntryCandidate[] = [];
-    for (let i = 0; i < count; i++) {
-      const idx = (baseSeed + i * 3) % targetPool.length;
+    let step = 0;
+    while (picked.length < count && step < targetPool.length * 2) {
+      const idx = (baseSeed + step * 3) % targetPool.length;
       const item = targetPool[idx];
       if (item && !picked.some((p) => p.reactionKey === item.reactionKey)) {
         picked.push(item);
       } else {
-        const fallback = targetPool[(idx + 1) % targetPool.length];
-        if (fallback && !picked.some((p) => p.reactionKey === fallback.reactionKey)) {
-          picked.push(fallback);
+        const alt = targetPool[(idx + 1) % targetPool.length];
+        if (alt && !picked.some((p) => p.reactionKey === alt.reactionKey)) {
+          picked.push(alt);
         }
       }
+      step += 1;
     }
     return picked;
   }, [vibeDone, activeArchetype, allEntries, hasCurrentCountries, vibeSalt, matchOffset]);
@@ -439,36 +370,17 @@ export function MyVibePanel({
     const sum = CATEGORY_KEYS.reduce((a, k) => a + vibeCounts[k], 0);
     if (sum > 0) return vibeCounts;
     if (!activeArchetype) return { drama: 1, energy: 1, art: 1, chaos: 1 };
-    // Instant/catalog preview balanced mix centered on archetype category
     const base: Record<VibeCategory, number> = { drama: 1, energy: 1, art: 1, chaos: 1 };
     base[activeArchetype.category] = 4;
     return base;
   }, [vibeCounts, activeArchetype]);
-
-  const totalVotes = Math.max(1, CATEGORY_KEYS.reduce((a, k) => a + displayCounts[k], 0));
 
   const startQuiz = (count: 5 | 10 = questionCount) => {
     setQuestionCount(count);
     setVibeQuestions(pickRandomVibeQuestions(count));
     setVibeStep(0);
     setAnswersHistory([]);
-    setManualArchetype(null);
     setVibeDone(false);
-    setVibeSalt((s) => s + 1);
-  };
-
-  const handleInstantVibe = () => {
-    const picked = VIBE_ARCHETYPES[Math.floor(Math.random() * VIBE_ARCHETYPES.length)];
-    setAnswersHistory([]);
-    setManualArchetype(picked);
-    setVibeDone(true);
-    setVibeSalt((s) => s + 1);
-    setMatchOffset((m) => m + 1);
-  };
-
-  const openArchetype = (arch: VibeArchetype) => {
-    setManualArchetype(arch);
-    setVibeDone(true);
     setVibeSalt((s) => s + 1);
   };
 
@@ -513,20 +425,6 @@ export function MyVibePanel({
     }
   };
 
-  const filteredCatalog = useMemo(() => {
-    const q = catalogSearch.trim().toLowerCase();
-    return VIBE_ARCHETYPES.filter((a) => {
-      if (catalogFilter !== 'all' && a.category !== catalogFilter) return false;
-      if (!q) return true;
-      return (
-        a.title.toLowerCase().includes(q) ||
-        a.subtitle.toLowerCase().includes(q) ||
-        a.description.toLowerCase().includes(q) ||
-        a.motto.toLowerCase().includes(q)
-      );
-    });
-  }, [catalogFilter, catalogSearch]);
-
   const currentQuestion = vibeQuestions[vibeStep];
   const leadingCategory = useMemo<VibeCategory | null>(() => {
     if (answersHistory.length === 0) return null;
@@ -545,7 +443,7 @@ export function MyVibePanel({
               <span>Мій «вайб» конкурсу</span>
             </h2>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-              {VIBE_QUESTIONS.length} питань · {VIBE_ARCHETYPES.length} архетипів · Сценічний сет і PNG-картка
+              Обери 5 або 10 питань · {VIBE_ARCHETYPES.length} унікальних результатів і PNG-картка
             </p>
           </div>
 
@@ -555,8 +453,8 @@ export function MyVibePanel({
                 key={cnt}
                 type="button"
                 onClick={() => startQuiz(cnt)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all border ${
-                  !vibeDone && questionCount === cnt
+                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold cursor-pointer transition-all border ${
+                  questionCount === cnt
                     ? 'bg-[var(--accent)] text-white border-transparent'
                     : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
                 }`}
@@ -564,15 +462,6 @@ export function MyVibePanel({
                 {cnt} питань
               </button>
             ))}
-            <button
-              type="button"
-              onClick={handleInstantVibe}
-              className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold cursor-pointer"
-              title="Отримати випадковий архетип миттєво"
-            >
-              <Zap className="w-3.5 h-3.5 text-[var(--gold)]" />
-              <span>Миттєво</span>
-            </button>
           </div>
         </div>
 
@@ -617,7 +506,6 @@ export function MyVibePanel({
                     type="button"
                     onClick={() => {
                       setAnswersHistory((prev) => [...prev, opt.category]);
-                      setManualArchetype(null);
                       if (vibeStep + 1 >= vibeQuestions.length) {
                         setVibeDone(true);
                       } else {
@@ -739,7 +627,6 @@ export function MyVibePanel({
                       <button
                         type="button"
                         onClick={() => {
-                          setManualArchetype(null);
                           setVibeSalt((s) => s + 1);
                           setMatchOffset((m) => m + 1);
                         }}
@@ -757,126 +644,6 @@ export function MyVibePanel({
                         <span>Пройти знову</span>
                       </button>
                     </div>
-                  </div>
-
-                  {/* Category Mix + Stage Kit */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* 4-Element Breakdown */}
-                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 space-y-3.5">
-                      <div className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                        Баланс твоїх стихій
-                      </div>
-                      <div className="space-y-3">
-                        {CATEGORY_KEYS.map((cat) => {
-                          const cm = VIBE_CATEGORY_META[cat];
-                          const pct = Math.round((displayCounts[cat] / totalVotes) * 100);
-                          return (
-                            <div key={cat} className="space-y-1">
-                              <div className="flex items-center justify-between text-xs font-bold">
-                                <span className="text-[var(--ink)]">{cm.label}</span>
-                                <span className="font-tabular" style={{ color: cm.color }}>
-                                  {pct}%
-                                </span>
-                              </div>
-                              <div className="h-2 rounded-full bg-[var(--border)] overflow-hidden">
-                                <div
-                                  className="h-full rounded-full transition-all duration-500"
-                                  style={{ width: `${pct}%`, backgroundColor: cm.color }}
-                                />
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Generated Stage Vibe Kit */}
-                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-5 space-y-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)] flex items-center gap-1.5">
-                          <Palette className="w-3.5 h-3.5 text-[var(--accent)]" />
-                          <span>Твій сценічний сет</span>
-                        </div>
-                        <div className="flex items-center gap-1.5">
-                          {stageKit.palette.map((hex) => (
-                            <span
-                              key={hex}
-                              className="w-5 h-5 rounded-full border border-white/40 shadow-xs"
-                              style={{ backgroundColor: hex }}
-                              title={hex}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                      <div className="space-y-2 text-xs">
-                        <div>
-                          <span className="font-bold text-[var(--ink)]">Світло: </span>
-                          <span className="text-[var(--ink-secondary)]">{stageKit.lighting}</span>
-                        </div>
-                        <div>
-                          <span className="font-bold text-[var(--ink)]">Ідеальний слот: </span>
-                          <span className="text-[var(--ink-secondary)]">{stageKit.slot}</span>
-                        </div>
-                        <div>
-                          <span className="font-bold text-[var(--ink)]">Атмосфера залу: </span>
-                          <span className="text-[var(--ink-secondary)]">{stageKit.crowdMood}</span>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-2 gap-3 pt-1">
-                        <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-2.5">
-                          <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                            Гучність арени
-                          </div>
-                          <div className="font-tabular text-base font-black text-[var(--ink)]">
-                            {stageKit.loudness}%
-                          </div>
-                        </div>
-                        <div className="rounded-xl bg-[var(--surface)] border border-[var(--border)] p-2.5">
-                          <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
-                            Шанс на 12 балів
-                          </div>
-                          <div className="font-tabular text-base font-black text-[var(--accent)]">
-                            {stageKit.twelveOdds}%
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Vibe Chemistry (Best Duo & Opposite Spark) */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => openArchetype(stageKit.duo)}
-                      className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] p-4 text-left transition-all cursor-pointer space-y-1"
-                    >
-                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--ok)] flex items-center gap-1.5">
-                        <Users className="w-3.5 h-3.5" />
-                        <span>Найкращий дует</span>
-                      </div>
-                      <div className="font-display text-sm font-extrabold text-[var(--ink)]">
-                        {stageKit.duo.title}
-                      </div>
-                      <div className="text-xs text-[var(--ink-secondary)] line-clamp-1">
-                        {stageKit.duo.subtitle}
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openArchetype(stageKit.spark)}
-                      className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] p-4 text-left transition-all cursor-pointer space-y-1"
-                    >
-                      <div className="text-[11px] font-extrabold uppercase tracking-wider text-[var(--warn)] flex items-center gap-1.5">
-                        <Zap className="w-3.5 h-3.5" />
-                        <span>Контрастна іскра</span>
-                      </div>
-                      <div className="font-display text-sm font-extrabold text-[var(--ink)]">
-                        {stageKit.spark.title}
-                      </div>
-                      <div className="text-xs text-[var(--ink-secondary)] line-clamp-1">
-                        {stageKit.spark.subtitle}
-                      </div>
-                    </button>
                   </div>
 
                   {/* Top-3 Musical Matches */}
@@ -939,191 +706,6 @@ export function MyVibePanel({
             })()}
           </div>
         ) : null}
-      </div>
-
-      {/* Collection & History */}
-      <div className="min-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="space-y-0.5">
-            <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--ink)] flex items-center gap-2">
-              <History className="w-4 h-4 text-[var(--accent)]" />
-              <span>Моя колекція вайбів</span>
-            </h3>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Відкрито{' '}
-              <span className="font-tabular font-bold text-[var(--ink)]">
-                {unlocked.length} / {VIBE_ARCHETYPES.length}
-              </span>{' '}
-              унікальних архетипів
-            </p>
-          </div>
-          {unlocked.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setUnlocked([]);
-                writeVibeHistory([]);
-              }}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-muted)] hover:text-[var(--danger)] cursor-pointer"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Очистити</span>
-            </button>
-          )}
-        </div>
-
-        <div className="h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
-          <div
-            className="h-full rounded-full bg-[var(--accent)] transition-all duration-500"
-            style={{ width: `${Math.min(100, Math.round((unlocked.length / VIBE_ARCHETYPES.length) * 100))}%` }}
-          />
-        </div>
-
-        {unlocked.length > 0 ? (
-          <div className="flex flex-wrap gap-2">
-            {unlocked.slice(0, 12).map((item) => {
-              const found = VIBE_ARCHETYPES.find((a) => a.id === item.id);
-              const cm = VIBE_CATEGORY_META[item.category];
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => found && openArchetype(found)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] text-xs font-semibold text-[var(--ink)] cursor-pointer transition-all"
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: cm.color }}
-                  />
-                  <span>{item.title}</span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="text-xs text-[var(--ink-muted)]">
-            Пройди тест або натисни «Миттєво», щоб почати збирати свою колекцію вайбів.
-          </p>
-        )}
-      </div>
-
-      {/* Expandable Catalog of All 108 Archetypes */}
-      <div className="min-card p-5 sm:p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h3 className="font-display text-sm sm:text-base font-extrabold text-[var(--ink)]">
-              Каталог усіх {VIBE_ARCHETYPES.length} архетипів
-            </h3>
-            <p className="text-xs text-[var(--ink-muted)]">
-              Фільтруй за стихією, шукай і відкривай будь-який образ
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setCatalogOpen((prev) => !prev)}
-            className="min-btn-secondary px-4 py-2 text-xs font-bold cursor-pointer"
-          >
-            {catalogOpen ? 'Сховати каталог' : 'Показати всі архетипи'}
-          </button>
-        </div>
-
-        {catalogOpen && (
-          <div className="space-y-4 pt-2 border-t border-[var(--border)]">
-            <div className="flex flex-col sm:flex-row gap-3 sm:items-center justify-between">
-              <div className="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setCatalogFilter('all')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-all ${
-                    catalogFilter === 'all'
-                      ? 'bg-[var(--accent)] text-white border-transparent'
-                      : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
-                  }`}
-                >
-                  Усі ({VIBE_ARCHETYPES.length})
-                </button>
-                {CATEGORY_KEYS.map((cat) => {
-                  const cm = VIBE_CATEGORY_META[cat];
-                  const active = catalogFilter === cat;
-                  return (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCatalogFilter(cat)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-all inline-flex items-center gap-1.5 ${
-                        active
-                          ? 'text-white border-transparent'
-                          : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] border-[var(--border)] hover:border-[var(--accent)]'
-                      }`}
-                      style={active ? { backgroundColor: cm.color } : undefined}
-                    >
-                      {!active && (
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: cm.color }}
-                        />
-                      )}
-                      <span>{cm.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="search"
-                  value={catalogSearch}
-                  onChange={(e) => setCatalogSearch(e.target.value)}
-                  placeholder="Пошук архетипу..."
-                  className="min-input w-full pl-9 pr-3 py-2 text-xs"
-                />
-              </div>
-            </div>
-
-            {filteredCatalog.length === 0 ? (
-              <p className="text-xs text-[var(--ink-muted)] text-center py-6">
-                За вашим запитом архетипів не знайдено.
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-[420px] overflow-y-auto min-scroll pr-1">
-                {filteredCatalog.map((arch) => {
-                  const cm = VIBE_CATEGORY_META[arch.category];
-                  const isUnlocked = unlockedIds.has(arch.id);
-                  return (
-                    <button
-                      key={arch.id}
-                      type="button"
-                      onClick={() => {
-                        openArchetype(arch);
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      }}
-                      className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] p-3.5 text-left space-y-1 cursor-pointer transition-all"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span
-                          className="text-[10px] font-extrabold uppercase tracking-wider"
-                          style={{ color: cm.color }}
-                        >
-                          {cm.label}
-                        </span>
-                        {isUnlocked && (
-                          <span className="text-[10px] font-bold text-[var(--ok)]">Відкрито</span>
-                        )}
-                      </div>
-                      <div className="font-display text-xs sm:text-sm font-extrabold text-[var(--ink)] leading-snug">
-                        {arch.title}
-                      </div>
-                      <div className="text-[11px] text-[var(--ink-secondary)] line-clamp-2">
-                        {arch.subtitle}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
       </div>
     </div>
   );

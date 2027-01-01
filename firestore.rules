@@ -430,7 +430,7 @@ service cloud.firestore {
           'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
           'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
           'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl',
-          'sortOrder', 'archivedAt'
+          'contestDate', 'sortOrder', 'archivedAt'
         ])
         && data.title is string && data.title.size() > 0 && data.title.size() <= 120
         && data.contestName is string && data.contestName.size() <= 80
@@ -460,6 +460,7 @@ service cloud.firestore {
             )
           )
         )
+        && isOptString(data, 'contestDate', 64)
         && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999))
         && data.archivedAt is timestamp;
     }
@@ -475,7 +476,7 @@ service cloud.firestore {
           'archiveId', 'contestName', 'edition', 'year', 'slogan',
           'hostCity', 'hostCountry', 'hostCountryCode', 'stages',
           'brandingNotes', 'trophyTitle', 'keyMoments',
-          'participantsSummary', 'public', 'sortOrder', 'updatedAt'
+          'participantsSummary', 'public', 'contestDate', 'sortOrder', 'updatedAt'
         ])
         && data.archiveId is string && data.archiveId.size() <= 128
         && data.contestName is string && data.contestName.size() > 0 && data.contestName.size() <= 100
@@ -491,6 +492,7 @@ service cloud.firestore {
         && data.keyMoments is string && data.keyMoments.size() <= 1200
         && data.participantsSummary is string && data.participantsSummary.size() <= 600
         && data.public is bool
+        && isOptString(data, 'contestDate', 64)
         && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999))
         && data.updatedAt is timestamp;
     }
@@ -647,6 +649,16 @@ service cloud.firestore {
         && data.countryNameUk is string && data.countryNameUk.size() <= 60
         && data.tone in ['gold', 'accent', 'ok', 'warn']
         && data.order is number && data.order >= 0 && data.order <= 100
+        && data.public is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidContestFact(data) {
+      return data.keys().hasAll(['label', 'value', 'detail', 'public', 'updatedAt'])
+        && data.keys().hasOnly(['label', 'value', 'detail', 'public', 'updatedAt'])
+        && data.label is string && data.label.size() > 0 && data.label.size() <= 100
+        && data.value is string && data.value.size() > 0 && data.value.size() <= 40
+        && data.detail is string && data.detail.size() <= 400
         && data.public is bool
         && data.updatedAt is timestamp;
     }
@@ -1073,7 +1085,7 @@ service cloud.firestore {
           'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
           'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
           'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl',
-          'sortOrder'
+          'contestDate', 'sortOrder'
         ]);
       allow delete: if isAdmin() && isValidId(archiveId);
     }
@@ -1093,7 +1105,7 @@ service cloud.firestore {
           'archiveId', 'contestName', 'edition', 'year', 'slogan',
           'hostCity', 'hostCountry', 'hostCountryCode', 'stages',
           'brandingNotes', 'trophyTitle', 'keyMoments',
-          'participantsSummary', 'public', 'sortOrder', 'updatedAt'
+          'participantsSummary', 'public', 'contestDate', 'sortOrder', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(editionId);
     }
@@ -1206,6 +1218,23 @@ service cloud.firestore {
           'tone', 'order', 'public', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(recordId);
+    }
+
+    match /contestFacts/{factId} {
+      allow get: if isValidId(factId) && (existing().public == true || isAdmin());
+      allow list: if isAdmin() || resource.data.public == true;
+      allow create: if isAdmin()
+        && isValidId(factId)
+        && isValidContestFact(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(factId)
+        && isValidContestFact(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'label', 'value', 'detail', 'public', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(factId);
     }
 
     match /telegramPosts/{postId} {

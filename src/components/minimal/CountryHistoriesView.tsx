@@ -37,6 +37,7 @@ import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
 import { CountryDetailData, CountryDetailPage } from './CountryDetailPage';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import { EntryReviewsPanel } from './EntryReviewsPanel';
 import { ReactionWall } from './ReactionWall';
 
@@ -116,6 +117,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
   const [filterMode, setFilterMode] = useState<FilterMode>('all');
   const [selectedCountryKey, setSelectedCountryKey] = useState<string | null>(null);
   const [orderBusy, setOrderBusy] = useState(false);
+  const [confirmRepairOpen, setConfirmRepairOpen] = useState(false);
 
   useEffect(() => {
     applyCountryFlagGlow(selectedCountryKey);
@@ -696,32 +698,7 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
             <button
               type="button"
               disabled={repairing}
-              onClick={async () => {
-                setRepairing(true);
-                try {
-                  const res = await repairAllArchivesAndCountries({
-                    archives,
-                    countries,
-                    countryHistories,
-                  });
-                  const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
-                  notify(
-                    total > 0 ? 'success' : 'info',
-                    total > 0 ? 'Країни виправлено' : 'Усе вже в порядку',
-                    total > 0
-                      ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
-                      : 'Усі коди та назви країн вже коректні.'
-                  );
-                } catch (err) {
-                  notify(
-                    'error',
-                    'Помилка виправлення',
-                    err instanceof Error ? err.message : 'Спробуйте ще раз.'
-                  );
-                } finally {
-                  setRepairing(false);
-                }
-              }}
+              onClick={() => setConfirmRepairOpen(true)}
               className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
             >
               <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -1830,6 +1807,41 @@ export function CountryHistoriesView({ onOpenArchive, onOpenProfile, onSignIn, n
           </div>,
           document.body
         )}
+      <ConfirmActionModal
+        open={confirmRepairOpen}
+        title="Ви точно хочете це зробити?"
+        description="Система перевірить усі архівні сезони, поточних учасників і профілі країн та оновить коди й назви країн, де знайде розбіжності."
+        confirmLabel="Так, виправити країни"
+        busy={repairing}
+        onCancel={() => setConfirmRepairOpen(false)}
+        onConfirm={async () => {
+          setRepairing(true);
+          try {
+            const res = await repairAllArchivesAndCountries({
+              archives,
+              countries,
+              countryHistories,
+            });
+            const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
+            notify(
+              total > 0 ? 'success' : 'info',
+              total > 0 ? 'Країни виправлено' : 'Усе вже в порядку',
+              total > 0
+                ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
+                : 'Усі коди та назви країн вже коректні.'
+            );
+            setConfirmRepairOpen(false);
+          } catch (err) {
+            notify(
+              'error',
+              'Помилка виправлення',
+              err instanceof Error ? err.message : 'Спробуйте ще раз.'
+            );
+          } finally {
+            setRepairing(false);
+          }
+        }}
+      />
     </div>
   );
 }

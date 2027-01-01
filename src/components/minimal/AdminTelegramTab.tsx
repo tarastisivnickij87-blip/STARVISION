@@ -27,6 +27,7 @@ import {
 } from '../../lib/telegramSongParser';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
+import { ConfirmActionModal } from './ConfirmActionModal';
 
 interface AdminTelegramTabProps {
   notify: (kind: NotificationKind, title: string, message: string) => void;
@@ -58,6 +59,7 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
   const [expandedSeasonKey, setExpandedSeasonKey] = useState<string | null>(null);
   const [exportImporting, setExportImporting] = useState(false);
   const [repairingArchives, setRepairingArchives] = useState(false);
+  const [confirmRepairOpen, setConfirmRepairOpen] = useState(false);
   const [confirmClearTgArchives, setConfirmClearTgArchives] = useState(false);
   const [clearingTgArchives, setClearingTgArchives] = useState(false);
   const [showPasteBox, setShowPasteBox] = useState(false);
@@ -522,32 +524,7 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
               <button
                 type="button"
                 disabled={repairingArchives}
-                onClick={async () => {
-                  setRepairingArchives(true);
-                  try {
-                    const res = await repairAllArchivesAndCountries({
-                      archives,
-                      countries,
-                      countryHistories,
-                    });
-                    const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
-                    notify(
-                      total > 0 ? 'success' : 'info',
-                      total > 0 ? 'Країни в архіві виправлено' : 'Усе вже в порядку',
-                      total > 0
-                        ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
-                        : 'Усі коди та назви країн уже розпізнані коректно.'
-                    );
-                  } catch (err) {
-                    notify(
-                      'error',
-                      'Помилка виправлення',
-                      err instanceof Error ? err.message : 'Спробуйте ще раз.'
-                    );
-                  } finally {
-                    setRepairingArchives(false);
-                  }
-                }}
+                onClick={() => setConfirmRepairOpen(true)}
                 className="min-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 text-xs cursor-pointer"
               >
                 <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -943,6 +920,42 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
           </li>
         </ol>
       </div>
+
+      <ConfirmActionModal
+        open={confirmRepairOpen}
+        title="Ви точно хочете це зробити?"
+        description="Система перевірить усі архівні сезони, поточних учасників і профілі країн та оновить коди й назви країн, де знайде розбіжності."
+        confirmLabel="Так, виправити країни"
+        busy={repairingArchives}
+        onCancel={() => setConfirmRepairOpen(false)}
+        onConfirm={async () => {
+          setRepairingArchives(true);
+          try {
+            const res = await repairAllArchivesAndCountries({
+              archives,
+              countries,
+              countryHistories,
+            });
+            const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
+            notify(
+              total > 0 ? 'success' : 'info',
+              total > 0 ? 'Країни в архіві виправлено' : 'Усе вже в порядку',
+              total > 0
+                ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
+                : 'Усі коди та назви країн уже розпізнані коректно.'
+            );
+            setConfirmRepairOpen(false);
+          } catch (err) {
+            notify(
+              'error',
+              'Помилка виправлення',
+              err instanceof Error ? err.message : 'Спробуйте ще раз.'
+            );
+          } finally {
+            setRepairingArchives(false);
+          }
+        }}
+      />
     </div>
   );
 }

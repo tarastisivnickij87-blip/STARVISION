@@ -13,6 +13,7 @@ import {
   Settings,
   ShieldAlert,
   SlidersHorizontal,
+  Sparkles,
   Trash2,
   Unlock,
   Users,
@@ -20,9 +21,7 @@ import {
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import {
-  adminDeleteComplaint,
   adminDeleteUser,
-  adminRespondComplaint,
   adminUpdateUserRole,
   archiveCurrentResults,
   deleteArchive,
@@ -41,7 +40,6 @@ import { resolveCountryEntry } from '../../lib/telegramSongParser';
 import { THEME_PRESETS } from '../../lib/themes';
 import {
   AppUserRole,
-  ComplaintStatus,
   computeFirestoreLeaderboard,
   FirestoreCountry,
   formatTimestamp,
@@ -50,14 +48,15 @@ import {
 import { CLASSIC_JURY_POINTS, DEFAULT_JURY_POINTS } from '../../shared/defaults';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
+import { AdminFactsTab } from './AdminFactsTab';
 import { AdminTelegramTab } from './AdminTelegramTab';
 import { AdminQuizzesTab } from './AdminQuizzesTab';
 import { ThemeStudio } from './ThemeStudio';
 
 export type AdminSection =
   | 'users'
-  | 'complaints'
   | 'countries'
+  | 'facts'
   | 'theme'
   | 'telegram'
   | 'quizzes'
@@ -75,13 +74,6 @@ const ROLE_LABELS: Record<AppUserRole, string> = {
   curator: 'Куратор',
   jury: 'Журі',
   admin: 'Адмін',
-};
-
-const COMPLAINT_STATUS_LABELS: Record<ComplaintStatus, string> = {
-  new: 'Нова',
-  in_review: 'На розгляді',
-  resolved: 'Вирішено',
-  rejected: 'Відхилено',
 };
 
 function ToggleSwitch({
@@ -140,16 +132,16 @@ export function AdminPanelView({
     juryVotes,
     juryStatuses,
     teleVotes,
-    complaints,
-    newComplaintsCount,
     directoryUsers,
     archives,
     quizzes,
+    contestFacts,
     activeTheme,
     clearTelegramArchives,
   } = useFirebase();
 
   const [section, setSection] = useState<AdminSection>(initialSection);
+  const [settingsSubTab, setSettingsSubTab] = useState<'broadcast' | 'scoring' | 'identity'>('broadcast');
   const [saving, setSaving] = useState(false);
   const countryFormRef = useRef<HTMLFormElement | null>(null);
   const userFormRef = useRef<HTMLFormElement | null>(null);
@@ -171,11 +163,6 @@ export function AdminPanelView({
     active: boolean;
     notes: string;
   }>({ role: 'participant', assignedCountryIds: [], blockedCountryIds: [], active: true, notes: '' });
-
-  const [cmpFilter, setCmpFilter] = useState<'all' | ComplaintStatus>('all');
-  const [replyDrafts, setReplyDrafts] = useState<
-    Record<string, { status: ComplaintStatus; reply: string }>
-  >({});
 
   const [editingCountryId, setEditingCountryId] = useState<string | null>(null);
   const [countryForm, setCountryForm] = useState({
@@ -303,11 +290,6 @@ export function AdminPanelView({
     );
   }, [countries, countrySearch]);
 
-  const filteredComplaints = useMemo(
-    () => (cmpFilter === 'all' ? complaints : complaints.filter((c) => c.status === cmpFilter)),
-    [complaints, cmpFilter]
-  );
-
   const curatorsList = useMemo(
     () => directoryUsers.filter((u) => u.role === 'curator' || u.role === 'admin'),
     [directoryUsers]
@@ -322,7 +304,7 @@ export function AdminPanelView({
             Панель адміністратора
           </h1>
           <p className="text-sm text-[var(--ink-muted)]">
-            Увійдіть через Google-акаунт адміністратора, щоб керувати кураторами, скаргами, дизайном, новинами та налаштуваннями конкурсу.
+            Увійдіть через Google-акаунт адміністратора, щоб керувати кураторами, дизайном, новинами та налаштуваннями конкурсу.
           </p>
           <button
             type="button"
@@ -651,33 +633,50 @@ export function AdminPanelView({
     }
   };
 
-  const navItems: Array<{ id: AdminSection; label: string; Icon: typeof Users; badge?: number }> = [
-    { id: 'settings', label: 'Налаштування', Icon: Settings },
-    { id: 'users', label: 'Люди й ролі', Icon: Users, badge: directoryUsers.length },
-    { id: 'countries', label: 'Країни та журі', Icon: Flag, badge: countries.length },
-    { id: 'theme', label: 'Дизайн і фон', Icon: Palette },
-    { id: 'telegram', label: 'Новини і TG', Icon: Radio },
-    { id: 'quizzes', label: 'Вікторини', Icon: HelpCircle, badge: quizzes.length },
+  const navGroups: Array<{
+    groupLabel: string;
+    items: Array<{ id: AdminSection; label: string; Icon: typeof Users; badge?: number }>;
+  }> = [
     {
-      id: 'complaints',
-      label: 'Скарги',
-      Icon: ShieldAlert,
-      badge: newComplaintsCount > 0 ? newComplaintsCount : undefined,
+      groupLabel: 'Ефір та учасники',
+      items: [
+        { id: 'settings', label: 'Налаштування', Icon: Settings },
+        { id: 'countries', label: 'Країни та журі', Icon: Flag, badge: countries.length },
+        { id: 'users', label: 'Профілі й ролі', Icon: Users, badge: directoryUsers.length },
+      ],
     },
-    { id: 'archive', label: 'Архів і скидання', Icon: Archive },
+    {
+      groupLabel: 'Контент та інтерактив',
+      items: [
+        { id: 'telegram', label: 'Новини і TG', Icon: Radio },
+        { id: 'facts', label: 'Факти конкурсу', Icon: Sparkles, badge: contestFacts.length },
+        { id: 'quizzes', label: 'Вікторини', Icon: HelpCircle, badge: quizzes.length },
+      ],
+    },
+    {
+      groupLabel: 'Система і стиль',
+      items: [
+        { id: 'theme', label: 'Дизайн і фон', Icon: Palette },
+        { id: 'archive', label: 'Архів і скидання', Icon: Archive },
+      ],
+    },
   ];
+  const allNavItems = navGroups.flatMap((g) => g.items);
 
   return (
     <div className="space-y-6 pb-16">
-      {/* Studio Command Header + 4 Quick KPI Tiles */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-          <div>
-            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)]">
+      {/* Unified Studio Header + Integrated 4-KPI Strip */}
+      <header className="min-card overflow-hidden">
+        <div className="px-5 py-5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
+              STAR VISION · Адміністрування
+            </div>
+            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] tracking-tight">
               Студія адміністратора
             </h1>
-            <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              Швидке керування сезоном, ролями журі, темою оформлення, Живою стрічкою та доступом.
+            <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
+              Керуйте статусами ефіру, шкалами балів, учасниками, фактами конкурсу, новинами й темою сайту.
             </p>
           </div>
           {!configExists && (
@@ -695,86 +694,93 @@ export function AdminPanelView({
                   );
                 }
               }}
-              className="min-btn-primary px-4 py-2 text-xs cursor-pointer shrink-0"
+              className="min-btn-primary px-4 py-2.5 text-xs font-bold cursor-pointer shrink-0"
             >
               Ініціалізувати базу
             </button>
           )}
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 border-t border-[var(--border)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] bg-[var(--surface-muted)]/40">
           <button
             type="button"
             onClick={() => setSection('countries')}
-            className="min-card p-3.5 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
+            className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
           >
             <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Країни-учасниці</div>
-            <div className="mt-1 font-tabular text-xl font-black text-[var(--ink)]">
+            <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)]">
               {countries.length}
             </div>
           </button>
+
           <button
             type="button"
             onClick={() => setSection('users')}
-            className="min-card p-3.5 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
+            className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer border-l border-[var(--border)] sm:border-l-0"
           >
-            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">
-              Користувачі / Журі
+            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Користувачі</div>
+            <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)]">
+              {directoryUsers.length}
             </div>
-            <div className="mt-1 font-tabular text-xl font-black text-[var(--ink)]">
-              {directoryUsers.length}{' '}
-              <span className="text-xs font-semibold text-[var(--ink-muted)]">
-                ({juryVotes.length} бюл.)
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSection('settings');
+              setSettingsSubTab('broadcast');
+            }}
+            className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Бюлетені журі</div>
+            <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)] flex items-baseline gap-2">
+              <span>{juryVotes.length}</span>
+              <span
+                className={`text-[11px] font-semibold ${
+                  config.juryOpen ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
+                }`}
+              >
+                {config.juryOpen ? 'відкрито' : 'закрито'}
               </span>
             </div>
           </button>
+
           <button
             type="button"
-            onClick={() => setSection('settings')}
-            className="min-card p-3.5 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
+            onClick={() => {
+              setSection('settings');
+              setSettingsSubTab('broadcast');
+            }}
+            className="px-5 py-3.5 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer border-l border-[var(--border)] sm:border-l-0"
           >
-            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Телеголосування</div>
-            <div className="mt-1 font-tabular text-xl font-black text-[var(--ink)]">
-              {teleVotes.length}{' '}
+            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Телеголоси</div>
+            <div className="mt-0.5 font-tabular text-xl font-black text-[var(--ink)] flex items-baseline gap-2">
+              <span>{teleVotes.length}</span>
               <span
-                className={`text-xs font-semibold ${
+                className={`text-[11px] font-semibold ${
                   config.teleOpen ? 'text-[var(--ok)]' : 'text-[var(--ink-muted)]'
                 }`}
               >
-                {config.teleOpen ? '· відкрито' : '· закрито'}
+                {config.teleOpen ? 'відкрито' : 'закрито'}
               </span>
             </div>
           </button>
-          <button
-            type="button"
-            onClick={() => setSection('complaints')}
-            className="min-card p-3.5 text-left hover:border-[var(--accent)] transition-colors cursor-pointer"
-          >
-            <div className="text-[11px] font-semibold text-[var(--ink-muted)]">Нові скарги</div>
-            <div
-              className={`mt-1 font-tabular text-xl font-black ${
-                newComplaintsCount > 0 ? 'text-[var(--danger)]' : 'text-[var(--ink)]'
-              }`}
-            >
-              {newComplaintsCount}
-            </div>
-          </button>
         </div>
-      </div>
+      </header>
 
-      {/* Horizontal Top Navigation Rail */}
+      {/* Mobile / Tablet Compact Scrollable Navigation Strip */}
       <nav
-        className="min-card p-1.5 flex flex-wrap gap-1"
+        className="xl:hidden min-card p-1.5 flex items-center gap-1 overflow-x-auto min-scroll"
         aria-label="Розділи адміністрування"
       >
-        {navItems.map(({ id, label, Icon, badge }) => {
+        {allNavItems.map(({ id, label, Icon, badge }) => {
           const active = section === id;
           return (
             <button
               key={id}
               type="button"
               onClick={() => setSection(id)}
-              className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer transition-all whitespace-nowrap ${
+              className={`flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer transition-all whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
                   : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)]'
@@ -785,11 +791,7 @@ export function AdminPanelView({
               {badge !== undefined && (
                 <span
                   className={`font-tabular text-[11px] ${
-                    active
-                      ? 'opacity-90'
-                      : id === 'complaints'
-                        ? 'text-[var(--danger)] font-bold'
-                        : 'text-[var(--ink-muted)]'
+                    active ? 'opacity-90' : 'text-[var(--ink-muted)]'
                   }`}
                 >
                   {badge}
@@ -800,23 +802,72 @@ export function AdminPanelView({
         })}
       </nav>
 
-      {/* Main Studio Viewport */}
-      <div className="space-y-5">
-        {/* THEME & BACKDROP */}
-        {section === 'theme' && (
-          <div className="min-card p-5 sm:p-6">
-            <ThemeStudio notify={notify} />
-          </div>
-        )}
+      {/* Desktop 2-Column Studio Workspace: Sticky Sidebar + Active Panel */}
+      <div className="xl:grid xl:grid-cols-[248px_minmax(0,1fr)] gap-6 items-start">
+        <aside
+          className="hidden xl:block xl:sticky xl:top-20 min-card p-3 space-y-4"
+          aria-label="Бічна навігація адміністратора"
+        >
+          {navGroups.map((group) => (
+            <div key={group.groupLabel} className="space-y-1">
+              <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                {group.groupLabel}
+              </div>
+              {group.items.map(({ id, label, Icon, badge }) => {
+                const active = section === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setSection(id)}
+                    className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold cursor-pointer transition-all ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-2.5 min-w-0">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span className="truncate">{label}</span>
+                    </span>
+                    {badge !== undefined && (
+                      <span
+                        className={`font-tabular text-[11px] px-1.5 py-0.5 rounded-md ${
+                          active
+                            ? 'bg-black/15 text-current'
+                            : 'bg-[var(--surface-muted)] text-[var(--ink-muted)]'
+                        }`}
+                      >
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </aside>
 
-        {/* LIVE FEED & SEASONS IMPORT */}
-        {section === 'telegram' && <AdminTelegramTab notify={notify} />}
+        {/* Main Studio Viewport */}
+        <div className="space-y-5 min-w-0">
+          {/* THEME & BACKDROP */}
+          {section === 'theme' && (
+            <div className="min-card p-5 sm:p-6">
+              <ThemeStudio notify={notify} />
+            </div>
+          )}
 
-        {/* QUIZ EDITOR */}
-        {section === 'quizzes' && <AdminQuizzesTab />}
+          {/* LIVE FEED & SEASONS IMPORT */}
+          {section === 'telegram' && <AdminTelegramTab notify={notify} />}
 
-        {/* USERS & JURY */}
-        {section === 'users' && (
+          {/* CUSTOM CONTEST FACTS */}
+          {section === 'facts' && <AdminFactsTab notify={notify} />}
+
+          {/* QUIZ EDITOR */}
+          {section === 'quizzes' && <AdminQuizzesTab />}
+
+          {/* USERS & JURY */}
+          {section === 'users' && (
           <div className="space-y-5">
             <div className="min-card p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-1 border border-[var(--border)] bg-[var(--surface)] rounded-xl p-1 text-xs">
@@ -1154,163 +1205,6 @@ export function AdminPanelView({
           </div>
         )}
 
-        {/* COMPLAINTS INBOX */}
-        {section === 'complaints' && (
-          <div className="space-y-4">
-            <div className="min-card p-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-base font-bold text-[var(--ink)]">
-                Вхідні скарги ({filteredComplaints.length})
-              </h2>
-              <div className="flex flex-wrap gap-1 border border-[var(--border)] bg-[var(--surface)] rounded-xl p-1 text-xs">
-                {(['all', 'new', 'in_review', 'resolved', 'rejected'] as const).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    onClick={() => setCmpFilter(st)}
-                    className={`px-3 py-1 rounded-lg cursor-pointer transition-colors ${
-                      cmpFilter === st
-                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-semibold'
-                        : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
-                    }`}
-                  >
-                    {st === 'all' ? 'Усі' : COMPLAINT_STATUS_LABELS[st]}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {filteredComplaints.length === 0 ? (
-              <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
-                Скарг у цій категорії немає.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {filteredComplaints.map((c) => {
-                  const draft = replyDrafts[c.id] || {
-                    status: c.status,
-                    reply: c.adminReply || '',
-                  };
-                  return (
-                    <article key={c.id} className="min-card p-5 space-y-3 flex flex-col justify-between">
-                      <div className="space-y-2.5">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-                          <div className="flex items-center gap-2">
-                            <span
-                              className={
-                                c.status === 'new'
-                                  ? 'text-[var(--danger)] font-bold'
-                                  : c.status === 'resolved'
-                                    ? 'text-[var(--ok)] font-semibold'
-                                    : 'text-[var(--ink-secondary)] font-medium'
-                              }
-                            >
-                              {COMPLAINT_STATUS_LABELS[c.status]}
-                            </span>
-                            <span>·</span>
-                            <span className="text-[var(--ink)] font-medium">{c.authorName}</span>
-                            {c.countryCode && (
-                              <>
-                                <span>·</span>
-                                <span className="font-tabular">{c.countryCode}</span>
-                              </>
-                            )}
-                          </div>
-                          <span className="font-tabular">{formatTimestamp(c.createdAt)}</span>
-                        </div>
-
-                        <div className="space-y-1">
-                          <h3 className="text-sm font-bold text-[var(--ink)]">{c.subject}</h3>
-                          <p className="text-xs sm:text-sm text-[var(--ink-secondary)] whitespace-pre-line">
-                            {c.message}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="pt-3 border-t border-[var(--border)] space-y-2.5">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                          <select
-                            value={draft.status}
-                            onChange={(e) =>
-                              setReplyDrafts((prev) => ({
-                                ...prev,
-                                [c.id]: {
-                                  ...draft,
-                                  status: e.target.value as ComplaintStatus,
-                                },
-                              }))
-                            }
-                            className="min-input px-3 py-1.5 text-xs"
-                          >
-                            <option value="new">Нова</option>
-                            <option value="in_review">На розгляді</option>
-                            <option value="resolved">Вирішено</option>
-                            <option value="rejected">Відхилено</option>
-                          </select>
-                          <input
-                            type="text"
-                            value={draft.reply}
-                            onChange={(e) =>
-                              setReplyDrafts((prev) => ({
-                                ...prev,
-                                [c.id]: { ...draft, reply: e.target.value },
-                              }))
-                            }
-                            placeholder="Відповідь автору..."
-                            className="min-input px-3 py-1.5 text-xs sm:col-span-2"
-                            maxLength={1500}
-                          />
-                        </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await adminDeleteComplaint(c.id);
-                                notify('success', 'Видалено', 'Скаргу видалено.');
-                              } catch (err) {
-                                notify(
-                                  'error',
-                                  'Помилка',
-                                  err instanceof Error ? err.message : 'Не вдалося видалити скаргу.'
-                                );
-                              }
-                            }}
-                            className="text-xs text-[var(--danger)] hover:underline cursor-pointer inline-flex items-center gap-1"
-                          >
-                            <Trash2 className="w-3 h-3" /> Видалити
-                          </button>
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              try {
-                                await adminRespondComplaint(c.id, draft.status, draft.reply);
-                                notify(
-                                  'success',
-                                  'Оновлено',
-                                  'Відповідь збережено та видима автору.'
-                                );
-                              } catch (err) {
-                                notify(
-                                  'error',
-                                  'Помилка',
-                                  err instanceof Error ? err.message : 'Не вдалося зберегти відповідь.'
-                                );
-                              }
-                            }}
-                            className="min-btn-primary px-3.5 py-1.5 text-xs cursor-pointer"
-                          >
-                            Зберегти відповідь
-                          </button>
-                        </div>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
         {/* COUNTRIES & JURY LOCKS */}
         {section === 'countries' && (
           <div className="space-y-5">
@@ -1595,159 +1489,188 @@ export function AdminPanelView({
           </div>
         )}
 
-        {/* PERSISTENT SETTINGS — ORGANIZED INTO MODULAR CARDS */}
+        {/* PERSISTENT SETTINGS — ORGANIZED INTO 3 CLEAN SUB-TABS */}
         {section === 'settings' && (
           <form onSubmit={handleSaveSettings} className="space-y-5">
-            {/* Top Bar: Switches + Quick Theme Switcher */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-              <div className="lg:col-span-6 min-card p-5 space-y-3">
-                <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--ink)]">
-                  <SlidersHorizontal className="w-4 h-4 text-[var(--accent)]" />
-                  <span>Швидкі перемикачі ефіру</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <ToggleSwitch
-                    checked={settingsDraft.juryOpen}
-                    onChange={(v) => setSettingsDraft({ ...settingsDraft, juryOpen: v })}
-                    label="Голосування журі"
-                    hint="Дозвіл подавати бали"
-                  />
-                  <ToggleSwitch
-                    checked={settingsDraft.teleOpen}
-                    onChange={(v) => setSettingsDraft({ ...settingsDraft, teleOpen: v })}
-                    label="Телеголосування"
-                    hint="Голосування глядачів"
-                  />
-                  <ToggleSwitch
-                    checked={settingsDraft.resultsPublic}
-                    onChange={(v) => setSettingsDraft({ ...settingsDraft, resultsPublic: v })}
-                    label="Публічні результати"
-                    hint="Відкрити таблицю й матрицю"
-                  />
-                  <ToggleSwitch
-                    checked={settingsDraft.teleRestrictOwnCountry}
-                    onChange={(v) =>
-                      setSettingsDraft({ ...settingsDraft, teleRestrictOwnCountry: v })
-                    }
-                    label="Без голосу за себе"
-                    hint="Блок власної країни теле"
-                  />
-                  <ToggleSwitch
-                    checked={settingsDraft.predictionsOpen}
-                    onChange={(v) =>
-                      setSettingsDraft({ ...settingsDraft, predictionsOpen: v })
-                    }
-                    label="Турнір прогнозів"
-                    hint="Прийом ставок до дедлайну"
-                  />
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 flex flex-col justify-center gap-1">
-                    <label className="text-[11px] font-bold text-[var(--ink)]">
-                      Дедлайн прогнозів
-                    </label>
-                    <input
-                      type="datetime-local"
-                      value={settingsDraft.predictionsDeadline}
-                      onChange={(e) =>
-                        setSettingsDraft({
-                          ...settingsDraft,
-                          predictionsDeadline: e.target.value,
-                        })
-                      }
-                      className="min-input w-full px-2 py-1 text-xs font-tabular"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="lg:col-span-6 min-card p-5 space-y-3 flex flex-col justify-between">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-display text-sm font-bold text-[var(--ink)]">
-                    Швидка зміна дизайну
-                  </div>
+            <div className="min-card p-1.5 flex flex-wrap gap-1">
+              {(
+                [
+                  { id: 'broadcast', label: 'Ефір і статуси', Icon: SlidersHorizontal },
+                  { id: 'scoring', label: 'Шкала балів і обмеження', Icon: Settings },
+                  { id: 'identity', label: 'Назва, футер і таймер', Icon: Clock },
+                ] as const
+              ).map((tabItem) => {
+                const TabIcon = tabItem.Icon;
+                const active = settingsSubTab === tabItem.id;
+                return (
                   <button
+                    key={tabItem.id}
                     type="button"
-                    onClick={() => setSection('theme')}
-                    className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                    onClick={() => setSettingsSubTab(tabItem.id)}
+                    className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-semibold cursor-pointer transition-all ${
+                      active
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                        : 'text-[var(--ink-secondary)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)]'
+                    }`}
                   >
-                    Детальний редактор і фон →
+                    <TabIcon className="w-3.5 h-3.5 shrink-0" />
+                    <span>{tabItem.label}</span>
                   </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {THEME_PRESETS.map((preset) => {
-                    const active = activeTheme.themePreset === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        disabled={saving}
-                        onClick={async () => {
-                          setSaving(true);
-                          try {
-                            await saveThemeConfig(config, {
-                              festiveMode: false,
-                              themeSurfaceMode: preset.themeSurfaceMode,
-                              themePreset: preset.id,
-                              themeAccent: preset.themeAccent,
-                              themeBg: preset.themeBg,
-                              themeSurface: preset.themeSurface,
-                              themeInk: preset.themeInk,
-                              snowEnabled: false,
-                              lightsEnabled: false,
-                              ornamentsEnabled: false,
-                            });
-                            notify(
-                              'success',
-                              'Дизайн перемкнено',
-                              `Стиль «${preset.label}» активний для всіх.`
-                            );
-                          } catch (err) {
-                            notify(
-                              'error',
-                              'Помилка',
-                              err instanceof Error ? err.message : 'Не вдалося змінити дизайн.'
-                            );
-                          } finally {
-                            setSaving(false);
-                          }
-                        }}
-                        className={`text-left rounded-xl p-2 border cursor-pointer transition-all ${
-                          active
-                            ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/30 bg-[var(--accent-soft)]'
-                            : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)]/60'
-                        }`}
-                      >
-                        <div className="flex items-center gap-1 mb-1">
-                          <span
-                            className="w-3 h-3 rounded-full border border-black/20"
-                            style={{ backgroundColor: preset.themeBg }}
-                          />
-                          <span
-                            className="w-3 h-3 rounded-full border border-black/20"
-                            style={{ backgroundColor: preset.themeSurface }}
-                          />
-                          <span
-                            className="w-3 h-3 rounded-full border border-black/20"
-                            style={{ backgroundColor: preset.themeAccent }}
-                          />
-                        </div>
-                        <div className="text-[11px] font-bold text-[var(--ink)] truncate">
-                          {preset.label}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                );
+              })}
             </div>
 
-            {/* Settings Cards Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Brand & Identity */}
-              <div className="lg:col-span-6 min-card p-5 space-y-4">
-                <h2 className="font-display text-sm font-bold text-[var(--ink)] border-b border-[var(--border)] pb-2.5">
-                  Брендинг і місто-господар
-                </h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+            {settingsSubTab === 'broadcast' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                <div className="lg:col-span-6 min-card p-5 space-y-3">
+                  <div className="flex items-center gap-2 font-display text-sm font-bold text-[var(--ink)]">
+                    <SlidersHorizontal className="w-4 h-4 text-[var(--accent)]" />
+                    <span>Швидкі перемикачі ефіру</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <ToggleSwitch
+                      checked={settingsDraft.juryOpen}
+                      onChange={(v) => setSettingsDraft({ ...settingsDraft, juryOpen: v })}
+                      label="Голосування журі"
+                      hint="Дозвіл подавати бали"
+                    />
+                    <ToggleSwitch
+                      checked={settingsDraft.teleOpen}
+                      onChange={(v) => setSettingsDraft({ ...settingsDraft, teleOpen: v })}
+                      label="Телеголосування"
+                      hint="Голосування глядачів"
+                    />
+                    <ToggleSwitch
+                      checked={settingsDraft.resultsPublic}
+                      onChange={(v) => setSettingsDraft({ ...settingsDraft, resultsPublic: v })}
+                      label="Публічні результати"
+                      hint="Відкрити таблицю й матрицю"
+                    />
+                    <ToggleSwitch
+                      checked={settingsDraft.teleRestrictOwnCountry}
+                      onChange={(v) =>
+                        setSettingsDraft({ ...settingsDraft, teleRestrictOwnCountry: v })
+                      }
+                      label="Без голосу за себе"
+                      hint="Блок власної країни теле"
+                    />
+                    <ToggleSwitch
+                      checked={settingsDraft.predictionsOpen}
+                      onChange={(v) =>
+                        setSettingsDraft({ ...settingsDraft, predictionsOpen: v })
+                      }
+                      label="Турнір прогнозів"
+                      hint="Прийом ставок до дедлайну"
+                    />
+                    <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3 flex flex-col justify-center gap-1">
+                      <label className="text-[11px] font-bold text-[var(--ink)]">
+                        Дедлайн прогнозів
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={settingsDraft.predictionsDeadline}
+                        onChange={(e) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            predictionsDeadline: e.target.value,
+                          })
+                        }
+                        className="min-input w-full px-2 py-1 text-xs font-tabular"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-6 min-card p-5 space-y-3 flex flex-col justify-between">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-display text-sm font-bold text-[var(--ink)]">
+                      Швидка зміна дизайну
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSection('theme')}
+                      className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                    >
+                      Детальний редактор і фон →
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {THEME_PRESETS.map((preset) => {
+                      const active = activeTheme.themePreset === preset.id;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          disabled={saving}
+                          onClick={async () => {
+                            setSaving(true);
+                            try {
+                              await saveThemeConfig(config, {
+                                festiveMode: false,
+                                themeSurfaceMode: preset.themeSurfaceMode,
+                                themePreset: preset.id,
+                                themeAccent: preset.themeAccent,
+                                themeBg: preset.themeBg,
+                                themeSurface: preset.themeSurface,
+                                themeInk: preset.themeInk,
+                                snowEnabled: false,
+                                lightsEnabled: false,
+                                ornamentsEnabled: false,
+                              });
+                              notify(
+                                'success',
+                                'Дизайн перемкнено',
+                                `Стиль «${preset.label}» активний для всіх.`
+                              );
+                            } catch (err) {
+                              notify(
+                                'error',
+                                'Помилка',
+                                err instanceof Error ? err.message : 'Не вдалося змінити дизайн.'
+                              );
+                            } finally {
+                              setSaving(false);
+                            }
+                          }}
+                          className={`text-left rounded-xl p-2 border cursor-pointer transition-all ${
+                            active
+                              ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]/30 bg-[var(--accent-soft)]'
+                              : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)]/60'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1 mb-1">
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/20"
+                              style={{ backgroundColor: preset.themeBg }}
+                            />
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/20"
+                              style={{ backgroundColor: preset.themeSurface }}
+                            />
+                            <span
+                              className="w-3 h-3 rounded-full border border-black/20"
+                              style={{ backgroundColor: preset.themeAccent }}
+                            />
+                          </div>
+                          <div className="text-[11px] font-bold text-[var(--ink)] truncate">
+                            {preset.label}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {settingsSubTab === 'identity' && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Brand & Identity */}
+                <div className="lg:col-span-6 min-card p-5 space-y-4">
+                  <h2 className="font-display text-sm font-bold text-[var(--ink)] border-b border-[var(--border)] pb-2.5">
+                    Брендинг і місто-господар
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                   <div className="space-y-1">
                     <label className="text-xs font-medium text-[var(--ink-secondary)]">
                       Коротка назва
@@ -1881,15 +1804,117 @@ export function AdminPanelView({
                     />
                   </div>
                 </div>
-              </div>
+                </div>
 
-              {/* Scoring Rules + Event Countdown */}
-              <div className="lg:col-span-6 space-y-5">
-                <div className="min-card p-5 space-y-4">
-                  <h2 className="font-display text-sm font-bold text-[var(--ink)] border-b border-[var(--border)] pb-2.5">
-                    Шкала балів журі та телеголосування
-                  </h2>
+                {/* Event Countdown Card inside Identity sub-tab */}
+                <div className="lg:col-span-6 min-card p-5 space-y-3.5 self-start">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-[var(--accent)]" />
+                      <h2 className="font-display text-sm font-bold text-[var(--ink)]">
+                        Таймер події над головним блоком
+                      </h2>
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ink)] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={settingsDraft.countdownEnabled}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, countdownEnabled: e.target.checked })
+                        }
+                        className="accent-[var(--accent)]"
+                      />
+                      Увімкнено
+                    </label>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                        Назва події
+                      </label>
+                      <input
+                        type="text"
+                        value={settingsDraft.countdownTitle}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, countdownTitle: e.target.value })
+                        }
+                        placeholder="Напр. Фінал STAR VISION 09"
+                        maxLength={120}
+                        className="min-input w-full px-3 py-2 text-sm"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                        Дата та час
+                      </label>
+                      <input
+                        type="datetime-local"
+                        value={settingsDraft.countdownTarget}
+                        onChange={(e) =>
+                          setSettingsDraft({ ...settingsDraft, countdownTarget: e.target.value })
+                        }
+                        className="min-input w-full px-3 py-2 text-sm font-tabular"
+                      />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-medium text-[var(--ink-secondary)]">
+                          Текст після завершення
+                        </label>
+                        <div className="flex flex-wrap gap-1.5 text-[11px]">
+                          {[
+                            { label: '+24 год', hours: 24 },
+                            { label: '+3 дні', hours: 72 },
+                            { label: '+7 днів', hours: 168 },
+                          ].map((preset) => (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => {
+                                const d = new Date(Date.now() + preset.hours * 3600 * 1000);
+                                const pad = (n: number) => String(n).padStart(2, '0');
+                                const localIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
+                                  d.getDate()
+                                )}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+                                setSettingsDraft((prev) => ({
+                                  ...prev,
+                                  countdownEnabled: true,
+                                  countdownTarget: localIso,
+                                }));
+                              }}
+                              className="px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] text-[var(--ink-secondary)] cursor-pointer"
+                            >
+                              {preset.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <input
+                        type="text"
+                        value={settingsDraft.countdownFinishedText}
+                        onChange={(e) =>
+                          setSettingsDraft({
+                            ...settingsDraft,
+                            countdownFinishedText: e.target.value,
+                          })
+                        }
+                        placeholder="Подія вже триває або розпочалась!"
+                        maxLength={120}
+                        className="min-input w-full px-3 py-2 text-sm"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {settingsSubTab === 'scoring' && (
+              <div className="min-card p-5 space-y-4">
+                <h2 className="font-display text-sm font-bold text-[var(--ink)] border-b border-[var(--border)] pb-2.5">
+                  Шкала балів журі та телеголосування
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
                     <div className="space-y-3 sm:col-span-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="text-xs font-medium text-[var(--ink-secondary)]">
@@ -2113,114 +2138,16 @@ export function AdminPanelView({
                     </div>
                   </div>
                 </div>
+            )}
 
-                <div className="min-card p-5 space-y-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
-                    <div className="flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-[var(--accent)]" />
-                      <h2 className="font-display text-sm font-bold text-[var(--ink)]">
-                        Таймер події над новинами
-                      </h2>
-                    </div>
-                    <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--ink)] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={settingsDraft.countdownEnabled}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, countdownEnabled: e.target.checked })
-                        }
-                        className="accent-[var(--accent)]"
-                      />
-                      Увімкнено
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-[var(--ink-secondary)]">
-                        Назва події
-                      </label>
-                      <input
-                        type="text"
-                        value={settingsDraft.countdownTitle}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, countdownTitle: e.target.value })
-                        }
-                        placeholder="Напр. Фінал STAR VISION 09"
-                        maxLength={120}
-                        className="min-input w-full px-3 py-2 text-sm"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-medium text-[var(--ink-secondary)]">
-                        Дата та час
-                      </label>
-                      <input
-                        type="datetime-local"
-                        value={settingsDraft.countdownTarget}
-                        onChange={(e) =>
-                          setSettingsDraft({ ...settingsDraft, countdownTarget: e.target.value })
-                        }
-                        className="min-input w-full px-3 py-2 text-sm font-tabular"
-                      />
-                    </div>
-                    <div className="space-y-1 sm:col-span-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <label className="text-xs font-medium text-[var(--ink-secondary)]">
-                          Текст після завершення
-                        </label>
-                        <div className="flex flex-wrap gap-1.5 text-[11px]">
-                          {[
-                            { label: '+24 год', hours: 24 },
-                            { label: '+3 дні', hours: 72 },
-                            { label: '+7 днів', hours: 168 },
-                          ].map((preset) => (
-                            <button
-                              key={preset.label}
-                              type="button"
-                              onClick={() => {
-                                const d = new Date(Date.now() + preset.hours * 3600 * 1000);
-                                const pad = (n: number) => String(n).padStart(2, '0');
-                                const localIso = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(
-                                  d.getDate()
-                                )}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-                                setSettingsDraft((prev) => ({
-                                  ...prev,
-                                  countdownEnabled: true,
-                                  countdownTarget: localIso,
-                                }));
-                              }}
-                              className="px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] text-[var(--ink-secondary)] cursor-pointer"
-                            >
-                              {preset.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <input
-                        type="text"
-                        value={settingsDraft.countdownFinishedText}
-                        onChange={(e) =>
-                          setSettingsDraft({
-                            ...settingsDraft,
-                            countdownFinishedText: e.target.value,
-                          })
-                        }
-                        placeholder="Подія вже триває або розпочалась!"
-                        maxLength={120}
-                        className="min-input w-full px-3 py-2 text-sm"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end">
+            <div className="min-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs text-[var(--ink-muted)]">
+                Зміни застосовуються одразу для всіх користувачів після збереження.
+              </span>
               <button
                 type="submit"
                 disabled={saving}
-                className="min-btn-primary inline-flex items-center gap-2 px-6 py-2.5 text-sm cursor-pointer"
+                className="min-btn-primary inline-flex items-center gap-2 px-6 py-2.5 text-sm cursor-pointer ml-auto"
               >
                 <Save className="w-4 h-4" />
                 {saving ? 'Збереження...' : 'Зберегти всі налаштування'}
@@ -2479,6 +2406,7 @@ export function AdminPanelView({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

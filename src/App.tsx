@@ -9,7 +9,6 @@ import { Notifications } from './components/Notifications';
 import { StarVisionLogo } from './components/StarVisionLogo';
 import { AdminPanelView, AdminSection } from './components/minimal/AdminPanelView';
 import { ArchiveHistoryView } from './components/minimal/ArchiveHistoryView';
-import { ComplaintsView } from './components/minimal/ComplaintsView';
 import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
 import { FloatingControls } from './components/minimal/FloatingControls';
 import { ExtrasSubTab, InteractiveExtrasView } from './components/minimal/InteractiveExtrasView';
@@ -29,7 +28,6 @@ export default function App() {
     profile,
     isAdmin,
     config,
-    newComplaintsCount,
     telegramDesign,
     appearance,
     previewAppearance,
@@ -264,9 +262,8 @@ export default function App() {
     { key: 'telegram', id: 'telegram', label: t('nav.telegram') },
     { key: 'extras', id: 'extras', label: t('nav.extras') },
     { key: 'voting', id: 'voting', label: t('nav.voting') },
-    { key: 'complaints', id: 'complaints', label: t('nav.complaints') },
     ...(isAdmin
-      ? [{ key: 'admin', id: 'admin' as NavTab, label: t('nav.admin'), dot: newComplaintsCount > 0 }]
+      ? [{ key: 'admin', id: 'admin' as NavTab, label: t('nav.admin') }]
       : []),
   ];
 
@@ -341,9 +338,9 @@ export default function App() {
       {!presentationMode && (
       <>
       <header
-        className={`fixed top-0 left-0 right-0 transition-colors duration-150 ${
+        className={`fixed top-0 left-0 right-0 text-white transition-colors duration-150 ${
           mobileMenu
-            ? 'z-50 bg-[var(--surface)] border-b border-[var(--border-strong)]'
+            ? 'z-50 bg-[#0F172A] border-b border-white/15'
             : 'z-40 sv-glass-bar'
         }`}
       >
@@ -351,7 +348,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => navigate('home')}
-            className="cursor-pointer whitespace-nowrap shrink-0 flex items-center"
+            className="cursor-pointer whitespace-nowrap shrink-0 flex items-center py-1"
           >
             <StarVisionLogo size="md" />
           </button>
@@ -366,42 +363,22 @@ export default function App() {
                   onClick={() => navigate(link.id)}
                   className={`whitespace-nowrap shrink-0 cursor-pointer pb-1 border-b-2 transition-all flex items-center gap-1 ${
                     active
-                      ? 'text-[var(--ink)] border-[var(--accent)]'
-                      : 'text-[var(--ink-muted)] border-transparent hover:text-[var(--ink)]'
+                      ? 'text-white border-[var(--accent)]'
+                      : 'text-white/75 border-transparent hover:text-white'
                   }`}
                 >
                   <span>{link.label}</span>
-                  {link.dot && (
-                    <span className="font-tabular text-[11px] font-bold text-[var(--danger)]">
-                      ({newComplaintsCount})
-                    </span>
-                  )}
                 </button>
               );
             })}
           </nav>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Light / Dark surface toggle */}
-            <button
-              type="button"
-              onClick={toggleSurfaceMode}
-              className="p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
-              title={userSurfaceMode === 'dark' ? t('action.themeLight') : t('action.themeDark')}
-              aria-label={userSurfaceMode === 'dark' ? t('action.themeLight') : t('action.themeDark')}
-            >
-              {userSurfaceMode === 'dark' ? (
-                <Sun className="w-4 h-4" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
-            </button>
-
             {/* Presentation / Fullscreen mode */}
             <button
               type="button"
               onClick={togglePresentation}
-              className="hidden sm:inline-flex p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
+              className="hidden sm:inline-flex p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
               title={t('action.presentation')}
               aria-label={t('action.presentation')}
             >
@@ -414,7 +391,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openAdminSection('telegram')}
-                  className="hidden sm:inline-flex p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
+                  className="hidden sm:inline-flex p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
                   title="Прив’язка Telegram і сезони (Адмін)"
                   aria-label="Прив’язка Telegram"
                 >
@@ -423,7 +400,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openAdminSection('theme')}
-                  className="hidden sm:inline-flex p-2 rounded-xl text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer transition-colors"
+                  className="hidden sm:inline-flex p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
                   title="Дизайн сайту (Адмін)"
                   aria-label="Дизайн сайту"
                 >
@@ -436,7 +413,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => openProfile(user.uid)}
-                className="flex items-center gap-2 text-xs hover:text-[var(--accent)] cursor-pointer rounded-xl px-1.5 py-1 transition-colors"
+                className="flex items-center gap-2 text-xs text-white hover:text-white/85 cursor-pointer rounded-xl px-1.5 py-1 hover:bg-white/10 transition-colors"
                 title="Відкрити мій профіль"
               >
                 {user.photoURL ? (
@@ -444,10 +421,10 @@ export default function App() {
                     src={user.photoURL}
                     alt={user.displayName || ''}
                     referrerPolicy="no-referrer"
-                    className="w-7 h-7 rounded-full border border-[var(--border-strong)] object-cover"
+                    className="w-7 h-7 rounded-full border border-white/30 object-cover"
                   />
                 ) : null}
-                <span className="hidden sm:inline font-semibold text-[var(--ink)] max-w-[110px] truncate">
+                <span className="hidden sm:inline font-semibold text-white max-w-[110px] truncate">
                   {profile?.nickname || user.displayName || 'Акаунт'}
                 </span>
               </button>
@@ -464,7 +441,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setMobileMenu((v) => !v)}
-              className="xl:hidden p-1.5 text-[var(--ink)] cursor-pointer"
+              className="xl:hidden p-1.5 text-white cursor-pointer"
               aria-label="Меню"
             >
               {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -504,7 +481,6 @@ export default function App() {
                 }`}
               >
                 {link.label}
-                {link.dot ? ` (${newComplaintsCount})` : ''}
               </button>
             );
           })}
@@ -576,6 +552,7 @@ export default function App() {
               onOpenTheme={() => openAdminSection('theme')}
               onOpenTelegramAdmin={() => openAdminSection('telegram')}
               onOpenCountdownSettings={() => openAdminSection('settings')}
+              onOpenFactsAdmin={() => openAdminSection('facts')}
             />
           )}
           {tab === 'telegram' && <TelegramFeedView notify={notify} />}
@@ -619,13 +596,6 @@ export default function App() {
           )}
           {tab === 'voting' && <VotingView onSignIn={handleSignIn} notify={notify} />}
           {tab === 'results' && <LeaderboardView notify={notify} />}
-          {tab === 'complaints' && (
-            <ComplaintsView
-              onSignIn={handleSignIn}
-              onOpenAdminComplaints={() => openAdminSection('complaints')}
-              notify={notify}
-            />
-          )}
           {tab === 'admin' && (
             <AdminPanelView
               initialSection={adminSection}
@@ -641,9 +611,25 @@ export default function App() {
       {!presentationMode && (
       <footer className="relative z-20 sv-glass-footer mt-auto">
         <div className="max-w-[1320px] mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--ink-muted)]">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
             <StarVisionLogo size="sm" />
             <span>{config.footerText}</span>
+            <button
+              type="button"
+              onClick={toggleSurfaceMode}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink)] hover:border-[var(--accent)] hover:text-[var(--accent)] cursor-pointer transition-colors shrink-0"
+              title={userSurfaceMode === 'dark' ? t('action.themeLight') : t('action.themeDark')}
+              aria-label={userSurfaceMode === 'dark' ? t('action.themeLight') : t('action.themeDark')}
+            >
+              {userSurfaceMode === 'dark' ? (
+                <Sun className="w-3.5 h-3.5" />
+              ) : (
+                <Moon className="w-3.5 h-3.5" />
+              )}
+              <span className="font-semibold">
+                {userSurfaceMode === 'dark' ? t('action.themeLight') : t('action.themeDark')}
+              </span>
+            </button>
           </div>
           <div className="flex flex-wrap items-center justify-center gap-4">
             {isAdmin && (
@@ -682,17 +668,31 @@ export default function App() {
             </button>
             <button
               type="button"
-              onClick={() => navigate('profiles')}
+              onClick={() => navigate('results')}
               className="hover:text-[var(--ink)] cursor-pointer"
             >
-              Люди
+              Таблиця
             </button>
             <button
               type="button"
-              onClick={() => navigate('complaints')}
+              onClick={() => navigate('records')}
               className="hover:text-[var(--ink)] cursor-pointer"
             >
-              Скарги
+              Рекорди
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('profiles')}
+              className="hover:text-[var(--ink)] cursor-pointer"
+            >
+              Профілі
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('extras')}
+              className="hover:text-[var(--ink)] cursor-pointer"
+            >
+              Інтерактив
             </button>
             {user && (
               <button

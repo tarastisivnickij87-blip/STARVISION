@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Archive,
@@ -7,6 +7,9 @@ import {
   ArrowRight,
   ArrowUp,
   Award,
+  Calendar,
+  Check,
+  ChevronDown,
   Download,
   ListOrdered,
   MapPin,
@@ -27,9 +30,11 @@ import {
   repairAllArchivesAndCountries,
   saveContestHistory,
   saveSeasonsOrder,
+  updateArchiveDetails,
 } from '../../lib/firestoreService';
 import { SeasonDesignBanner } from './ArchiveDesignTab';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
+import { ConfirmActionModal } from './ConfirmActionModal';
 import {
   computeFirestoreLeaderboard,
   ContestHistoryRecord,
@@ -53,6 +58,7 @@ interface UnifiedEdition {
   archive?: FirestoreArchive;
   history?: ContestHistoryRecord;
   year: string;
+  contestDate: string;
   title: string;
   edition: string;
   slogan: string;
@@ -73,6 +79,7 @@ const EMPTY_FORM = {
   contestName: '',
   edition: '',
   year: '',
+  contestDate: '',
   slogan: '',
   hostCity: '',
   hostCountry: '',
@@ -104,11 +111,14 @@ export function ArchiveHistoryView({
   } = useFirebase();
 
   const [selectedEditionKey, setSelectedEditionKey] = useState<string | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const switcherRef = useRef<HTMLDivElement | null>(null);
   const [search, setSearch] = useState('');
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [reordering, setReordering] = useState(false);
   const [repairing, setRepairing] = useState(false);
+  const [confirmRepairOpen, setConfirmRepairOpen] = useState(false);
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
@@ -117,6 +127,7 @@ export function ArchiveHistoryView({
     title?: string;
     contestName?: string;
     contestYear?: string;
+    contestDate?: string;
     hostCity?: string;
     hostCountry?: string;
   } | null>(null);
@@ -142,6 +153,7 @@ export function ArchiveHistoryView({
         history: hist,
         archive: linked,
         year: hist.year || linked?.contestYear || '',
+        contestDate: hist.contestDate || linked?.contestDate || '',
         title: hist.contestName || linked?.title || 'STAR VISION',
         edition: hist.edition,
         slogan: hist.slogan,
@@ -166,6 +178,7 @@ export function ArchiveHistoryView({
         key: `a_${arch.id}`,
         archive: arch,
         year: arch.contestYear,
+        contestDate: arch.contestDate || '',
         title: arch.title || arch.contestName,
         edition: '',
         slogan: '',
@@ -243,7 +256,30 @@ export function ArchiveHistoryView({
     };
   }, [selectedEditionKey, activeBannerUrl, setSeasonBannerTheme]);
 
+  useEffect(() => {
+    setSwitcherOpen(false);
+  }, [selectedEditionKey]);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSwitcherOpen(false);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [switcherOpen]);
+
   const openEditionPage = (key: string) => {
+    setSwitcherOpen(false);
     setSelectedEditionKey(key);
     window.scrollTo(0, 0);
   };
@@ -322,6 +358,7 @@ export function ArchiveHistoryView({
       ...EMPTY_FORM,
       contestName: config.contestName,
       year: '',
+      contestDate: '',
       hostCity: config.hostCity,
       hostCountry: config.hostCountry,
       hostCountryCode: config.hostCountryCode,
@@ -336,6 +373,7 @@ export function ArchiveHistoryView({
       contestName: ed.title,
       edition: ed.edition,
       year: ed.year,
+      contestDate: ed.contestDate,
       slogan: ed.slogan,
       hostCity: ed.hostCity,
       hostCountry: ed.hostCountry,
@@ -362,6 +400,7 @@ export function ArchiveHistoryView({
       const sortedRows = [...standings].sort((a, b) => a.rank - b.rank);
       const subtitleParts = [
         ed.edition,
+        ed.contestDate,
         [ed.hostCity, ed.hostCountry].filter(Boolean).join(', '),
         ed.slogan ? `«${ed.slogan}»` : '',
       ].filter(Boolean);
@@ -405,12 +444,14 @@ export function ArchiveHistoryView({
     }
     setSaving(true);
     try {
+      const cleanDate = form.contestDate.trim();
       await saveContestHistory({
         id: form.id || undefined,
         archiveId: form.archiveId,
         contestName: form.contestName,
         edition: form.edition,
         year: form.year,
+        contestDate: cleanDate,
         slogan: form.slogan,
         hostCity: form.hostCity,
         hostCountry: form.hostCountry,
@@ -423,6 +464,24 @@ export function ArchiveHistoryView({
         public: form.public,
         ...(typeof form.sortOrder === 'number' ? { sortOrder: form.sortOrder } : {}),
       });
+      if (form.archiveId) {
+        const linked = archives.find((a) => a.id === form.archiveId);
+        if (linked && (linked.contestDate || '') !== cleanDate) {
+          await updateArchiveDetails(linked.id, {
+            title: linked.title,
+            contestName: linked.contestName,
+            contestYear: linked.contestYear,
+            contestDate: cleanDate,
+            hostCity: linked.hostCity,
+            hostCountry: linked.hostCountry,
+            standings: linked.standings,
+            juryBallotsCount: linked.juryBallotsCount,
+            teleBallotsCount: linked.teleBallotsCount,
+            public: linked.public,
+            ...(typeof linked.sortOrder === 'number' ? { sortOrder: linked.sortOrder } : {}),
+          });
+        }
+      }
       notify('success', 'Конкурс збережено', `Випуск «${form.contestName}» оновлено.`);
       setFormOpen(false);
     } catch (err) {
@@ -435,31 +494,131 @@ export function ArchiveHistoryView({
   return (
     <div className="space-y-8 pb-16">
       {selectedEdition ? (
-        <div className="space-y-6 sv-enter">
-          {/* Top Back Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="-mt-2.5 sm:-mt-3 space-y-2.5 sm:space-y-3 sv-enter">
+          {/* Compact Top Back Bar */}
+          <div className="flex items-center justify-between gap-3">
             <button
               type="button"
               onClick={() => {
                 setSelectedEditionKey(null);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold cursor-pointer"
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="Назад до конкурсів"
+              title="Назад до конкурсів"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Назад до конкурсів</span>
             </button>
 
-            <div className="text-xs text-[var(--ink-muted)] flex items-center gap-1.5">
+            <div ref={switcherRef} className="relative text-xs text-[var(--ink-muted)] flex items-center gap-1.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setSelectedEditionKey(null)}
-                className="hover:text-[var(--accent)] cursor-pointer"
+                className="hover:text-[var(--accent)] cursor-pointer shrink-0"
               >
                 Конкурси
               </button>
-              <span>/</span>
-              <span className="font-semibold text-[var(--ink)]">{selectedEdition.title}</span>
+              <span className="shrink-0">/</span>
+              <button
+                type="button"
+                onClick={() => setSwitcherOpen((v) => !v)}
+                aria-expanded={switcherOpen}
+                aria-haspopup="listbox"
+                className="inline-flex items-center gap-1 font-semibold text-[var(--ink)] hover:text-[var(--accent)] transition-colors cursor-pointer min-w-0 rounded-lg px-1.5 py-1 hover:bg-[var(--surface-muted)]"
+                title="Переключити конкурс"
+              >
+                <span className="truncate">{selectedEdition.title}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${
+                    switcherOpen ? 'rotate-180 text-[var(--accent)]' : 'text-[var(--ink-muted)]'
+                  }`}
+                />
+              </button>
+
+              {switcherOpen && (
+                <div
+                  role="listbox"
+                  aria-label="Переключити конкурс"
+                  className="absolute right-0 top-full mt-2 z-40 w-[min(92vw,24rem)] sv-modal-card overflow-hidden shadow-2xl"
+                >
+                  <div className="px-3.5 py-2.5 border-b border-[var(--border)] bg-[var(--surface-muted)] flex items-center justify-between gap-2">
+                    <span className="font-display font-bold text-xs text-[var(--ink)]">
+                      Переключити конкурс
+                    </span>
+                    <span className="font-tabular text-[11px] font-semibold text-[var(--ink-muted)]">
+                      {editions.length}
+                    </span>
+                  </div>
+
+                  <div className="max-h-[58vh] overflow-y-auto min-scroll">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-[var(--border)] text-[10px] uppercase tracking-wider text-[var(--ink-muted)] bg-[var(--surface-muted)]/60">
+                          <th className="py-2 pl-3 pr-1.5 w-9">№</th>
+                          <th className="py-2 px-2">Конкурс</th>
+                          <th className="py-2 px-2 text-right">Переможець</th>
+                          <th className="py-2 pr-3 pl-1 w-7" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--border)]">
+                        {editions.map((ed, idx) => {
+                          const isCurrent = ed.key === selectedEdition.key;
+                          const subMeta = [ed.contestDate, ed.hostCity].filter(Boolean).join(' · ');
+                          return (
+                            <tr
+                              key={ed.key}
+                              role="option"
+                              tabIndex={0}
+                              aria-selected={isCurrent}
+                              onClick={() => openEditionPage(ed.key)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || e.key === ' ') {
+                                  e.preventDefault();
+                                  openEditionPage(ed.key);
+                                }
+                              }}
+                              className={`cursor-pointer transition-colors ${
+                                isCurrent
+                                  ? 'bg-[var(--accent)]/12 text-[var(--ink)]'
+                                  : 'hover:bg-[var(--surface-hover)] text-[var(--ink-secondary)]'
+                              }`}
+                            >
+                              <td className="py-2.5 pl-3 pr-1.5 font-tabular font-bold text-[var(--accent)] align-middle">
+                                #{idx + 1}
+                              </td>
+                              <td className="py-2.5 px-2 align-middle min-w-0">
+                                <div className="font-semibold text-[var(--ink)] truncate max-w-[165px]">
+                                  {ed.title}
+                                </div>
+                                {subMeta && (
+                                  <div className="text-[11px] text-[var(--ink-muted)] truncate max-w-[165px]">
+                                    {subMeta}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 align-middle text-right">
+                                {ed.archive?.winnerNameUk ? (
+                                  <span className="inline-flex items-center justify-end gap-1.5 max-w-[110px]">
+                                    <CountryFlag code={ed.archive.winnerCode} size="sm" />
+                                    <span className="truncate text-[11px] font-medium text-[var(--ink)]">
+                                      {ed.archive.winnerNameUk}
+                                    </span>
+                                  </span>
+                                ) : (
+                                  <span className="text-[var(--ink-muted)]">—</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 pr-3 pl-1 align-middle text-right">
+                                {isCurrent && <Check className="w-3.5 h-3.5 text-[var(--accent)] inline" />}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -476,14 +635,23 @@ export function ArchiveHistoryView({
             <div className="p-5 sm:p-7 space-y-4">
               <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
               <div className="space-y-2 min-w-0">
-                {(selectedEdition.edition || selectedEdition.hostCity || selectedEdition.hostCountry) && (
+                {(selectedEdition.edition ||
+                  selectedEdition.contestDate ||
+                  selectedEdition.hostCity ||
+                  selectedEdition.hostCountry) && (
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
                     {selectedEdition.edition && (
                       <span className="font-semibold text-[var(--accent)]">{selectedEdition.edition}</span>
                     )}
-                    {selectedEdition.edition && (selectedEdition.hostCity || selectedEdition.hostCountry) && (
-                      <span>·</span>
+                    {selectedEdition.edition && selectedEdition.contestDate && <span>·</span>}
+                    {selectedEdition.contestDate && (
+                      <span className="inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)]">
+                        <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        {selectedEdition.contestDate}
+                      </span>
                     )}
+                    {(selectedEdition.edition || selectedEdition.contestDate) &&
+                      (selectedEdition.hostCity || selectedEdition.hostCountry) && <span>·</span>}
                     {(selectedEdition.hostCity || selectedEdition.hostCountry) && (
                       <span className="inline-flex items-center gap-1">
                         <MapPin className="w-3.5 h-3.5" />
@@ -527,6 +695,7 @@ export function ArchiveHistoryView({
                           title: selectedEdition.title,
                           contestName: selectedEdition.title,
                           contestYear: '',
+                          contestDate: selectedEdition.contestDate,
                           hostCity: selectedEdition.hostCity,
                           hostCountry: selectedEdition.hostCountry,
                         })
@@ -813,33 +982,7 @@ export function ArchiveHistoryView({
                   <button
                     type="button"
                     disabled={repairing}
-                    onClick={async () => {
-                      setRepairing(true);
-                      try {
-                        const res = await repairAllArchivesAndCountries({
-                          archives,
-                          countries,
-                          countryHistories,
-                        });
-                        const total =
-                          res.updatedArchives + res.updatedCountries + res.updatedHistories;
-                        notify(
-                          total > 0 ? 'success' : 'info',
-                          total > 0 ? 'Країни виправлено' : 'Усе вже в порядку',
-                          total > 0
-                            ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
-                            : 'Усі коди та назви країн в архіві вже коректні.'
-                        );
-                      } catch (err) {
-                        notify(
-                          'error',
-                          'Помилка виправлення',
-                          err instanceof Error ? err.message : 'Спробуйте ще раз.'
-                        );
-                      } finally {
-                        setRepairing(false);
-                      }
-                    }}
+                    onClick={() => setConfirmRepairOpen(true)}
                     className="min-btn-secondary inline-flex items-center gap-2 px-4 py-2.5 text-xs cursor-pointer"
                   >
                     <Wrench className="w-3.5 h-3.5 text-[var(--accent)]" />
@@ -997,12 +1140,19 @@ export function ArchiveHistoryView({
                       )}
 
                       <div className="space-y-1.5 min-w-0">
-                        {(ed.edition || ed.hostCity || ed.hostCountry) && (
+                        {(ed.edition || ed.contestDate || ed.hostCity || ed.hostCountry) && (
                           <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--ink-muted)]">
                             {ed.edition && (
                               <span className="font-semibold text-[var(--accent)]">{ed.edition}</span>
                             )}
-                            {ed.edition && (ed.hostCity || ed.hostCountry) && <span>·</span>}
+                            {ed.edition && ed.contestDate && <span>·</span>}
+                            {ed.contestDate && (
+                              <span className="inline-flex items-center gap-1 font-medium text-[var(--ink-secondary)]">
+                                <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
+                                {ed.contestDate}
+                              </span>
+                            )}
+                            {(ed.edition || ed.contestDate) && (ed.hostCity || ed.hostCountry) && <span>·</span>}
                             {(ed.hostCity || ed.hostCountry) && (
                               <span className="inline-flex items-center gap-1">
                                 <MapPin className="w-3.5 h-3.5" />
@@ -1152,6 +1302,17 @@ export function ArchiveHistoryView({
                 />
               </label>
               <label className="space-y-1">
+                <span className="font-semibold text-[var(--ink-secondary)]">Дата конкурсу</span>
+                <input
+                  type="text"
+                  maxLength={64}
+                  value={form.contestDate}
+                  onChange={(e) => setForm({ ...form, contestDate: e.target.value })}
+                  placeholder="напр. 15 травня 2025"
+                  className="min-input w-full px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="space-y-1 sm:col-span-2">
                 <span className="font-semibold text-[var(--ink-secondary)]">
                   Прив’язати до таблиці результатів
                 </span>
@@ -1290,6 +1451,30 @@ export function ArchiveHistoryView({
       {editingArchive && isAdmin && (
         <ArchiveSeasonEditorModal
           archive={editingArchive}
+          initialMeta={{ contestDate: selectedEdition?.contestDate }}
+          onSaved={async ({ contestDate }) => {
+            const hist = selectedEdition?.history;
+            if (!hist || (hist.contestDate || '') === contestDate) return;
+            await saveContestHistory({
+              id: hist.id,
+              archiveId: hist.archiveId,
+              contestName: hist.contestName,
+              edition: hist.edition,
+              year: hist.year,
+              contestDate,
+              slogan: hist.slogan,
+              hostCity: hist.hostCity,
+              hostCountry: hist.hostCountry,
+              hostCountryCode: hist.hostCountryCode,
+              stages: hist.stages,
+              brandingNotes: hist.brandingNotes,
+              trophyTitle: hist.trophyTitle,
+              keyMoments: hist.keyMoments,
+              participantsSummary: hist.participantsSummary,
+              public: hist.public,
+              ...(typeof hist.sortOrder === 'number' ? { sortOrder: hist.sortOrder } : {}),
+            });
+          }}
           onClose={() => setEditingArchive(null)}
           notify={notify}
         />
@@ -1308,6 +1493,7 @@ export function ArchiveHistoryView({
                 contestName: hist.contestName,
                 edition: hist.edition,
                 year: hist.year,
+                contestDate: hist.contestDate || '',
                 slogan: hist.slogan,
                 hostCity: hist.hostCity,
                 hostCountry: hist.hostCountry,
@@ -1332,6 +1518,41 @@ export function ArchiveHistoryView({
           notify={notify}
         />
       )}
+      <ConfirmActionModal
+        open={confirmRepairOpen}
+        title="Ви точно хочете це зробити?"
+        description="Система перевірить усі архівні сезони, поточних учасників і профілі країн та оновить коди й назви країн, де знайде розбіжності."
+        confirmLabel="Так, виправити країни"
+        busy={repairing}
+        onCancel={() => setConfirmRepairOpen(false)}
+        onConfirm={async () => {
+          setRepairing(true);
+          try {
+            const res = await repairAllArchivesAndCountries({
+              archives,
+              countries,
+              countryHistories,
+            });
+            const total = res.updatedArchives + res.updatedCountries + res.updatedHistories;
+            notify(
+              total > 0 ? 'success' : 'info',
+              total > 0 ? 'Країни виправлено' : 'Усе вже в порядку',
+              total > 0
+                ? `Оновлено сезонів в архіві: ${res.updatedArchives}, учасників: ${res.updatedCountries}, профілів: ${res.updatedHistories}.`
+                : 'Усі коди та назви країн в архіві вже коректні.'
+            );
+            setConfirmRepairOpen(false);
+          } catch (err) {
+            notify(
+              'error',
+              'Помилка виправлення',
+              err instanceof Error ? err.message : 'Спробуйте ще раз.'
+            );
+          } finally {
+            setRepairing(false);
+          }
+        }}
+      />
     </div>
   );
 }

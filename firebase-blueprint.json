@@ -259,6 +259,7 @@
         "teleBallotsCount": { "type": "number" },
         "public": { "type": "boolean" },
         "designImageUrl": { "type": "string", "maxLength": 300000 },
+        "contestDate": { "type": "string", "maxLength": 64 },
         "sortOrder": { "type": "number" },
         "archivedAt": { "type": "string", "format": "date-time" }
       },
@@ -293,6 +294,7 @@
         "keyMoments": { "type": "string", "maxLength": 1200 },
         "participantsSummary": { "type": "string", "maxLength": 600 },
         "public": { "type": "boolean" },
+        "contestDate": { "type": "string", "maxLength": 64 },
         "sortOrder": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -465,6 +467,19 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["entryKey", "authorId", "authorName", "authorPhoto", "rating", "comment", "createdAt", "updatedAt"]
+    },
+    "ContestFact": {
+      "title": "ContestFact",
+      "description": "Admin-authored custom contest facts shown in the homepage Contest Facts widget.",
+      "type": "object",
+      "properties": {
+        "label": { "type": "string", "maxLength": 100 },
+        "value": { "type": "string", "maxLength": 40 },
+        "detail": { "type": "string", "maxLength": 400 },
+        "public": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["label", "value", "detail", "public", "updatedAt"]
     }
   },
   "firestore": {
@@ -571,6 +586,10 @@
     "/entryReviews/{entryKey}/reviews/{uid}": {
       "schema": { "$ref": "#/entities/EntryReview" },
       "description": "One rating (1-10) and short mini-review (up to 200 chars) per verified user per entry."
+    },
+    "/contestFacts/{factId}": {
+      "schema": { "$ref": "#/entities/ContestFact" },
+      "description": "Admin-editable custom contest facts displayed on the homepage."
     }
   }
 }

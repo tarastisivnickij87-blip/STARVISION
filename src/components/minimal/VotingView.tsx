@@ -1103,7 +1103,7 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
           ) : canVoteTele ? (
             <div className="space-y-4">
               {/* Top status banner */}
-              {teleRequireCode && verifiedCode ? (
+              {teleRequireCode && verifiedCode && (
                 <div className="min-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 text-xs">
                     <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0" />
@@ -1122,46 +1122,30 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                     Ввести інший код
                   </button>
                 </div>
-              ) : (
-                <div className="min-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <CheckCircle2 className="w-4 h-4 text-[var(--ok)] shrink-0" />
-                    <span className="font-bold text-[var(--ink)]">
-                      Телеголосування
-                    </span>
-                    {effectiveTeleBlockedIds.length > 0 && (
-                      <span className="text-[var(--danger)] font-semibold">
-                        · Заборонено:{' '}
-                        {effectiveTeleBlockedIds
-                          .map((id) => countryById.get(id)?.nameUk)
-                          .filter(Boolean)
-                          .join(', ')}
-                      </span>
-                    )}
-                  </div>
-                  {teleBlockedLimit > 0 && adminLockedTeleBlocks.length < teleBlockedLimit && (
-                    <button
-                      type="button"
-                      onClick={() => setTeleBlockedConfirmed(false)}
-                      className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
-                    >
-                      Змінити заборонені
-                    </button>
-                  )}
-                </div>
               )}
 
               {config.teleMode === 'fixed' ? (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                   {/* Fixed Tele Slots */}
                   <div className="lg:col-span-5 min-card p-4 sm:p-5 space-y-4 lg:sticky lg:top-24">
-                    <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
                       <div className="text-sm font-display font-bold text-[var(--ink)]">
                         Ваш розподіл балів
                       </div>
-                      <div className="font-tabular text-xs font-bold text-[var(--accent)]">
-                        {teleSlots.filter((_, idx) => Boolean(teleMap[idx])).length} /{' '}
-                        {teleSlots.length}
+                      <div className="flex items-center gap-3">
+                        {!teleRequireCode && teleBlockedLimit > 0 && adminLockedTeleBlocks.length < teleBlockedLimit && (
+                          <button
+                            type="button"
+                            onClick={() => setTeleBlockedConfirmed(false)}
+                            className="text-xs font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                          >
+                            Змінити заборонені
+                          </button>
+                        )}
+                        <div className="font-tabular text-xs font-bold text-[var(--accent)]">
+                          {teleSlots.filter((_, idx) => Boolean(teleMap[idx])).length} /{' '}
+                          {teleSlots.length}
+                        </div>
                       </div>
                     </div>
 
@@ -1331,10 +1315,21 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
                       <div className="font-display text-base font-bold text-[var(--ink)]">
                         Розподіліть {config.teleTotalPoints} балів між {teleRequiredCount} країнами
                       </div>
-                      <div className="text-xs text-[var(--ink-muted)] font-tabular">
-                        Обрано країн: <strong>{flexEntries.length}</strong>/{teleRequiredCount} ·
-                        Витрачено: <strong>{flexSum}</strong>/{config.teleTotalPoints} · Залишилось:{' '}
-                        <strong className="text-[var(--accent)]">{flexRemaining}</strong>
+                      <div className="text-xs text-[var(--ink-muted)] font-tabular flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span>
+                          Обрано країн: <strong>{flexEntries.length}</strong>/{teleRequiredCount} ·
+                          Витрачено: <strong>{flexSum}</strong>/{config.teleTotalPoints} · Залишилось:{' '}
+                          <strong className="text-[var(--accent)]">{flexRemaining}</strong>
+                        </span>
+                        {!teleRequireCode && teleBlockedLimit > 0 && adminLockedTeleBlocks.length < teleBlockedLimit && (
+                          <button
+                            type="button"
+                            onClick={() => setTeleBlockedConfirmed(false)}
+                            className="font-sans font-semibold text-[var(--accent)] hover:underline cursor-pointer"
+                          >
+                            Змінити заборонені
+                          </button>
+                        )}
                       </div>
                     </div>
 

@@ -17,13 +17,13 @@ export function StarVisionLogo({
 
   const heightClass = {
     sm: 'h-7',
-    md: 'h-9 sm:h-11',
+    md: 'h-10 sm:h-12',
     lg: 'h-[77px] sm:h-24',
   }[size];
 
   const textSizeClass = {
     sm: 'text-[15px]',
-    md: 'text-[19px]',
+    md: 'text-[20px]',
     lg: 'text-[34px] sm:text-[43px]',
   }[size];
 

@@ -28,12 +28,12 @@ import {
 import { isPastSeasonSong, parseSongRecord, resolveCountryEntry } from './telegramSongParser';
 import {
   AppearanceConfig,
-  ComplaintItem,
   ContestEdition,
   ContestHistoryRecord,
   CountryHistoryRecord,
   EntryReaction,
   FirestoreArchive,
+  FirestoreContestFact,
   FirestoreCountry,
   FirestoreJuryStatus,
   FirestoreJuryVote,
@@ -85,10 +85,9 @@ interface FirebaseContextValue {
   entryReactions: Record<string, EntryReaction>;
   scheduleEvents: ScheduleEvent[];
   hallRecords: HallRecord[];
+  contestFacts: FirestoreContestFact[];
   juryVotes: FirestoreJuryVote[];
   teleVotes: FirestoreTeleVote[];
-  complaints: ComplaintItem[];
-  newComplaintsCount: number;
   directoryUsers: UserPublicProfile[];
   predictions: FirestorePrediction[];
   juryStatuses: Record<string, FirestoreJuryStatus>;
@@ -151,9 +150,9 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [entryReactions, setEntryReactions] = useState<Record<string, EntryReaction>>({});
   const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>([]);
   const [hallRecords, setHallRecords] = useState<HallRecord[]>([]);
+  const [contestFacts, setContestFacts] = useState<FirestoreContestFact[]>([]);
   const [juryVotes, setJuryVotes] = useState<FirestoreJuryVote[]>([]);
   const [teleVotes, setTeleVotes] = useState<FirestoreTeleVote[]>([]);
-  const [complaints, setComplaints] = useState<ComplaintItem[]>([]);
   const [directoryUsers, setDirectoryUsers] = useState<UserPublicProfile[]>([]);
   const [predictions, setPredictions] = useState<FirestorePrediction[]>([]);
   const [juryStatuses, setJuryStatuses] = useState<Record<string, FirestoreJuryStatus>>({});
@@ -1121,6 +1120,24 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, isAdmin]);
 
+  // Admin-authored Contest Facts (public sees published, admin sees all)
+  useEffect(() => {
+    if (!authReady) return;
+    const q = isAdmin
+      ? query(collection(db, 'contestFacts'), limit(100))
+      : query(collection(db, 'contestFacts'), where('public', '==', true), limit(100));
+    return onSnapshot(
+      q,
+      (snap) => {
+        const list = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreContestFact, 'id'>) }))
+          .sort((a, b) => (b.updatedAt?.toMillis() || 0) - (a.updatedAt?.toMillis() || 0));
+        setContestFacts(list);
+      },
+      (err) => console.error('Contest facts listener error:', err)
+    );
+  }, [authReady, isAdmin]);
+
   // Jury votes (live leaderboard)
   useEffect(() => {
     if (!authReady) return;
@@ -1165,27 +1182,6 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       (err) => console.error('Televotes listener error:', err)
     );
   }, [authReady, configExists, config.resultsPublic, isAdmin]);
-
-  // Complaints (author sees own, admin sees ALL live)
-  useEffect(() => {
-    if (!authReady || !uid) {
-      setComplaints([]);
-      return;
-    }
-    const q = isAdmin
-      ? query(collection(db, 'complaints'), limit(150))
-      : query(collection(db, 'complaints'), where('authorId', '==', uid), limit(50));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...(d.data() as Omit<ComplaintItem, 'id'>) }))
-          .sort((a, b) => (b.createdAt?.toMillis() || 0) - (a.createdAt?.toMillis() || 0));
-        setComplaints(list);
-      },
-      (err) => console.error('Complaints listener error:', err)
-    );
-  }, [authReady, uid, isAdmin]);
 
   // User Directory (signed-in sees active users, admin sees all)
   useEffect(() => {
@@ -1275,10 +1271,6 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, isAdmin]);
 
-  const newComplaintsCount = isAdmin
-    ? complaints.filter((c) => c.status === 'new').length
-    : 0;
-
   return (
     <FirebaseContext.Provider
       value={{
@@ -1299,10 +1291,9 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         entryReactions,
         scheduleEvents,
         hallRecords,
+        contestFacts,
         juryVotes,
         teleVotes,
-        complaints,
-        newComplaintsCount,
         directoryUsers,
         predictions,
         juryStatuses,

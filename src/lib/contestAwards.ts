@@ -704,8 +704,21 @@ export function computeSeasonFacts(ctx: {
   hostCity: string;
   hostCountry: string;
   predictionsCount: number;
+  customFacts?: Array<{ id: string; label: string; value: string; detail: string }>;
 }): SeasonFact[] {
   const facts: SeasonFact[] = [];
+  if (ctx.customFacts && ctx.customFacts.length > 0) {
+    ctx.customFacts.forEach((f) => {
+      if (f.label.trim()) {
+        facts.push({
+          id: `custom-${f.id}`,
+          label: f.label.trim(),
+          value: f.value.trim() || 'ФАКТ',
+          detail: f.detail.trim(),
+        });
+      }
+    });
+  }
   const parseSec = (d: string) => {
     const m = /^(\d{1,2}):(\d{2})$/.exec((d || '').trim());
     return m ? Number(m[1]) * 60 + Number(m[2]) : 0;
@@ -862,12 +875,13 @@ export function computeSeasonFacts(ctx: {
     });
   }
 
-  for (let i = 0; i < CURATED_CONTEST_FACTS.length && facts.length < 70; i++) {
+  const targetTotal = Math.max(70, (ctx.customFacts?.length || 0) + 70);
+  for (let i = 0; i < CURATED_CONTEST_FACTS.length && facts.length < 70 + (ctx.customFacts?.length || 0); i++) {
     facts.push({
       id: `contest-fact-${i + 1}`,
       ...CURATED_CONTEST_FACTS[i],
     });
   }
 
-  return facts.slice(0, 70);
+  return facts.slice(0, targetTotal);
 }

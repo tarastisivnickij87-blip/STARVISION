@@ -4,8 +4,6 @@ export type AppUserRole = 'participant' | 'jury' | 'curator' | 'admin';
 
 export type ContestStatus = 'upcoming' | 'registration' | 'active' | 'finished';
 export type NewsCategory = 'announcement' | 'results' | 'rules' | 'schedule';
-export type ComplaintCategory = 'rules' | 'technical' | 'organization' | 'participant' | 'other';
-export type ComplaintStatus = 'new' | 'in_review' | 'resolved' | 'rejected';
 export type HallRecordTone = 'gold' | 'accent' | 'ok' | 'warn';
 
 export interface HallRecord {
@@ -17,6 +15,15 @@ export interface HallRecord {
   countryNameUk: string;
   tone: HallRecordTone;
   order: number;
+  public: boolean;
+  updatedAt?: Timestamp;
+}
+
+export interface FirestoreContestFact {
+  id: string;
+  label: string;
+  value: string;
+  detail: string;
   public: boolean;
   updatedAt?: Timestamp;
 }
@@ -222,20 +229,6 @@ export interface NewsPost {
   updatedAt?: Timestamp;
 }
 
-export interface ComplaintItem {
-  id: string;
-  authorId: string;
-  authorName: string;
-  category: ComplaintCategory;
-  subject: string;
-  message: string;
-  countryCode: string;
-  status: ComplaintStatus;
-  adminReply: string;
-  createdAt?: Timestamp;
-  updatedAt?: Timestamp;
-}
-
 export interface ChatRoom {
   id: string;
   name: string;
@@ -325,6 +318,7 @@ export interface FirestoreArchive {
   teleBallotsCount: number;
   public: boolean;
   designImageUrl?: string;
+  contestDate?: string;
   sortOrder?: number;
   archivedAt?: Timestamp;
 }
@@ -345,6 +339,7 @@ export interface ContestHistoryRecord {
   keyMoments: string;
   participantsSummary: string;
   public: boolean;
+  contestDate?: string;
   sortOrder?: number;
   updatedAt?: Timestamp;
 }
