@@ -11,6 +11,32 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Montserrat:wght@400;500;600;700;800&family=Unbounded:wght@600;700;800;900&display=swap" rel="stylesheet" />
+    <script>
+      (function () {
+        try {
+          var hex = /^#[0-9a-fA-F]{6}$/;
+          var raw = localStorage.getItem('sv09_cached_theme_v1');
+          var t = raw ? JSON.parse(raw) : null;
+          var mode = localStorage.getItem('sv09_surface_mode');
+          var isDark = mode === 'dark' ? true : mode === 'light' ? false : (!t || t.themeSurfaceMode !== 'light');
+          var bg = mode === 'dark' ? '#121216' : mode === 'light' ? '#F5F5F7' : (t && hex.test(t.themeBg) ? t.themeBg : '#121216');
+          var surface = mode === 'dark' ? '#1C1C22' : mode === 'light' ? '#FFFFFF' : (t && hex.test(t.themeSurface) ? t.themeSurface : '#1C1C22');
+          var ink = mode === 'dark' ? '#F4F4F6' : mode === 'light' ? '#111114' : (t && hex.test(t.themeInk) ? t.themeInk : '#F4F4F6');
+          var accent = (t && hex.test(t.themeAccent)) ? t.themeAccent : '#E4E4E7';
+          var root = document.documentElement;
+          root.classList.toggle('dark', isDark);
+          root.setAttribute('data-theme', isDark ? 'dark' : 'light');
+          root.style.setProperty('--bg', bg);
+          root.style.setProperty('--surface', surface);
+          root.style.setProperty('--ink', ink);
+          root.style.setProperty('--accent', accent);
+          root.style.setProperty('--btn-primary-bg', accent);
+          root.style.setProperty('--gold', accent);
+          root.style.setProperty('--tg-highlight-a', t && hex.test(t.themeAccent) ? accent : 'transparent');
+          root.style.setProperty('--tg-highlight-b', t && hex.test(t.themeAccent) ? accent : 'transparent');
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

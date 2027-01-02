@@ -81,6 +81,7 @@ interface FirebaseContextValue {
   isStaff: boolean;
   config: PersistentContestConfig;
   configExists: boolean;
+  themeReady: boolean;
   countries: FirestoreCountry[];
   contests: ContestEdition[];
   news: NewsPost[];
@@ -235,15 +236,201 @@ function writeCachedMap<T>(key: string, data: Record<string, T>): void {
   memoryCache.set(key, { at: Date.now(), value: data });
 }
 
+const THEME_CACHE_KEY = 'sv09_cached_theme_v1';
+const CONFIG_TEXT_CACHE_KEY = 'sv09_cached_config_v1';
+const APPEARANCE_CACHE_KEY = 'sv09_cached_appearance_v1';
+const ARCHIVES_BACKUP_KEY = 'sv09_offline_archives_v1';
+const THEME_HEX_RE = /^#[0-9a-fA-F]{6}$/;
+
+type CachedThemeFields = Pick<
+  PersistentContestConfig,
+  'themeSurfaceMode' | 'themePreset' | 'themeAccent' | 'themeBg' | 'themeSurface' | 'themeInk'
+>;
+
+type CachedConfigTextFields = Pick<
+  PersistentContestConfig,
+  | 'contestName'
+  | 'mainTitle'
+  | 'slogan'
+  | 'hostCity'
+  | 'hostCountry'
+  | 'hostCountryCode'
+  | 'contestYear'
+  | 'headerNote'
+  | 'footerText'
+  | 'countdownEnabled'
+  | 'countdownTitle'
+  | 'countdownTarget'
+  | 'countdownFinishedText'
+>;
+
+function readCachedConfigText(): Partial<CachedConfigTextFields> {
+  try {
+    const raw = window.localStorage.getItem(CONFIG_TEXT_CACHE_KEY);
+    if (!raw) return {};
+    const p = JSON.parse(raw) as Partial<CachedConfigTextFields>;
+    if (!p || typeof p !== 'object') return {};
+    const out: Partial<CachedConfigTextFields> = {};
+    const strKeys = [
+      'contestName',
+      'mainTitle',
+      'slogan',
+      'hostCity',
+      'hostCountry',
+      'hostCountryCode',
+      'contestYear',
+      'headerNote',
+      'footerText',
+      'countdownTitle',
+      'countdownTarget',
+      'countdownFinishedText',
+    ] as const;
+    for (const k of strKeys) {
+      if (typeof p[k] === 'string') out[k] = p[k];
+    }
+    if (typeof p.countdownEnabled === 'boolean') {
+      out.countdownEnabled = p.countdownEnabled;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedConfigText(cfg: PersistentContestConfig): void {
+  try {
+    const payload: CachedConfigTextFields = {
+      contestName: cfg.contestName,
+      mainTitle: cfg.mainTitle,
+      slogan: cfg.slogan,
+      hostCity: cfg.hostCity,
+      hostCountry: cfg.hostCountry,
+      hostCountryCode: cfg.hostCountryCode,
+      contestYear: cfg.contestYear,
+      headerNote: cfg.headerNote,
+      footerText: cfg.footerText,
+      countdownEnabled: Boolean(cfg.countdownEnabled),
+      countdownTitle: cfg.countdownTitle || '',
+      countdownTarget: cfg.countdownTarget || '',
+      countdownFinishedText: cfg.countdownFinishedText || '',
+    };
+    window.localStorage.setItem(CONFIG_TEXT_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readCachedArchivesBackup(): FirestoreArchive[] {
+  try {
+    const raw = window.localStorage.getItem(ARCHIVES_BACKUP_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as FirestoreArchive[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedArchivesBackup(list: FirestoreArchive[]): void {
+  try {
+    const stripped = list.map(({ archivedAt: _ignored, ...rest }) => {
+      void _ignored;
+      return rest;
+    });
+    window.localStorage.setItem(ARCHIVES_BACKUP_KEY, JSON.stringify(stripped));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readCachedTheme(): Partial<CachedThemeFields> {
+  try {
+    const raw = window.localStorage.getItem(THEME_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Partial<CachedThemeFields>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Partial<CachedThemeFields> = {};
+    if (parsed.themeSurfaceMode === 'light' || parsed.themeSurfaceMode === 'dark') {
+      out.themeSurfaceMode = parsed.themeSurfaceMode;
+    }
+    if (typeof parsed.themePreset === 'string' && parsed.themePreset) {
+      out.themePreset = parsed.themePreset;
+    }
+    if (parsed.themeAccent && THEME_HEX_RE.test(parsed.themeAccent)) {
+      out.themeAccent = parsed.themeAccent.toUpperCase();
+    }
+    if (parsed.themeBg && THEME_HEX_RE.test(parsed.themeBg)) {
+      out.themeBg = parsed.themeBg.toUpperCase();
+    }
+    if (parsed.themeSurface && THEME_HEX_RE.test(parsed.themeSurface)) {
+      out.themeSurface = parsed.themeSurface.toUpperCase();
+    }
+    if (parsed.themeInk && THEME_HEX_RE.test(parsed.themeInk)) {
+      out.themeInk = parsed.themeInk.toUpperCase();
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeCachedTheme(cfg: PersistentContestConfig): void {
+  try {
+    const payload: CachedThemeFields = {
+      themeSurfaceMode: cfg.themeSurfaceMode === 'light' ? 'light' : 'dark',
+      themePreset: cfg.themePreset,
+      themeAccent: cfg.themeAccent,
+      themeBg: cfg.themeBg,
+      themeSurface: cfg.themeSurface,
+      themeInk: cfg.themeInk,
+    };
+    window.localStorage.setItem(THEME_CACHE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readCachedAppearance(): Omit<AppearanceConfig, 'updatedAt'> | null {
+  try {
+    const raw = window.localStorage.getItem(APPEARANCE_CACHE_KEY);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<AppearanceConfig>;
+    if (!d || typeof d !== 'object') return null;
+    return {
+      bgImage: typeof d.bgImage === 'string' ? d.bgImage : '',
+      bgBlur: typeof d.bgBlur === 'number' ? d.bgBlur : DEFAULT_APPEARANCE.bgBlur,
+      bgOpacity: typeof d.bgOpacity === 'number' ? d.bgOpacity : DEFAULT_APPEARANCE.bgOpacity,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAppearance(app: Omit<AppearanceConfig, 'updatedAt'>): void {
+  try {
+    window.localStorage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify(app));
+  } catch {
+    // ignore storage quota errors on very large base64 backgrounds
+  }
+}
+
 export function FirebaseProvider({ children }: { children: ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserPublicProfile | null>(null);
 
-  const [config, setConfig] = useState<PersistentContestConfig>(makeDefaultConfig());
+  const [config, setConfig] = useState<PersistentContestConfig>(() => ({
+    ...makeDefaultConfig(),
+    ...readCachedConfigText(),
+    ...readCachedTheme(),
+  }));
   const [configExists, setConfigExists] = useState(false);
-  const [appearance, setAppearance] =
-    useState<Omit<AppearanceConfig, 'updatedAt'>>(DEFAULT_APPEARANCE);
+  const [themeReady, setThemeReady] = useState<boolean>(() =>
+    Boolean(readCachedTheme().themeAccent)
+  );
+  const [appearance, setAppearance] = useState<Omit<AppearanceConfig, 'updatedAt'>>(
+    () => readCachedAppearance() || DEFAULT_APPEARANCE
+  );
   const [previewAppearance, setPreviewAppearanceState] = useState<Omit<
     AppearanceConfig,
     'updatedAt'
@@ -684,9 +871,9 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         ? {
             ...baseTheme,
             themeSurfaceMode: 'dark',
-            themeBg: '#070B14',
-            themeSurface: '#0F172A',
-            themeInk: '#F1F5F9',
+            themeBg: '#121216',
+            themeSurface: '#1C1C22',
+            themeInk: '#F4F4F6',
           }
         : {
             ...baseTheme,
@@ -842,84 +1029,76 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, uid]);
 
-  // Public global config (live, with getDoc fallback if real-time listener fails or stalls)
+  // Public global config (immediate HTTP getDoc + live onSnapshot so real colors arrive in ~200ms with zero blue flash)
   useEffect(() => {
-    if (!authReady) return;
     let alive = true;
-    let received = false;
     const applyConfigSnap = (snap: { exists: () => boolean; data: () => unknown }) => {
       if (!alive) return;
-      received = true;
       if (snap.exists()) {
-        setConfig({ ...makeDefaultConfig(), ...(snap.data() as PersistentContestConfig) });
+        const merged = { ...makeDefaultConfig(), ...(snap.data() as PersistentContestConfig) };
+        setConfig(merged);
         setConfigExists(true);
+        writeCachedTheme(merged);
+        writeCachedConfigText(merged);
       } else {
         setConfigExists(false);
       }
+      setThemeReady(true);
     };
-    const fallbackFetch = () => {
-      if (!alive || received) return;
-      getDoc(doc(db, 'config', 'main'))
-        .then(applyConfigSnap)
-        .catch((err) => console.error('Config fallback read error:', err));
-    };
-    const timer = window.setTimeout(fallbackFetch, 3500);
+    const safetyTimer = window.setTimeout(() => {
+      if (alive) setThemeReady(true);
+    }, 2500);
+    getDoc(doc(db, 'config', 'main'))
+      .then(applyConfigSnap)
+      .catch((err) => {
+        console.error('Config initial read error:', err);
+        if (alive) setThemeReady(true);
+      });
     const unsub = onSnapshot(
       doc(db, 'config', 'main'),
       applyConfigSnap,
-      (err) => {
-        console.error('Config listener error:', err);
-        fallbackFetch();
-      }
+      (err) => console.error('Config listener error:', err)
     );
     return () => {
       alive = false;
-      window.clearTimeout(timer);
+      window.clearTimeout(safetyTimer);
       unsub();
     };
-  }, [authReady]);
+  }, []);
 
-  // Public global appearance/background photo (live, with getDoc fallback if real-time listener fails or stalls)
+  // Public global appearance/background photo (immediate HTTP getDoc + live onSnapshot)
   useEffect(() => {
-    if (!authReady) return;
     let alive = true;
-    let received = false;
     const applyAppearanceSnap = (snap: { exists: () => boolean; data: () => unknown }) => {
       if (!alive) return;
-      received = true;
       if (snap.exists()) {
         const d = snap.data() as Partial<AppearanceConfig>;
-        setAppearance({
+        const nextAppearance = {
           bgImage: typeof d.bgImage === 'string' ? d.bgImage : '',
           bgBlur: typeof d.bgBlur === 'number' ? d.bgBlur : DEFAULT_APPEARANCE.bgBlur,
           bgOpacity:
             typeof d.bgOpacity === 'number' ? d.bgOpacity : DEFAULT_APPEARANCE.bgOpacity,
-        });
+        };
+        setAppearance(nextAppearance);
+        writeCachedAppearance(nextAppearance);
       } else {
         setAppearance(DEFAULT_APPEARANCE);
+        writeCachedAppearance(DEFAULT_APPEARANCE);
       }
     };
-    const fallbackFetch = () => {
-      if (!alive || received) return;
-      getDoc(doc(db, 'appearance', 'main'))
-        .then(applyAppearanceSnap)
-        .catch((err) => console.error('Appearance fallback read error:', err));
-    };
-    const timer = window.setTimeout(fallbackFetch, 3500);
+    getDoc(doc(db, 'appearance', 'main'))
+      .then(applyAppearanceSnap)
+      .catch((err) => console.error('Appearance initial read error:', err));
     const unsub = onSnapshot(
       doc(db, 'appearance', 'main'),
       applyAppearanceSnap,
-      (err) => {
-        console.error('Appearance listener error:', err);
-        fallbackFetch();
-      }
+      (err) => console.error('Appearance listener error:', err)
     );
     return () => {
       alive = false;
-      window.clearTimeout(timer);
       unsub();
     };
-  }, [authReady]);
+  }, []);
 
   // Public active countries (live, with getDocs fallback if real-time listener fails or stalls)
   useEffect(() => {
@@ -1340,8 +1519,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreArchive, 'id'>) }))
           );
           setArchives(list);
+          writeCachedArchivesBackup(list);
         },
-        (err) => console.error('Archives listener error:', err)
+        (err) => {
+          console.error('Archives listener error:', err);
+          const backup = readCachedArchivesBackup();
+          if (backup.length > 0) setArchives(sortArchives(backup));
+        }
       );
     }
     let alive = true;
@@ -1360,8 +1544,14 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         );
         setArchives(list);
         writeCachedDocs(cacheKey, list);
+        writeCachedArchivesBackup(list);
       })
-      .catch((err) => console.error('Archives load error:', err));
+      .catch((err) => {
+        console.error('Archives load error:', err);
+        if (!alive) return;
+        const backup = readCachedArchivesBackup();
+        if (backup.length > 0) setArchives(sortArchives(backup));
+      });
     return () => {
       alive = false;
     };
@@ -1908,6 +2098,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         isStaff,
         config,
         configExists,
+        themeReady,
         countries,
         contests,
         news,

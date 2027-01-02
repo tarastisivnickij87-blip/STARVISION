@@ -71,6 +71,7 @@ export default function App() {
     profile,
     isAdmin,
     config,
+    themeReady,
     telegramDesign,
     appearance,
     previewAppearance,
@@ -436,7 +437,7 @@ export default function App() {
     !showSeasonBackdrop && !showCustomBackdrop && !hasLocalThemeOverride && telegramDesign?.active && telegramDesign.imageUrl
   );
 
-  if (!authReady) {
+  if (!authReady || !themeReady) {
     return (
       <div className="relative min-h-screen bg-[var(--bg)] flex items-center justify-center p-6 overflow-hidden">
         <div className="sv-ambient-canvas" aria-hidden="true" />

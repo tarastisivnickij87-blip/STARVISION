@@ -2,41 +2,41 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  --bg: #F3F5F9;
-  --surface: #FFFFFF;
-  --surface-muted: rgba(15, 23, 42, 0.045);
-  --surface-hover: rgba(15, 23, 42, 0.035);
-  --header-bg: rgba(255, 255, 255, 0.88);
-  --ink: #0F172A;
-  --ink-secondary: #334155;
-  --ink-muted: #5B677B;
-  --border: rgba(15, 23, 42, 0.09);
-  --border-strong: rgba(15, 23, 42, 0.16);
-  --accent: #B91C1C;
-  --accent-hover: #991B1B;
-  --accent-ink: #FFFFFF;
-  --accent-soft: rgba(185, 28, 28, 0.12);
-  --focus-ring: rgba(185, 28, 28, 0.22);
-  --btn-primary-bg: #B91C1C;
-  --btn-primary-hover: #991B1B;
-  --btn-primary-ink: #FFFFFF;
-  --danger: #B91C1C;
-  --danger-bg: rgba(254, 242, 242, 0.85);
-  --danger-border: rgba(254, 202, 202, 0.9);
-  --ok: #0F766E;
-  --warn: #B45309;
-  --gold: #E2BD5D;
+  --bg: #121216;
+  --surface: #1C1C22;
+  --surface-muted: rgba(255, 255, 255, 0.06);
+  --surface-hover: rgba(255, 255, 255, 0.08);
+  --header-bg: rgba(28, 28, 34, 0.88);
+  --ink: #F4F4F6;
+  --ink-secondary: #D1D1D6;
+  --ink-muted: #A1A1AA;
+  --border: rgba(255, 255, 255, 0.12);
+  --border-strong: rgba(255, 255, 255, 0.22);
+  --accent: #E4E4E7;
+  --accent-hover: #FFFFFF;
+  --accent-ink: #121216;
+  --accent-soft: rgba(255, 255, 255, 0.12);
+  --focus-ring: rgba(255, 255, 255, 0.25);
+  --btn-primary-bg: #E4E4E7;
+  --btn-primary-hover: #FFFFFF;
+  --btn-primary-ink: #121216;
+  --danger: #F87171;
+  --danger-bg: rgba(239, 68, 68, 0.16);
+  --danger-border: rgba(248, 113, 113, 0.35);
+  --ok: #34D399;
+  --warn: #FBBF24;
+  --gold: #E4E4E7;
 
   /* Enhanced Liquid Glass tokens */
-  --glass-bg: rgba(255, 255, 255, 0.58);
-  --glass-bg-strong: rgba(255, 255, 255, 0.76);
-  --glass-border: rgba(255, 255, 255, 0.82);
-  --glass-outer-border: rgba(15, 23, 42, 0.1);
-  --glass-highlight: rgba(255, 255, 255, 0.94);
-  --glass-shadow: 0 22px 50px -24px rgba(15, 23, 42, 0.28), 0 6px 18px -8px rgba(15, 23, 42, 0.12);
+  --glass-bg: rgba(28, 28, 34, 0.56);
+  --glass-bg-strong: rgba(28, 28, 34, 0.74);
+  --glass-border: rgba(255, 255, 255, 0.2);
+  --glass-outer-border: rgba(255, 255, 255, 0.11);
+  --glass-highlight: rgba(255, 255, 255, 0.1);
+  --glass-shadow: 0 22px 50px -24px rgba(0, 0, 0, 0.52), 0 6px 18px -8px rgba(0, 0, 0, 0.32);
   --glass-blur: 14px;
-  --tg-highlight-a: #B91C1C;
-  --tg-highlight-b: #3B82F6;
+  --tg-highlight-a: transparent;
+  --tg-highlight-b: transparent;
 
   /* Bold Heavy Modern Typography */
   --font-display: 'Unbounded', 'Montserrat', system-ui, -apple-system, sans-serif;

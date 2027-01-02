@@ -163,11 +163,11 @@ export const THEME_PRESETS: ThemePresetDefinition[] = [
 export const DEFAULT_THEME_SETTINGS: ThemeSettings = {
   festiveMode: false,
   themeSurfaceMode: 'dark',
-  themePreset: 'obsidian-liquid',
-  themeAccent: '#38BDF8',
-  themeBg: '#070B14',
-  themeSurface: '#0F172A',
-  themeInk: '#F1F5F9',
+  themePreset: 'neutral-dark',
+  themeAccent: '#E4E4E7',
+  themeBg: '#121216',
+  themeSurface: '#1C1C22',
+  themeInk: '#F4F4F6',
   snowEnabled: false,
   lightsEnabled: false,
   ornamentsEnabled: false,
@@ -293,7 +293,7 @@ export function applyThemeToDocument(
   );
   const highlightB = normalizeHex(
     highlights?.highlightB || matchedPreset?.highlightB,
-    dark ? mixHex(accent, '#6366F1', 0.55) : mixHex(accent, '#06B6D4', 0.55)
+    dark ? mixHex(accent, '#FFFFFF', 0.24) : mixHex(accent, '#000000', 0.14)
   );
 
   root.classList.toggle('dark', dark);
