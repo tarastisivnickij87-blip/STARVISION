@@ -1,8 +1,10 @@
 import { initializeApp } from 'firebase/app';
 import {
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
 } from 'firebase/auth';
 import {
@@ -96,9 +98,41 @@ export async function testConnection(): Promise<void> {
   }
 }
 
-export async function signInWithGoogle() {
+export function isInAppBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Telegram|Instagram|FBAN|FBAV|TikTok|BytedanceWebview|Musical\.ly|Viber|Line\/|\bwv\)/i.test(ua)) {
+    return true;
+  }
+  const isIOS = /iPhone|iPad|iPod/i.test(ua);
+  if (isIOS && /AppleWebKit/i.test(ua) && !/Safari/i.test(ua)) {
+    return true;
+  }
+  return false;
+}
+
+function isTopLevelWindow(): boolean {
   try {
-    return await signInWithPopup(auth, googleProvider);
+    return typeof window !== 'undefined' && window.self === window.top;
+  } catch {
+    return false;
+  }
+}
+
+export async function consumeRedirectSignIn() {
+  if (!isTopLevelWindow()) return null;
+  try {
+    return await getRedirectResult(auth);
+  } catch (err) {
+    console.error('Redirect sign-in result error:', err);
+    return null;
+  }
+}
+
+export async function signInWithGoogle(): Promise<'popup' | 'redirect'> {
+  try {
+    await signInWithPopup(auth, googleProvider);
+    return 'popup';
   } catch (err) {
     const code =
       typeof err === 'object' && err !== null && 'code' in err
@@ -108,15 +142,41 @@ export async function signInWithGoogle() {
       code === 'auth/popup-blocked' ||
       code === 'auth/operation-not-supported-in-this-environment'
     ) {
+      if (isTopLevelWindow() && !isInAppBrowser()) {
+        await signInWithRedirect(auth, googleProvider);
+        return 'redirect';
+      }
       throw new Error(
-        'Браузер заблокував вікно входу. Відкрийте посилання у Chrome або Safari (не у вбудованому браузері Telegram/TikTok).'
+        'Вбудований браузер заблокував вхід через Google. Натисніть меню ⋯ → «Відкрити в Safari / Chrome» і повторіть вхід там.'
       );
     }
-    if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-      throw new Error('Вікно входу закрито до завершення.');
+    if (code === 'auth/web-storage-unsupported') {
+      throw new Error(
+        'Браузер блокує пам’ять для входу. Відкрийте сайт у звичайному Safari або Chrome (не в режимі інкогніто).'
+      );
+    }
+    if (
+      code === 'auth/popup-closed-by-user' ||
+      code === 'auth/cancelled-popup-request'
+    ) {
+      throw new Error(
+        'Вікно входу закрилось до завершення. Якщо ви відкрили сайт у Telegram або TikTok, натисніть ⋯ → «Відкрити в Safari / Chrome».'
+      );
+    }
+    if (
+      code === 'auth/invalid-action-code' ||
+      code === 'auth/missing-or-invalid-nonce' ||
+      code === 'auth/internal-error'
+    ) {
+      throw new Error(
+        'Помилка підтвердження входу в браузері. Відкрийте сайт напряму у звичайному Safari або Chrome і натисніть «Увійти» ще раз (не оновлюйте вікно Google).'
+      );
     }
     if (code === 'auth/unauthorized-domain') {
-      throw new Error('Цей домен ще не доданий до дозволених у Firebase Auth.');
+      throw new Error('Цей домен ще не доданий до дозволених у налаштуваннях Firebase Auth.');
+    }
+    if (code === 'auth/user-disabled') {
+      throw new Error('Цей акаунт вимкнено. Зверніться до адміністратора.');
     }
     if (code === 'auth/network-request-failed') {
       throw new Error('Помилка мережі. Перевірте інтернет-з’єднання і спробуйте ще раз.');

@@ -14,6 +14,7 @@ import {
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
+  consumeRedirectSignIn,
   db,
   testConnection,
 } from './firebase';
@@ -1051,6 +1052,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     // Guarantee the site always opens even on slow/restricted mobile browsers or WebViews
     const fallbackTimer = window.setTimeout(markReady, 2500);
     testConnection().catch(() => undefined);
+    consumeRedirectSignIn().catch(() => undefined);
 
     const unsub = onAuthStateChanged(
       auth,

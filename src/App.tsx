@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LogOut, Maximize2, Menu, Moon, Palette, Radio, Search, Sun, X } from 'lucide-react';
 import { useFirebase } from './lib/FirebaseContext';
-import { signInWithGoogle, signOutAccount } from './lib/firebase';
+import { isInAppBrowser, signInWithGoogle, signOutAccount } from './lib/firebase';
 import { applyCountryFlagGlow } from './lib/contestAwards';
 import { useI18n } from './lib/i18n';
 import { NotificationItem, NotificationKind } from './shared/types';
@@ -129,6 +129,8 @@ export default function App() {
   });
   const [mobileMenu, setMobileMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [inAppHintDismissed, setInAppHintDismissed] = useState(false);
+  const showInAppHint = !user && !inAppHintDismissed && isInAppBrowser();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const seq = useRef(0);
   const pendingScrollTopRef = useRef(false);
@@ -274,8 +276,10 @@ export default function App() {
 
   const handleSignIn = async () => {
     try {
-      await signInWithGoogle();
-      notify('success', 'Вхід виконано', 'Ваш акаунт успішно підключено.');
+      const mode = await signInWithGoogle();
+      if (mode === 'popup') {
+        notify('success', 'Вхід виконано', 'Ваш акаунт успішно підключено.');
+      }
     } catch (err) {
       notify(
         'error',
@@ -699,6 +703,39 @@ export default function App() {
       )}
 
       <main className={`relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 ${presentationMode ? 'pt-4 pb-10' : 'pt-20 sm:pt-24'}`}>
+        {showInAppHint && (
+          <div className="mb-4 rounded-2xl border border-[var(--accent)]/40 bg-[var(--surface)]/95 px-4 py-3 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <p className="text-[var(--ink)] leading-snug">
+              Ви відкрили сайт у вбудованому браузері (Telegram / соцмережі). Щоб увійти через Google без помилки{' '}
+              <span className="font-semibold">«The requested action is invalid»</span>, відкрийте це посилання у звичайному{' '}
+              <strong>Safari</strong> або <strong>Chrome</strong>.
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(window.location.href);
+                    notify('success', 'Посилання скопійовано', 'Вставте його у звичайний Safari або Chrome, щоб увійти.');
+                  } catch {
+                    notify('info', 'Скопіюйте вручну', 'Натисніть меню ⋯ і виберіть «Відкрити в Safari / Chrome».');
+                  }
+                }}
+                className="min-btn-primary px-3 py-1.5 text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Скопіювати посилання
+              </button>
+              <button
+                type="button"
+                onClick={() => setInAppHintDismissed(true)}
+                className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] cursor-pointer"
+                aria-label="Закрити підказку"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
         <div
           key={
             is404
