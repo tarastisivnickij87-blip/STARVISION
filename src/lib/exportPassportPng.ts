@@ -407,7 +407,10 @@ export function downloadPassportPng(opts: PassportCardOptions, filename?: string
   a.download =
     filename ||
     `starvision-${opts.template}-${(opts.countryCode || 'pass').toLowerCase()}-${Date.now().toString(36)}.png`;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
+  setTimeout(() => {
+    a.remove();
+  }, 150);
 }

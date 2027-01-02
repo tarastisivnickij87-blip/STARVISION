@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { LogOut, Maximize2, Menu, Moon, Palette, Radio, Search, Sun, X } from 'lucide-react';
 import { useFirebase } from './lib/FirebaseContext';
 import {
@@ -11,22 +11,50 @@ import { useI18n } from './lib/i18n';
 import { NotificationItem, NotificationKind } from './shared/types';
 import { Notifications } from './components/Notifications';
 import { StarVisionLogo } from './components/StarVisionLogo';
-import { AdminPanelView, AdminSection } from './components/minimal/AdminPanelView';
-import { ArchiveHistoryView } from './components/minimal/ArchiveHistoryView';
+import type { AdminSection } from './components/minimal/AdminPanelView';
+import type { ExtrasSubTab } from './components/minimal/InteractiveExtrasView';
 import { AuthModal } from './components/minimal/AuthModal';
-import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
 import { FloatingControls } from './components/minimal/FloatingControls';
 import { GlobalSearchModal } from './components/minimal/GlobalSearchModal';
-import { HallOfFameView } from './components/minimal/HallOfFameView';
-import { ExtrasSubTab, InteractiveExtrasView } from './components/minimal/InteractiveExtrasView';
-import { LeaderboardView } from './components/minimal/LeaderboardView';
 import { NotFoundView } from './components/minimal/NotFoundView';
 import { NavTab, OverviewView } from './components/minimal/OverviewView';
-import { ProfilesView } from './components/minimal/ProfilesView';
-import { RecordsStatsView } from './components/minimal/RecordsStatsView';
-import { TelegramFeedView } from './components/minimal/TelegramFeedView';
-import { VotingView } from './components/minimal/VotingView';
-import { WorldMapView } from './components/minimal/WorldMapView';
+
+const AdminPanelView = lazy(() =>
+  import('./components/minimal/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
+);
+const ArchiveHistoryView = lazy(() =>
+  import('./components/minimal/ArchiveHistoryView').then((m) => ({ default: m.ArchiveHistoryView }))
+);
+const CountryHistoriesView = lazy(() =>
+  import('./components/minimal/CountryHistoriesView').then((m) => ({ default: m.CountryHistoriesView }))
+);
+const HallOfFameView = lazy(() =>
+  import('./components/minimal/HallOfFameView').then((m) => ({ default: m.HallOfFameView }))
+);
+const InteractiveExtrasView = lazy(() =>
+  import('./components/minimal/InteractiveExtrasView').then((m) => ({ default: m.InteractiveExtrasView }))
+);
+const LeaderboardView = lazy(() =>
+  import('./components/minimal/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
+);
+const ProfilesView = lazy(() =>
+  import('./components/minimal/ProfilesView').then((m) => ({ default: m.ProfilesView }))
+);
+const RecordsStatsView = lazy(() =>
+  import('./components/minimal/RecordsStatsView').then((m) => ({ default: m.RecordsStatsView }))
+);
+const SeasonsAnalyticsView = lazy(() =>
+  import('./components/minimal/SeasonsAnalyticsView').then((m) => ({ default: m.SeasonsAnalyticsView }))
+);
+const TelegramFeedView = lazy(() =>
+  import('./components/minimal/TelegramFeedView').then((m) => ({ default: m.TelegramFeedView }))
+);
+const VotingView = lazy(() =>
+  import('./components/minimal/VotingView').then((m) => ({ default: m.VotingView }))
+);
+const WorldMapView = lazy(() =>
+  import('./components/minimal/WorldMapView').then((m) => ({ default: m.WorldMapView }))
+);
 
 const KNOWN_PATH_TABS: Record<string, NavTab> = {
   home: 'home',
@@ -35,6 +63,8 @@ const KNOWN_PATH_TABS: Record<string, NavTab> = {
   countries: 'countries',
   profiles: 'profiles',
   records: 'records',
+  seasons: 'seasons',
+  analytics: 'seasons',
   hall: 'hall',
   winners: 'hall',
   champions: 'hall',
@@ -47,16 +77,22 @@ const KNOWN_PATH_TABS: Record<string, NavTab> = {
   admin: 'admin',
 };
 
-function resolveInitialTab(): NavTab {
+function getInitialSegment(): string {
   try {
     const rawPath = (window.location.pathname || '/').replace(/^\/+|\/+$/g, '').toLowerCase();
     const firstSegment = rawPath.split('/')[0] || '';
-    if (firstSegment && firstSegment !== 'index.html' && KNOWN_PATH_TABS[firstSegment]) {
-      return KNOWN_PATH_TABS[firstSegment];
-    }
-    const rawHash = (window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
-    if (rawHash && KNOWN_PATH_TABS[rawHash]) {
-      return KNOWN_PATH_TABS[rawHash];
+    if (firstSegment && firstSegment !== 'index.html') return firstSegment;
+    return (window.location.hash || '').replace(/^#\/?/, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function resolveInitialTab(): NavTab {
+  try {
+    const segment = getInitialSegment();
+    if (segment && KNOWN_PATH_TABS[segment]) {
+      return KNOWN_PATH_TABS[segment];
     }
     const params = new URLSearchParams(window.location.search);
     if (params.get('post')) return 'telegram';
@@ -791,92 +827,113 @@ export default function App() {
           {is404 ? (
             <NotFoundView contestName={config.contestName} onGoHome={recoverFrom404} />
           ) : (
-            <>
-          {tab === 'home' && (
-            <OverviewView
-              onNavigate={navigate}
-              onOpenNewsPost={openNewsPost}
-              onOpenCountryHistory={openCountriesHistory}
-              onSignIn={handleSignIn}
-              onOpenTheme={() => openAdminSection('theme')}
-              onOpenTelegramAdmin={() => openAdminSection('telegram')}
-              onOpenCountdownSettings={() => openAdminSection('settings')}
-              onOpenFactsAdmin={() => openAdminSection('facts')}
-            />
-          )}
-          {tab === 'telegram' && (
-            <TelegramFeedView
-              initialPostId={selectedNewsPostId}
-              onClearInitialPost={() => setSelectedNewsPostId(null)}
-              notify={notify}
-            />
-          )}
-          {tab === 'map' && (
-            <WorldMapView
-              onOpenArchive={openArchiveEdition}
-              onSignIn={handleSignIn}
-              notify={notify}
-            />
-          )}
-          {tab === 'records' && (
-            <RecordsStatsView
-              onOpenHallOfFame={() => navigate('hall')}
-              notify={notify}
-            />
-          )}
-          {tab === 'hall' && (
-            <HallOfFameView
-              onBack={() => navigate('home')}
-              onOpenArchive={openArchiveEdition}
-              onOpenCountry={openCountry}
-              onOpenRecords={() => navigate('records')}
-            />
-          )}
-          {tab === 'extras' && (
-            <InteractiveExtrasView
-              initialSubTab={extrasSubTab}
-              onOpenArchive={openArchiveEdition}
-              onOpenProfile={openProfile}
-              onSignIn={handleSignIn}
-              notify={notify}
-            />
-          )}
-          {tab === 'archive' && (
-            <ArchiveHistoryView
-              initialArchiveId={linkedArchiveId}
-              onClearInitialArchive={() => setLinkedArchiveId(null)}
-              notify={notify}
-            />
-          )}
-          {tab === 'countries' && (
-            <CountryHistoriesView
-              initialCountryCode={linkedCountryCode}
-              initialViewTab={countriesViewTab}
-              onClearInitialCountry={() => setLinkedCountryCode(null)}
-              onOpenArchive={openArchiveEdition}
-              onOpenProfile={openProfile}
-              onSignIn={handleSignIn}
-              notify={notify}
-            />
-          )}
-          {tab === 'profiles' && (
-            <ProfilesView
-              initialSelectedUid={selectedProfileUid}
-              onClearSelected={() => setSelectedProfileUid(null)}
-              onSignIn={handleSignIn}
-              notify={notify}
-            />
-          )}
-          {tab === 'voting' && <VotingView onSignIn={handleSignIn} notify={notify} />}
-          {tab === 'results' && <LeaderboardView notify={notify} />}
-          {tab === 'admin' && (
-            <AdminPanelView
-              initialSection={adminSection}
-              onSignIn={handleSignIn}
-              notify={notify}
-            />
-          )}
-            </>
+            <Suspense
+              fallback={
+                <div className="min-card p-8 text-center text-xs text-[var(--ink-muted)]">
+                  Завантаження розділу...
+                </div>
+              }
+            >
+              {tab === 'home' && (
+                <OverviewView
+                  onNavigate={navigate}
+                  onOpenNewsPost={openNewsPost}
+                  onOpenCountryHistory={openCountriesHistory}
+                  onSignIn={handleSignIn}
+                  onOpenTheme={() => openAdminSection('theme')}
+                  onOpenTelegramAdmin={() => openAdminSection('telegram')}
+                  onOpenCountdownSettings={() => openAdminSection('settings')}
+                  onOpenFactsAdmin={() => openAdminSection('facts')}
+                />
+              )}
+              {tab === 'telegram' && (
+                <TelegramFeedView
+                  initialPostId={selectedNewsPostId}
+                  onClearInitialPost={() => setSelectedNewsPostId(null)}
+                  onBack={() => navigate('home')}
+                  notify={notify}
+                />
+              )}
+              {tab === 'map' && (
+                <WorldMapView
+                  onBack={() => navigate('home')}
+                  onOpenArchive={openArchiveEdition}
+                  onSignIn={handleSignIn}
+                  notify={notify}
+                />
+              )}
+              {tab === 'records' && (
+                <RecordsStatsView
+                  onBack={() => navigate('home')}
+                  onOpenHallOfFame={() => navigate('hall')}
+                  notify={notify}
+                />
+              )}
+              {tab === 'seasons' && (
+                <SeasonsAnalyticsView
+                  onBack={() => navigate('home')}
+                  onOpenArchive={openArchiveEdition}
+                  onNavigateToArchive={() => navigate('archive')}
+                />
+              )}
+              {tab === 'hall' && (
+                <HallOfFameView
+                  onBack={() => navigate('home')}
+                  onOpenArchive={openArchiveEdition}
+                  onOpenCountry={openCountry}
+                  onOpenRecords={() => navigate('records')}
+                />
+              )}
+              {tab === 'extras' && (
+                <InteractiveExtrasView
+                  initialSubTab={extrasSubTab}
+                  onBack={() => navigate('home')}
+                  onOpenArchive={openArchiveEdition}
+                  onOpenProfile={openProfile}
+                  onSignIn={handleSignIn}
+                  notify={notify}
+                />
+              )}
+              {tab === 'archive' && (
+                <ArchiveHistoryView
+                  initialArchiveId={linkedArchiveId}
+                  onClearInitialArchive={() => setLinkedArchiveId(null)}
+                  onBack={() => navigate('home')}
+                  notify={notify}
+                />
+              )}
+              {tab === 'countries' && (
+                <CountryHistoriesView
+                  initialCountryCode={linkedCountryCode}
+                  initialViewTab={countriesViewTab}
+                  onClearInitialCountry={() => setLinkedCountryCode(null)}
+                  onBack={() => navigate('home')}
+                  onOpenArchive={openArchiveEdition}
+                  onOpenProfile={openProfile}
+                  onSignIn={handleSignIn}
+                  notify={notify}
+                />
+              )}
+              {tab === 'profiles' && (
+                <ProfilesView
+                  initialSelectedUid={selectedProfileUid}
+                  onClearSelected={() => setSelectedProfileUid(null)}
+                  onBack={() => navigate('home')}
+                  onSignIn={handleSignIn}
+                  notify={notify}
+                />
+              )}
+              {tab === 'voting' && <VotingView onBack={() => navigate('home')} onSignIn={handleSignIn} notify={notify} />}
+              {tab === 'results' && <LeaderboardView onBack={() => navigate('home')} notify={notify} />}
+              {tab === 'admin' && (
+                <AdminPanelView
+                  initialSection={adminSection}
+                  onBack={() => navigate('home')}
+                  onSignIn={handleSignIn}
+                  notify={notify}
+                />
+              )}
+            </Suspense>
           )}
         </div>
       </main>
@@ -1013,7 +1070,7 @@ export default function App() {
       <GlobalSearchModal
         open={searchOpen}
         onClose={() => setSearchOpen(false)}
-        onNavigate={(next) => navigate(next)}
+        onNavigate={(next, sub) => navigate(next, sub)}
         onOpenCountry={openCountry}
         onOpenArchive={openArchiveEdition}
         onOpenNewsPost={openNewsPost}

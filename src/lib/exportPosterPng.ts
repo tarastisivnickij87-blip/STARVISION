@@ -242,7 +242,10 @@ export function downloadPosterPng(opts: PosterOptions, filename?: string): void 
   a.download =
     filename ||
     `starvision-poster-${opts.template}-${Date.now().toString(36)}.png`;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
+  setTimeout(() => {
+    a.remove();
+  }, 150);
 }

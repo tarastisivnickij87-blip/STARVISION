@@ -31,6 +31,8 @@ import {
 import {
   AppearanceConfig,
   AppUserRole,
+  ArchiveSemifinal,
+  ArchiveSemifinalEntry,
   ContestStage,
   ContestStageKind,
   ContestStatus,
@@ -162,15 +164,33 @@ export async function ensureUserProfile(user: User): Promise<UserPublicProfile> 
       return fresh.data() as UserPublicProfile;
     }
 
-    // Keep private email fresh without triggering unnecessary public writes
+    // Keep private email fresh without triggering unnecessary public writes or repeated reads per reload
     const data = snap.data() as UserPublicProfile;
-    const privSnap = await getDoc(privRef);
-    if (!privSnap.exists() || privSnap.data()?.email !== user.email) {
-      await setDoc(privRef, {
-        uid: user.uid,
-        email: clampStr(user.email || '', 160),
-        updatedAt: serverTimestamp(),
-      });
+    const privSyncKey = `sv09_priv_sync_at_${user.uid}`;
+    let skipPrivRead = false;
+    try {
+      const lastSync = Number(window.localStorage.getItem(privSyncKey) || '0');
+      if (lastSync > 0 && Date.now() - lastSync < 24 * 60 * 60 * 1000) {
+        skipPrivRead = true;
+      }
+    } catch {
+      skipPrivRead = false;
+    }
+
+    if (!skipPrivRead) {
+      const privSnap = await getDoc(privRef);
+      if (!privSnap.exists() || privSnap.data()?.email !== user.email) {
+        await setDoc(privRef, {
+          uid: user.uid,
+          email: clampStr(user.email || '', 160),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      try {
+        window.localStorage.setItem(privSyncKey, String(Date.now()));
+      } catch {
+        // ignore storage errors
+      }
     }
 
     // Ensure bootstrapped admin has admin role if somehow demoted on fresh init
@@ -943,6 +963,84 @@ function sanitizeStandingsList(
   return ordered.slice(0, 60);
 }
 
+function sanitizeSemifinalEntriesList(
+  entries: ArchiveSemifinalEntry[]
+): ArchiveSemifinalEntry[] {
+  const mergedByCode = new Map<string, ArchiveSemifinalEntry>();
+  const ordered: ArchiveSemifinalEntry[] = [];
+
+  for (const s of entries) {
+    const resolved = resolveCountryEntry({
+      code: s.code,
+      nameUk: s.nameUk,
+      nameEn: s.nameEn,
+    });
+    const code = resolved.code !== 'XX'
+      ? resolved.code
+      : normalizeIsoAlpha2(s.code).replace(/[^A-Z]/g, '').slice(0, 4) || 'XX';
+    const juryPoints = Math.max(0, Math.round(Number(s.juryPoints) || 0));
+    const telePoints = Math.max(0, Math.round(Number(s.telePoints) || 0));
+    const rawTotal = Number(s.totalPoints);
+    const totalPoints = Number.isFinite(rawTotal) && rawTotal >= 0
+      ? Math.round(rawTotal)
+      : juryPoints + telePoints;
+
+    const row: ArchiveSemifinalEntry = {
+      rank: Math.max(1, Math.min(200, Math.round(Number(s.rank) || 1))),
+      countryId: code !== 'XX' ? code.toLowerCase() : clampStr(s.countryId, 64) || 'xx',
+      code,
+      nameUk: clampStr(resolved.code !== 'XX' ? resolved.uk : s.nameUk, 60) || 'Учасник',
+      nameEn: clampStr(resolved.code !== 'XX' ? resolved.en : s.nameEn, 60) || 'Entry',
+      artist: clampStr(s.artist, 80),
+      songTitle: clampStr(s.songTitle, 100),
+      juryPoints,
+      telePoints,
+      totalPoints,
+      qualified: Boolean(s.qualified),
+    };
+
+    if (code !== 'XX') {
+      if (mergedByCode.has(code)) continue;
+      mergedByCode.set(code, row);
+    }
+    ordered.push(row);
+  }
+
+  return ordered
+    .sort((a, b) => a.rank - b.rank || b.totalPoints - a.totalPoints)
+    .slice(0, 60);
+}
+
+function sanitizeSemifinalsList(semifinals?: ArchiveSemifinal[]): ArchiveSemifinal[] {
+  if (!Array.isArray(semifinals)) return [];
+  const usedIds = new Set<string>();
+  const out: ArchiveSemifinal[] = [];
+
+  for (let i = 0; i < semifinals.length && out.length < 8; i++) {
+    const sf = semifinals[i];
+    if (!sf) continue;
+    let id = safeId(sf.id || `sf_${i + 1}`);
+    if (!id) id = `sf_${i + 1}`;
+    while (usedIds.has(id)) {
+      id = `${id.slice(0, 56)}_${out.length + 1}`;
+    }
+    usedIds.add(id);
+
+    const title = clampStr(sf.title, 80) || `Півфінал ${out.length + 1}`;
+    const qualifiersCount = Math.max(0, Math.min(60, Math.round(Number(sf.qualifiersCount) || 0)));
+    const entries = sanitizeSemifinalEntriesList(Array.isArray(sf.entries) ? sf.entries : []);
+
+    out.push({
+      id,
+      title,
+      qualifiersCount,
+      entries,
+    });
+  }
+
+  return out;
+}
+
 export async function createArchiveWithId(
   customId: string,
   payload: Omit<FirestoreArchive, 'id' | 'archivedAt'>
@@ -961,7 +1059,7 @@ export async function createArchiveWithId(
     ? computedWinner.winnerTotalPoints
     : Math.max(0, Math.round(Number(payload.winnerTotalPoints) || 0));
 
-  const baseData = {
+  const baseData: Record<string, unknown> = {
     title: clampStr(payload.title, 120) || 'Архівний сезон',
     contestName: clampStr(payload.contestName, 80) || 'STAR VISION',
     contestYear: clampStr(payload.contestYear, 12),
@@ -979,6 +1077,9 @@ export async function createArchiveWithId(
     teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
     public: Boolean(payload.public),
   };
+  if (payload.semifinals !== undefined) {
+    baseData.semifinals = sanitizeSemifinalsList(payload.semifinals);
+  }
   let isUpdate = false;
   try {
     const existingSnap = await getDoc(ref);
@@ -1033,6 +1134,7 @@ export async function updateArchiveDetails(
     hostCity: string;
     hostCountry: string;
     standings: FirestoreArchive['standings'];
+    semifinals?: ArchiveSemifinal[];
     juryBallotsCount: number;
     teleBallotsCount: number;
     public: boolean;
@@ -1055,6 +1157,9 @@ export async function updateArchiveDetails(
     teleBallotsCount: Math.max(0, Math.round(Number(payload.teleBallotsCount) || 0)),
     public: Boolean(payload.public),
   };
+  if (payload.semifinals !== undefined) {
+    updateData.semifinals = sanitizeSemifinalsList(payload.semifinals);
+  }
   if (payload.contestDate !== undefined) {
     updateData.contestDate = clampStr(payload.contestDate, 64);
   }
@@ -1099,6 +1204,7 @@ export async function createManualArchive(payload: {
   hostCity: string;
   hostCountry: string;
   standings: FirestoreArchive['standings'];
+  semifinals?: ArchiveSemifinal[];
   juryBallotsCount: number;
   teleBallotsCount: number;
   public: boolean;
@@ -1121,6 +1227,9 @@ export async function createManualArchive(payload: {
     public: Boolean(payload.public),
     archivedAt: serverTimestamp(),
   };
+  if (payload.semifinals !== undefined) {
+    data.semifinals = sanitizeSemifinalsList(payload.semifinals);
+  }
   if (payload.contestDate !== undefined) {
     data.contestDate = clampStr(payload.contestDate, 64);
   }
@@ -1553,6 +1662,8 @@ export async function repairAllArchivesAndCountries(input: {
 
   for (const arch of input.archives) {
     const fixedStandings = sanitizeStandingsList(arch.standings);
+    const hasSemifinals = Array.isArray(arch.semifinals) && arch.semifinals.length > 0;
+    const fixedSemifinals = hasSemifinals ? sanitizeSemifinalsList(arch.semifinals) : undefined;
     const winner = pickWinnerFromStandings(fixedStandings);
     const standingsChanged =
       fixedStandings.length !== arch.standings.length ||
@@ -1566,12 +1677,34 @@ export async function repairAllArchivesAndCountries(input: {
           orig.countryId !== row.countryId
         );
       });
+    const semifinalsChanged = Boolean(
+      hasSemifinals &&
+      fixedSemifinals &&
+      arch.semifinals &&
+      (
+        fixedSemifinals.length !== arch.semifinals.length ||
+        fixedSemifinals.some((sf, sIdx) => {
+          const origSf = arch.semifinals?.[sIdx];
+          if (!origSf || origSf.entries.length !== sf.entries.length) return true;
+          return sf.entries.some((row, eIdx) => {
+            const origRow = origSf.entries[eIdx];
+            return (
+              !origRow ||
+              origRow.code !== row.code ||
+              origRow.nameUk !== row.nameUk ||
+              origRow.nameEn !== row.nameEn ||
+              origRow.countryId !== row.countryId
+            );
+          });
+        })
+      )
+    );
     const winnerChanged =
       winner.winnerCode !== arch.winnerCode ||
       winner.winnerNameUk !== arch.winnerNameUk ||
       winner.winnerCountryId !== arch.winnerCountryId;
 
-    if (standingsChanged || winnerChanged) {
+    if (standingsChanged || semifinalsChanged || winnerChanged) {
       await updateArchiveDetails(arch.id, {
         title: arch.title,
         contestName: arch.contestName,
@@ -1579,6 +1712,7 @@ export async function repairAllArchivesAndCountries(input: {
         hostCity: arch.hostCity,
         hostCountry: arch.hostCountry,
         standings: fixedStandings,
+        ...(semifinalsChanged && fixedSemifinals ? { semifinals: fixedSemifinals } : {}),
         juryBallotsCount: arch.juryBallotsCount,
         teleBallotsCount: arch.teleBallotsCount,
         public: arch.public,

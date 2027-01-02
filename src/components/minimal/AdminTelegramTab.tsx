@@ -11,6 +11,7 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  Search,
   ShieldCheck,
   Trash2,
   Upload,
@@ -18,7 +19,12 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
-import { isTelegramArchive, repairAllArchivesAndCountries } from '../../lib/firestoreService';
+import {
+  isTelegramArchive,
+  removeCountry,
+  repairAllArchivesAndCountries,
+} from '../../lib/firestoreService';
+import { FirestoreCountry } from '../../lib/firestoreTypes';
 import { TelegramDetectedSong } from '../../lib/telegramClient';
 import {
   parseTelegramDesktopExport,
@@ -65,6 +71,9 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
   const [showPasteBox, setShowPasteBox] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [updateExistingArchives, setUpdateExistingArchives] = useState(true);
+  const [countryToDelete, setCountryToDelete] = useState<FirestoreCountry | null>(null);
+  const [deletingCountry, setDeletingCountry] = useState(false);
+  const [countrySearch, setCountrySearch] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(60);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -209,23 +218,64 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
     }
   };
 
-  const isSongInContest = useMemo(() => {
-    const codes = new Set(countries.map((c) => c.code.toUpperCase()));
-    const tracks = new Set(
-      countries.map((c) => `${c.artist.trim().toLowerCase()}::${c.songTitle.trim().toLowerCase()}`)
-    );
-    return (song: TelegramDetectedSong) => {
+  const findContestCountryForSong = useMemo(() => {
+    const byCode = new Map<string, FirestoreCountry>();
+    const byTrack = new Map<string, FirestoreCountry>();
+    for (const c of countries) {
+      byCode.set(c.code.toUpperCase(), c);
+      byTrack.set(`${c.artist.trim().toLowerCase()}::${c.songTitle.trim().toLowerCase()}`, c);
+    }
+    return (song: TelegramDetectedSong): FirestoreCountry | undefined => {
       const code = (song.countryCode || '').trim().toUpperCase();
-      if (code && code !== 'XX' && codes.has(code)) return true;
+      if (code && code !== 'XX') {
+        const found = byCode.get(code);
+        if (found) return found;
+      }
       const key = `${song.artist.trim().toLowerCase()}::${song.songTitle.trim().toLowerCase()}`;
-      return tracks.has(key);
+      return byTrack.get(key);
     };
   }, [countries]);
 
   const unimportedSongs = useMemo(
-    () => telegramSongs.filter((s) => !isSongInContest(s)),
-    [telegramSongs, isSongInContest]
+    () => telegramSongs.filter((s) => !findContestCountryForSong(s)),
+    [telegramSongs, findContestCountryForSong]
   );
+
+  const filteredContestCountries = useMemo(() => {
+    const q = countrySearch.trim().toLowerCase();
+    const sorted = [...countries].sort((a, b) => (a.runningOrder || 0) - (b.runningOrder || 0));
+    if (!q) return sorted;
+    return sorted.filter(
+      (c) =>
+        c.nameUk.toLowerCase().includes(q) ||
+        c.nameEn.toLowerCase().includes(q) ||
+        c.code.toLowerCase().includes(q) ||
+        c.artist.toLowerCase().includes(q) ||
+        c.songTitle.toLowerCase().includes(q)
+    );
+  }, [countries, countrySearch]);
+
+  const handleConfirmDeleteCountry = async () => {
+    if (!countryToDelete) return;
+    setDeletingCountry(true);
+    try {
+      await removeCountry(countryToDelete.id);
+      notify(
+        'success',
+        'Країну видалено',
+        `${countryToDelete.nameUk} (${countryToDelete.artist} — «${countryToDelete.songTitle}») прибрано з поточного конкурсу.`
+      );
+      setCountryToDelete(null);
+    } catch (err) {
+      notify(
+        'error',
+        'Не вдалося видалити',
+        err instanceof Error ? err.message : 'Перевірте права адміністратора та спробуйте ще раз.'
+      );
+    } finally {
+      setDeletingCountry(false);
+    }
+  };
 
   const handleImportSongs = async (subset?: TelegramDetectedSong[]) => {
     setImporting(true);
@@ -443,7 +493,7 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
         ) : (
           <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]">
             {telegramSongs.map((song) => {
-              const added = isSongInContest(song);
+              const existingCountry = findContestCountryForSong(song);
               return (
                 <div
                   key={song.id}
@@ -468,11 +518,23 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
                       </div>
                     </div>
 
-                    {added ? (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ok)] shrink-0">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>У конкурсі</span>
-                      </span>
+                    {existingCountry ? (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--ok)]">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>У конкурсі</span>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={deletingCountry}
+                          onClick={() => setCountryToDelete(existingCountry)}
+                          className="min-btn-danger inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                          title={`Видалити країну ${existingCountry.nameUk}`}
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>Видалити</span>
+                        </button>
+                      </div>
                     ) : (
                       <button
                         type="button"
@@ -494,6 +556,81 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
             })}
           </div>
         )}
+
+        {/* Quick country deletion list for current contest */}
+        <div className="pt-3 border-t border-[var(--border)] space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h4 className="text-xs font-bold text-[var(--ink)]">
+                Країни в поточному конкурсі ({countries.length})
+              </h4>
+              <p className="text-[11px] text-[var(--ink-muted)]">
+                Якщо країна додалася випадково — видаліть її тут із підтвердженням.
+              </p>
+            </div>
+            {countries.length > 5 && (
+              <div className="relative w-full sm:w-56">
+                <Search className="w-3.5 h-3.5 text-[var(--ink-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={countrySearch}
+                  onChange={(e) => setCountrySearch(e.target.value)}
+                  placeholder="Пошук країни чи артиста..."
+                  className="min-input w-full pl-8 pr-3 py-1.5 text-[11px]"
+                />
+              </div>
+            )}
+          </div>
+
+          {countries.length === 0 ? (
+            <p className="text-[11px] text-[var(--ink-muted)]">
+              Поки у поточному конкурсі немає доданих країн.
+            </p>
+          ) : filteredContestCountries.length === 0 ? (
+            <p className="text-[11px] text-[var(--ink-muted)]">
+              За запитом нічого не знайдено.
+            </p>
+          ) : (
+            <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] max-h-72 overflow-y-auto min-scroll">
+              {filteredContestCountries.map((country) => (
+                <div
+                  key={country.id}
+                  className="px-3.5 py-2.5 flex items-center justify-between gap-2.5"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="font-tabular text-[11px] text-[var(--ink-muted)] w-5 text-right shrink-0">
+                      {country.runningOrder || '—'}
+                    </span>
+                    <CountryFlag code={country.code} size="sm" />
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[var(--ink)] truncate">
+                        {country.nameUk}
+                        {!country.active && (
+                          <span className="ml-1.5 text-[10px] font-normal text-[var(--warn)]">
+                            (прихована)
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                        {country.artist} — «{country.songTitle}»
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={deletingCountry}
+                    onClick={() => setCountryToDelete(country)}
+                    className="min-btn-danger inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer shrink-0 disabled:opacity-50"
+                    title={`Видалити ${country.nameUk}`}
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Видалити</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Past Seasons Full Channel History Importer */}
@@ -955,6 +1092,23 @@ export function AdminTelegramTab({ notify }: AdminTelegramTabProps) {
             setRepairingArchives(false);
           }
         }}
+      />
+      <ConfirmActionModal
+        open={Boolean(countryToDelete)}
+        tone="danger"
+        title="Ви точно хочете видалити цю країну?"
+        description={
+          countryToDelete
+            ? `Країну «${countryToDelete.nameUk}» (${countryToDelete.artist} — «${countryToDelete.songTitle}») буде видалено з поточного конкурсу. Цю дію не можна скасувати.`
+            : ''
+        }
+        confirmLabel="Так, видалити"
+        cancelLabel="Скасувати"
+        busy={deletingCountry}
+        onCancel={() => {
+          if (!deletingCountry) setCountryToDelete(null);
+        }}
+        onConfirm={handleConfirmDeleteCountry}
       />
     </div>
   );

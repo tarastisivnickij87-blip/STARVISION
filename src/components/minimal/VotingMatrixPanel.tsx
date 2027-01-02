@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Download, Search, Tv, Users } from 'lucide-react';
+import { Download, Eye, EyeOff, Search, Tv, Users } from 'lucide-react';
 import {
   buildMatrixColumns,
   exportVotingMatrixToPng,
@@ -35,6 +35,7 @@ export function VotingMatrixPanel({
   const [mode, setMode] = useState<MatrixMode>('all');
   const [sortBy, setSortBy] = useState<'rank' | 'order'>('rank');
   const [query, setQuery] = useState('');
+  const [showZeroScores, setShowZeroScores] = useState(false);
   const [selectedColKey, setSelectedColKey] = useState<string | null>(null);
   const [selectedCountryId, setSelectedCountryId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -141,7 +142,7 @@ export function VotingMatrixPanel({
   return (
     <div className="space-y-4">
       {/* Control bar */}
-      <div className="min-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="min-card p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center border border-[var(--border)] bg-[var(--surface)] rounded-lg p-0.5 text-xs">
             {[
@@ -191,6 +192,18 @@ export function VotingMatrixPanel({
               За виступом
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setShowZeroScores((v) => !v)}
+            className={`min-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs cursor-pointer whitespace-nowrap ${
+              showZeroScores ? 'border-[var(--accent)] text-[var(--accent)]' : ''
+            }`}
+            title="Показати або сховати виборців без балів"
+          >
+            {showZeroScores ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+            <span>{showZeroScores ? 'Із нулями' : 'Тільки бали'}</span>
+          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -216,6 +229,47 @@ export function VotingMatrixPanel({
           </button>
         </div>
       </div>
+
+      {/* Voter quick-selector strip */}
+      {columns.length > 0 && (
+        <div className="min-card p-3 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
+            <span className="font-semibold">
+              Виборці ({columns.length}) — оберіть журі або глядача для підсвічування балів:
+            </span>
+            <span className="font-tabular hidden sm:inline">
+              Макс. бал журі: <strong className="text-[var(--ink)]">{maxJuryScore}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5 overflow-x-auto min-scroll pb-0.5">
+            {columns.map((col) => {
+              const isSelected = selectedColKey === col.key;
+              return (
+                <button
+                  key={col.key}
+                  type="button"
+                  onClick={() => setSelectedColKey(isSelected ? null : col.key)}
+                  title={`${col.fullLabel} (${col.subLabel})`}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer transition-colors shrink-0 ${
+                    isSelected
+                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)] font-bold'
+                      : 'border-[var(--border)] bg-[var(--surface-muted)]/60 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink)]'
+                  }`}
+                >
+                  {col.code && col.code !== 'TV' ? (
+                    <CountryFlag code={col.code} size="sm" />
+                  ) : (
+                    <span className="inline-flex items-center justify-center px-1 py-0.5 rounded bg-[var(--surface)] border border-[var(--border)] text-[9px] font-tabular font-bold text-[var(--warn)]">
+                      TV
+                    </span>
+                  )}
+                  <span className="font-tabular font-semibold text-[11px]">{col.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Selected voter inspection strip */}
       {selectedColumn && (
@@ -262,7 +316,7 @@ export function VotingMatrixPanel({
         </div>
       )}
 
-      {/* Matrix body */}
+      {/* Matrix Cards */}
       {columns.length === 0 ? (
         <div className="min-card p-10 text-center space-y-2">
           <div className="flex justify-center text-[var(--ink-muted)]">
@@ -272,176 +326,147 @@ export function VotingMatrixPanel({
             Поки немає поданих бюлетенів для цього режиму
           </p>
           <p className="text-xs text-[var(--ink-muted)]">
-            Щойно журі або глядачі проголосують, тут з’явиться повна матриця хто кому поставив бали.
+            Щойно журі або глядачі проголосують, тут з’являться картки хто кому поставив бали.
           </p>
         </div>
+      ) : orderedRows.length === 0 ? (
+        <div className="min-card p-8 text-center text-sm text-[var(--ink-muted)]">
+          За цим запитом країн не знайдено.
+        </div>
       ) : (
-        <div className="min-card overflow-hidden">
-          <div className="overflow-x-auto min-scroll">
-            <table className="w-full border-collapse text-xs">
-              <thead>
-                {mode === 'all' && juryVotes.length > 0 && teleVotes.length > 0 && (
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[10px] uppercase tracking-wider font-semibold">
-                    <th
-                      colSpan={2}
-                      className="sticky left-0 z-20 bg-[var(--surface)] py-1.5 px-3 text-left text-[var(--ink-muted)] border-r border-[var(--border)]"
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {orderedRows.map((row) => {
+            const rowHighlighted = selectedCountryId === row.country.id;
+            const visibleEntries = columns
+              .map((col) => ({
+                col,
+                pts: col.scoresByCountryId.get(row.country.id) || 0,
+                isSelf: col.homeCountryId === row.country.id,
+              }))
+              .filter((e) => (showZeroScores ? !e.isSelf : e.pts > 0))
+              .sort((a, b) => b.pts - a.pts);
+
+            const focusTotal =
+              mode === 'jury'
+                ? row.juryPoints
+                : mode === 'tele'
+                  ? row.telePoints
+                  : row.totalPoints;
+
+            const rankTone =
+              row.displayRank === 1
+                ? 'bg-amber-500/18 text-amber-700 dark:text-amber-300 border border-amber-500/35'
+                : row.displayRank === 2
+                  ? 'bg-slate-400/18 text-slate-700 dark:text-slate-200 border border-slate-400/35'
+                  : row.displayRank === 3
+                    ? 'bg-orange-500/16 text-orange-700 dark:text-orange-300 border border-orange-500/35'
+                    : 'bg-[var(--surface-muted)] text-[var(--ink-muted)] border border-transparent';
+
+            return (
+              <article
+                key={row.country.id}
+                className={`min-card p-4 sm:p-5 space-y-3.5 transition-colors ${
+                  rowHighlighted ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/30' : ''
+                }`}
+              >
+                {/* Card Header */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedCountryId(rowHighlighted ? null : row.country.id)
+                  }
+                  className="w-full flex items-center justify-between gap-3 text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`inline-flex items-center justify-center w-8 h-8 rounded-lg font-tabular text-xs font-extrabold shrink-0 ${rankTone}`}
                     >
-                      Учасник
-                    </th>
-                    <th
-                      colSpan={juryVotes.length}
-                      className="py-1.5 px-2 text-center text-[var(--accent)] border-r border-[var(--border)]"
-                    >
-                      Журі ({juryVotes.length})
-                    </th>
-                    <th
-                      colSpan={teleVotes.length}
-                      className="py-1.5 px-2 text-center text-[var(--warn)] border-r border-[var(--border)]"
-                    >
-                      Глядачі ({teleVotes.length})
-                    </th>
-                    <th colSpan={3} className="py-1.5 px-2 text-center text-[var(--ink-muted)]">
-                      Підсумок
-                    </th>
-                  </tr>
-                )}
+                      {String(row.displayRank).padStart(2, '0')}
+                    </span>
+                    <CountryFlag code={row.country.code} size="md" />
+                    <div className="min-w-0">
+                      <div className="font-display text-base font-extrabold text-[var(--ink)] truncate">
+                        {row.country.nameUk}
+                      </div>
+                      <div className="text-xs text-[var(--ink-muted)] truncate">
+                        {row.country.artist || 'Виконавець'}
+                        {row.country.songTitle ? ` — «${row.country.songTitle}»` : ''}
+                      </div>
+                    </div>
+                  </div>
 
-                <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[11px] text-[var(--ink-muted)]">
-                  <th className="sticky left-0 z-20 bg-[var(--surface)] py-2.5 px-3 w-11 text-center font-semibold">
-                    {sortBy === 'order' ? '№' : '#'}
-                  </th>
-                  <th className="sticky left-11 z-20 bg-[var(--surface)] py-2.5 px-3 min-w-[175px] text-left font-semibold border-r border-[var(--border)]">
-                    Країна
-                  </th>
+                  <div className="text-right shrink-0">
+                    <div className="font-display text-xl font-black font-tabular text-[var(--ink)] leading-none">
+                      {focusTotal}
+                    </div>
+                    <div className="mt-1 text-[11px] font-tabular text-[var(--ink-muted)]">
+                      Ж: <span className="font-semibold text-[var(--ink-secondary)]">{row.juryPoints}</span> · Г:{' '}
+                      <span className="font-semibold text-[var(--ink-secondary)]">{row.telePoints}</span>
+                    </div>
+                  </div>
+                </button>
 
-                  {columns.map((col) => {
-                    const isSelected = selectedColKey === col.key;
-                    return (
-                      <th
-                        key={col.key}
-                        onClick={() => setSelectedColKey(isSelected ? null : col.key)}
-                        title={`${col.fullLabel} (${col.subLabel}) — натисніть, щоб переглянути розбивку`}
-                        className={`py-2 px-1.5 min-w-[46px] text-center cursor-pointer transition-colors select-none border-r border-[var(--border)] ${
-                          isSelected
-                            ? 'bg-[var(--accent-soft)] text-[var(--ink)]'
-                            : 'hover:bg-[var(--surface-hover)]'
-                        }`}
-                      >
-                        <div className="flex flex-col items-center gap-1">
-                          {col.code && col.code !== 'TV' ? (
-                            <CountryFlag code={col.code} size="sm" />
-                          ) : (
-                            <span className="inline-flex items-center justify-center w-6 h-4 rounded bg-[var(--surface)] border border-[var(--border)] text-[9px] font-tabular font-bold text-[var(--warn)]">
-                              TV
-                            </span>
-                          )}
-                          <span className="font-tabular font-bold text-[10px] text-[var(--ink)] leading-none">
-                            {col.shortLabel}
-                          </span>
-                          <span
-                            className="text-[9px] text-[var(--ink-muted)] max-w-[44px] truncate leading-none"
-                          >
-                            {col.group === 'jury' ? col.subLabel : col.fullLabel}
-                          </span>
-                        </div>
-                      </th>
-                    );
-                  })}
-
-                  <th className="py-2.5 px-2.5 text-right font-semibold min-w-[52px]">Журі</th>
-                  <th className="py-2.5 px-2.5 text-right font-semibold min-w-[56px]">Гляд.</th>
-                  <th className="py-2.5 px-3 text-right font-bold text-[var(--accent)] min-w-[60px]">
-                    Разом
-                  </th>
-                </tr>
-              </thead>
-
-              <tbody className="divide-y divide-[var(--border)]">
-                {orderedRows.map((row) => {
-                  const rowHighlighted = selectedCountryId === row.country.id;
-                  return (
-                    <tr
-                      key={row.country.id}
-                      onClick={() =>
-                        setSelectedCountryId(rowHighlighted ? null : row.country.id)
-                      }
-                      className={`transition-colors cursor-pointer ${
-                        rowHighlighted ? 'bg-[var(--accent-soft)]' : 'hover:bg-[var(--surface-hover)]'
-                      }`}
-                    >
-                      <td className="sticky left-0 z-10 bg-[var(--surface)] py-2.5 px-3 text-center font-tabular font-semibold text-[var(--ink-muted)]">
-                        {String(row.displayRank).padStart(2, '0')}
-                      </td>
-
-                      <td className="sticky left-11 z-10 bg-[var(--surface)] py-2.5 px-3 border-r border-[var(--border)]">
-                        <div className="flex items-center gap-2 min-w-0">
-                          <CountryFlag code={row.country.code} size="sm" />
-                          <span className="font-medium text-[var(--ink)] truncate max-w-[140px]">
-                            {row.country.nameUk}
-                          </span>
-                        </div>
-                      </td>
-
-                      {columns.map((col) => {
-                        const isSelf = col.homeCountryId === row.country.id;
-                        const pts = col.scoresByCountryId.get(row.country.id) || 0;
-                        const colHighlighted = selectedColKey === col.key;
+                {/* Voter score tiles */}
+                <div className="pt-3 border-t border-[var(--border)]">
+                  {visibleEntries.length === 0 ? (
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      У цьому режимі бали від виборців ще відсутні.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {visibleEntries.map(({ col, pts }) => {
                         const isMax = pts >= maxJuryScore && pts > 0;
                         const isHigh = !isMax && pts >= highScoreThreshold && pts > 0;
+                        const isColSelected = selectedColKey === col.key;
 
                         return (
-                          <td
+                          <button
                             key={`${row.country.id}_${col.key}`}
+                            type="button"
+                            onClick={() => setSelectedColKey(isColSelected ? null : col.key)}
                             title={`${col.fullLabel} (${col.subLabel}) → ${row.country.nameUk}: ${pts} балів`}
-                            className={`py-2 px-1 text-center font-tabular border-r border-[var(--border)] ${
-                              colHighlighted ? 'bg-[var(--accent-soft)]' : ''
+                            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-xs cursor-pointer transition-colors ${
+                              isColSelected
+                                ? 'border-[var(--accent)] bg-[var(--accent-soft)] ring-1 ring-[var(--accent)]/40'
+                                : isMax
+                                  ? 'border-amber-500/45 bg-amber-500/12'
+                                  : isHigh
+                                    ? 'border-[var(--accent)]/35 bg-[var(--accent-soft)]/60'
+                                    : 'border-[var(--border)] bg-[var(--surface-muted)]/50 hover:border-[var(--border-strong)]'
                             }`}
                           >
-                            {pts > 0 ? (
-                              <span
-                                className={`inline-flex items-center justify-center min-w-[28px] h-6 px-1 rounded-md text-xs ${
-                                  isMax
-                                    ? 'bg-amber-500/20 text-amber-800 dark:text-amber-300 font-extrabold border border-amber-500/35'
-                                    : isHigh
-                                      ? 'bg-[var(--accent-soft)] text-[var(--accent)] font-bold'
-                                      : 'text-[var(--ink-secondary)] font-semibold'
-                                }`}
-                              >
-                                {pts}
-                              </span>
+                            {col.code && col.code !== 'TV' ? (
+                              <CountryFlag code={col.code} size="sm" />
                             ) : (
-                              <span className="text-[var(--ink-muted)] opacity-35">
-                                {isSelf ? '×' : '·'}
+                              <span className="text-[9px] font-tabular font-bold text-[var(--warn)]">
+                                TV
                               </span>
                             )}
-                          </td>
+                            <span className="text-[11px] font-medium text-[var(--ink-secondary)]">
+                              {col.shortLabel}
+                            </span>
+                            <span
+                              className={`font-tabular font-extrabold text-xs ${
+                                isMax
+                                  ? 'text-amber-600 dark:text-amber-300'
+                                  : isHigh
+                                    ? 'text-[var(--accent)]'
+                                    : pts > 0
+                                      ? 'text-[var(--ink)]'
+                                      : 'text-[var(--ink-muted)]'
+                              }`}
+                            >
+                              {pts}
+                            </span>
+                          </button>
                         );
                       })}
-
-                      <td className="py-2.5 px-2.5 text-right font-tabular text-[var(--ink-secondary)]">
-                        {row.juryPoints}
-                      </td>
-                      <td className="py-2.5 px-2.5 text-right font-tabular text-[var(--ink-secondary)]">
-                        {row.telePoints}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-tabular font-bold text-[var(--ink)]">
-                        {row.totalPoints}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="px-4 py-2.5 border-t border-[var(--border)] bg-[var(--surface-muted)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)]">
-            <span>
-              Натисніть на заголовок колонки, щоб побачити повний бюлетень виборця, або на рядок країни.
-            </span>
-            <span className="font-tabular">
-              Макс. бал журі: <strong className="text-[var(--ink)]">{maxJuryScore}</strong> · «×» — країна не голосує за себе
-            </span>
-          </div>
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

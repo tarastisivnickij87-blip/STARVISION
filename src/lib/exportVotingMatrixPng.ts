@@ -752,10 +752,13 @@ export async function exportVotingMatrixToPng(params: {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => {
+    link.remove();
+  }, 150);
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
   return filename;
 }
 
@@ -768,6 +771,7 @@ export interface StandingsPngRow {
   juryPoints: number;
   telePoints: number;
   totalPoints: number;
+  qualified?: boolean;
 }
 
 export async function exportStandingsToPng(params: {
@@ -791,6 +795,7 @@ export async function exportStandingsToPng(params: {
   const inkMuted = resolveCssColor('--ink-muted', isDark ? '#94A3B8' : '#5B677B');
   const accentColor = resolveCssColor('--accent', '#B91C1C');
   const goldColor = resolveCssColor('--gold', '#D97706');
+  const okColor = resolveCssColor('--ok', '#10B981');
   const borderColor = isDark ? 'rgba(248, 250, 252, 0.12)' : 'rgba(15, 23, 42, 0.11)';
   const rowAltBg = isDark ? 'rgba(255, 255, 255, 0.028)' : 'rgba(15, 23, 42, 0.025)';
   const headerSubBg = isDark ? 'rgba(255, 255, 255, 0.05)' : 'rgba(15, 23, 42, 0.045)';
@@ -878,17 +883,27 @@ export async function exportStandingsToPng(params: {
 
   rows.forEach((row, idx) => {
     const ry = tableY + colHeaderH + idx * rowH;
-    if (idx % 2 === 1) {
+    const hasQualFlag = typeof row.qualified === 'boolean';
+    if (hasQualFlag && row.qualified) {
+      ctx.fillStyle = hexOrRgbWithAlpha(okColor, isDark ? 0.12 : 0.1);
+      ctx.fillRect(tableX, ry, tableW, rowH);
+    } else if (idx % 2 === 1) {
       ctx.fillStyle = rowAltBg;
       ctx.fillRect(tableX, ry, tableW, rowH);
     }
-    if (row.rank === 1) {
+    if (!hasQualFlag && row.rank === 1) {
       ctx.fillStyle = hexOrRgbWithAlpha(goldColor, isDark ? 0.11 : 0.13);
       ctx.fillRect(tableX, ry, tableW, rowH);
     }
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = row.rank === 1 ? accentColor : inkMuted;
+    ctx.fillStyle = hasQualFlag
+      ? row.qualified
+        ? okColor
+        : inkMuted
+      : row.rank === 1
+        ? accentColor
+        : inkMuted;
     ctx.font = '700 11.5px "JetBrains Mono", monospace';
     ctx.fillText(String(row.rank).padStart(2, '0'), tableX + 26, ry + rowH / 2);
 
@@ -897,7 +912,10 @@ export async function exportStandingsToPng(params: {
     ctx.textAlign = 'left';
     ctx.fillStyle = inkColor;
     ctx.font = '700 12px "Montserrat", system-ui, sans-serif';
-    ctx.fillText(truncateText(ctx, row.nameUk, 190), tableX + 88, ry + rowH / 2 - 4);
+    const countryLabel = hasQualFlag
+      ? `${row.nameUk} ${row.qualified ? '· Пройшла' : '· Вибула'}`
+      : row.nameUk;
+    ctx.fillText(truncateText(ctx, countryLabel, 195), tableX + 88, ry + rowH / 2 - 4);
 
     // Subtle score progress bar below country name
     const metricVal =
@@ -905,7 +923,13 @@ export async function exportStandingsToPng(params: {
     const barW = 140;
     ctx.fillStyle = hexOrRgbWithAlpha(inkMuted, 0.16);
     ctx.fillRect(tableX + 88, ry + rowH - 9, barW, 3);
-    ctx.fillStyle = row.rank === 1 ? goldColor : accentColor;
+    ctx.fillStyle = hasQualFlag
+      ? row.qualified
+        ? okColor
+        : inkMuted
+      : row.rank === 1
+        ? goldColor
+        : accentColor;
     ctx.fillRect(tableX + 88, ry + rowH - 9, Math.round((metricVal / maxVal) * barW), 3);
 
     ctx.fillStyle = inkSecondary;
@@ -921,7 +945,13 @@ export async function exportStandingsToPng(params: {
     ctx.fillText(String(row.juryPoints), tableX + 740, ry + rowH / 2);
     ctx.fillText(String(row.telePoints), tableX + 815, ry + rowH / 2);
 
-    ctx.fillStyle = row.rank === 1 ? accentColor : inkColor;
+    ctx.fillStyle = hasQualFlag
+      ? row.qualified
+        ? okColor
+        : inkColor
+      : row.rank === 1
+        ? accentColor
+        : inkColor;
     ctx.font = '800 13px "JetBrains Mono", monospace';
     ctx.fillText(String(row.totalPoints), tableX + tableW - 22, ry + rowH / 2);
 
@@ -960,10 +990,13 @@ export async function exportStandingsToPng(params: {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => {
+    link.remove();
+  }, 150);
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
   return filename;
 }
 
@@ -1133,9 +1166,12 @@ export async function exportRecordsToPng(params: {
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
+  link.rel = 'noopener';
   document.body.appendChild(link);
   link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => {
+    link.remove();
+  }, 150);
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
   return filename;
 }

@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
@@ -45,6 +46,7 @@ interface CountryHistoriesViewProps {
   initialCountryCode?: string | null;
   initialViewTab?: 'participants' | 'order' | 'history';
   onClearInitialCountry?: () => void;
+  onBack?: () => void;
   onOpenArchive: (archiveId: string) => void;
   onOpenProfile?: (uid: string) => void;
   onSignIn?: () => void;
@@ -105,6 +107,7 @@ export function CountryHistoriesView({
   initialCountryCode,
   initialViewTab = 'participants',
   onClearInitialCountry,
+  onBack,
   onOpenArchive,
   onOpenProfile,
   onSignIn,
@@ -267,6 +270,7 @@ export function CountryHistoriesView({
           avgPoints: null,
           totalPoints: 0,
           entries: [],
+          semifinalEntries: [],
         };
         map.set(key, item);
       } else if (resolved.code !== 'XX') {
@@ -314,6 +318,28 @@ export function CountryHistoriesView({
           totalPoints: s.totalPoints,
         });
       }
+
+      if (arch.semifinals && arch.semifinals.length > 0) {
+        for (const sf of arch.semifinals) {
+          for (const e of sf.entries) {
+            const item = ensure(e.code, e.countryId, e.nameUk, e.nameEn);
+            item.semifinalEntries = item.semifinalEntries || [];
+            item.semifinalEntries.push({
+              archiveId: arch.id,
+              archiveTitle: arch.title,
+              year: arch.contestYear,
+              stageTitle: sf.title,
+              rank: e.rank,
+              artist: e.artist,
+              songTitle: e.songTitle,
+              juryPoints: e.juryPoints,
+              telePoints: e.telePoints,
+              totalPoints: e.totalPoints,
+              qualified: e.qualified,
+            });
+          }
+        }
+      }
     }
 
     // 3. Overlay persistent Firestore countryHistories profiles
@@ -350,6 +376,26 @@ export function CountryHistoriesView({
           }
         );
       });
+      if (item.semifinalEntries && item.semifinalEntries.length > 0) {
+        item.semifinalEntries.sort((a, b) => {
+          const archA = archiveById.get(a.archiveId);
+          const archB = archiveById.get(b.archiveId);
+          return compareSeasons(
+            {
+              sortOrder: archA?.sortOrder,
+              title: a.archiveTitle,
+              year: a.year,
+              archivedAt: archA?.archivedAt,
+            },
+            {
+              sortOrder: archB?.sortOrder,
+              title: b.archiveTitle,
+              year: b.year,
+              archivedAt: archB?.archivedAt,
+            }
+          );
+        });
+      }
       const validRanks = item.entries.map((e) => e.rank).filter((r) => r > 0);
       item.avgRank =
         validRanks.length > 0
@@ -702,25 +748,38 @@ export function CountryHistoriesView({
       ) : (
         <>
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
-        <div className="space-y-1.5">
-          <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
-            <Globe className="w-3.5 h-3.5" />
-            <span>Окрема вкладка учасників та історії</span>
+        <div className="flex items-start gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-1"
+              aria-label="На головну"
+              title="На головну"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
+          <div className="space-y-1.5">
+            <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
+              <Globe className="w-3.5 h-3.5" />
+              <span>Окрема вкладка учасників та історії</span>
+            </div>
+            <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
+              {viewTab === 'participants'
+                ? 'Країни-учасниці'
+                : viewTab === 'order'
+                  ? 'Порядок виступів'
+                  : 'Історія країн'}
+            </h1>
+            <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
+              {viewTab === 'participants'
+                ? `Учасники сезону ${config.contestName} (${config.contestYear}), пісні, закріплені куратори та статус голосування.`
+                : viewTab === 'order'
+                  ? 'Стартова сітка фіналу, тривалість треків, посилання на пісні та нотатки постановки.'
+                  : 'Усі виступи, результати, перемоги, подіуми, дебюти та профілі кожної країни-учасниці — напряму пов’язані з архівом конкурсу.'}
+            </p>
           </div>
-          <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
-            {viewTab === 'participants'
-              ? 'Країни-учасниці'
-              : viewTab === 'order'
-                ? 'Порядок виступів'
-                : 'Історія країн'}
-          </h1>
-          <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
-            {viewTab === 'participants'
-              ? `Учасники сезону ${config.contestName} (${config.contestYear}), пісні, закріплені куратори та статус голосування.`
-              : viewTab === 'order'
-                ? 'Стартова сітка фіналу, тривалість треків, посилання на пісні та нотатки постановки.'
-                : 'Усі виступи, результати, перемоги, подіуми, дебюти та профілі кожної країни-учасниці — напряму пов’язані з архівом конкурсу.'}
-          </p>
         </div>
 
         {isAdmin && viewTab === 'order' && orderedCountries.length >= 2 && (

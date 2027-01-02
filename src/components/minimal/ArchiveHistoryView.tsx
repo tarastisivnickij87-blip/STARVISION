@@ -50,6 +50,7 @@ import { CountryFlag } from '../CountryFlag';
 interface ArchiveHistoryViewProps {
   initialArchiveId?: string | null;
   onClearInitialArchive?: () => void;
+  onBack?: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -96,6 +97,7 @@ const EMPTY_FORM = {
 export function ArchiveHistoryView({
   initialArchiveId,
   onClearInitialArchive,
+  onBack,
   notify,
 }: ArchiveHistoryViewProps) {
   const {
@@ -122,6 +124,8 @@ export function ArchiveHistoryView({
   const [exportingKey, setExportingKey] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
+  const [editingInitialTab, setEditingInitialTab] = useState<'final' | 'semifinals'>('final');
+  const [activeStageTab, setActiveStageTab] = useState<'final' | string>('final');
   const [creatingArchiveMeta, setCreatingArchiveMeta] = useState<{
     linkHistory?: ContestHistoryRecord;
     title?: string;
@@ -258,6 +262,7 @@ export function ArchiveHistoryView({
 
   useEffect(() => {
     setSwitcherOpen(false);
+    setActiveStageTab('final');
   }, [selectedEditionKey]);
 
   useEffect(() => {
@@ -348,6 +353,16 @@ export function ArchiveHistoryView({
             s.nameUk.toLowerCase().includes(q) ||
             s.artist.toLowerCase().includes(q) ||
             s.songTitle.toLowerCase().includes(q)
+        ) ||
+        ed.archive?.semifinals?.some(
+          (sf) =>
+            sf.title.toLowerCase().includes(q) ||
+            sf.entries.some(
+              (s) =>
+                s.nameUk.toLowerCase().includes(q) ||
+                s.artist.toLowerCase().includes(q) ||
+                s.songTitle.toLowerCase().includes(q)
+            )
         )
       );
     });
@@ -389,26 +404,31 @@ export function ArchiveHistoryView({
     setFormOpen(true);
   };
 
-  const handleExportEditionPng = async (ed: UnifiedEdition) => {
-    const standings = ed.archive?.standings || [];
-    if (standings.length === 0) {
-      notify('info', 'Немає результатів', 'Додайте таблицю результатів цього сезону, щоб зробити PNG.');
+  const handleExportEditionPng = async (ed: UnifiedEdition, stageId = 'final') => {
+    const sf =
+      stageId !== 'final'
+        ? ed.archive?.semifinals?.find((item) => item.id === stageId)
+        : undefined;
+    const rawRows = sf ? sf.entries : ed.archive?.standings || [];
+    if (rawRows.length === 0) {
+      notify('info', 'Немає результатів', 'Додайте таблицю результатів цього етапу, щоб зробити PNG.');
       return;
     }
     setExportingKey(ed.key);
     try {
-      const sortedRows = [...standings].sort((a, b) => a.rank - b.rank);
+      const sortedRows = [...rawRows].sort((a, b) => a.rank - b.rank || b.totalPoints - a.totalPoints);
       const subtitleParts = [
-        ed.edition,
+        sf ? sf.title : ed.edition,
         ed.contestDate,
         [ed.hostCity, ed.hostCountry].filter(Boolean).join(', '),
         ed.slogan ? `«${ed.slogan}»` : '',
       ].filter(Boolean);
       const seasonNum = extractSeasonNumber(ed.title) ?? extractSeasonNumber(ed.edition);
       const slugBase = seasonNum !== null ? `season-${seasonNum}` : ed.archive?.id.slice(0, 10) || 'season';
+      const stageSlug = sf ? `-${sf.id.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 16)}` : '';
 
       const filename = await exportStandingsToPng({
-        title: ed.title,
+        title: sf ? `${ed.title} · ${sf.title}` : ed.title,
         subtitle: subtitleParts.join(' · ') || 'Підсумкові результати конкурсу',
         rows: sortedRows.map((row) => ({
           rank: row.rank,
@@ -419,9 +439,10 @@ export function ArchiveHistoryView({
           juryPoints: row.juryPoints,
           telePoints: row.telePoints,
           totalPoints: row.totalPoints,
+          ...(sf && 'qualified' in row ? { qualified: Boolean(row.qualified) } : {}),
         })),
         focusMetric: 'total',
-        filenameSlug: `starvision-${slugBase}`,
+        filenameSlug: `starvision-${slugBase}${stageSlug}`,
         footerText: config.footerText || config.mainTitle || 'STAR VISION',
       });
       notify('success', 'PNG збережено', `Файл ${filename} завантажено.`);
@@ -677,14 +698,35 @@ export function ArchiveHistoryView({
               {isAdmin && (
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   {selectedEdition.archive && (
-                    <button
-                      type="button"
-                      onClick={() => setEditingArchive(selectedEdition.archive!)}
-                      className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
-                    >
-                      <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
-                      <span>Учасники й місця</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingInitialTab('final');
+                          setEditingArchive(selectedEdition.archive!);
+                        }}
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+                      >
+                        <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>Учасники й місця</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingInitialTab('semifinals');
+                          setEditingArchive(selectedEdition.archive!);
+                        }}
+                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+                      >
+                        <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />
+                        <span>
+                          Півфінали
+                          {selectedEdition.archive.semifinals?.length
+                            ? ` (${selectedEdition.archive.semifinals.length})`
+                            : ''}
+                        </span>
+                      </button>
+                    </>
                   )}
                   {!selectedEdition.archive && selectedEdition.history && (
                     <button
@@ -870,180 +912,318 @@ export function ArchiveHistoryView({
                 </div>
               )}
 
-              {/* Full Archived Standings Table */}
-              {selectedEdition.archive && selectedEdition.archive.standings.length > 0 ? (
-                <section className="min-card overflow-hidden">
-                  <div className="p-4 sm:p-5 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
-                    <span className="font-display font-bold text-base text-[var(--ink)]">
-                      Підсумкова таблиця балів
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="font-tabular">
-                        Бюлетенів журі: {selectedEdition.archive.juryBallotsCount} · Телеголосів:{' '}
-                        {selectedEdition.archive.teleBallotsCount} · Збережено:{' '}
-                        {formatTimestamp(selectedEdition.archive.archivedAt)}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={exportingKey === selectedEdition.key}
-                        onClick={() => handleExportEditionPng(selectedEdition)}
-                        className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer disabled:opacity-50"
-                      >
-                        <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        <span>
-                          {exportingKey === selectedEdition.key ? 'Створення PNG...' : 'Зробити PNG'}
-                        </span>
-                      </button>
-                      {isAdmin && (
-                        <button
-                          type="button"
-                          onClick={() => setEditingArchive(selectedEdition.archive!)}
-                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" />
-                          <span>Редагувати таблицю та місця</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-
-                  {(() => {
-                    const maxPts = Math.max(
-                      1,
-                      ...selectedEdition.archive!.standings.map((r) => r.totalPoints || 0)
-                    );
-                    const rankTone = (rank: number) => {
+              {/* Full Archived Standings & Semi-finals Table */}
+              {selectedEdition.archive &&
+              (selectedEdition.archive.standings.length > 0 ||
+                (selectedEdition.archive.semifinals?.length ?? 0) > 0) ? (
+                (() => {
+                  const arch = selectedEdition.archive!;
+                  const semifinals = arch.semifinals || [];
+                  const activeSemifinal =
+                    activeStageTab !== 'final'
+                      ? semifinals.find((sf) => sf.id === activeStageTab) || null
+                      : null;
+                  const stageRows = activeSemifinal ? activeSemifinal.entries : arch.standings;
+                  const isSemifinalView = Boolean(activeSemifinal);
+                  const maxPts = Math.max(1, ...stageRows.map((r) => r.totalPoints || 0));
+                  const rankTone = (rank: number) => {
+                    if (!isSemifinalView) {
                       if (rank === 1)
                         return 'bg-amber-500/18 text-amber-700 dark:text-amber-300 border border-amber-500/35';
                       if (rank === 2)
                         return 'bg-slate-400/18 text-slate-700 dark:text-slate-200 border border-slate-400/35';
                       if (rank === 3)
                         return 'bg-orange-500/16 text-orange-700 dark:text-orange-300 border border-orange-500/35';
-                      return 'bg-[var(--surface-muted)] text-[var(--ink-muted)] border border-transparent';
-                    };
-                    return (
-                      <>
-                        {/* Mobile compact scoreboard cards (no horizontal scroll needed to see points) */}
-                        <div className="md:hidden divide-y divide-[var(--border)]">
-                          {selectedEdition.archive!.standings.map((row, idx) => {
-                            const widthPct = Math.round(((row.totalPoints || 0) / maxPts) * 100);
-                            return (
-                              <div
-                                key={`${selectedEdition.key}_m_${row.countryId}_${row.rank}_${idx}`}
-                                className="p-3.5 space-y-2.5"
+                    }
+                    return 'bg-[var(--surface-muted)] text-[var(--ink-muted)] border border-transparent';
+                  };
+
+                  return (
+                    <section className="min-card overflow-hidden">
+                      <div className="p-4 sm:p-5 border-b border-[var(--border)] space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)]">
+                          <span className="font-display font-bold text-base text-[var(--ink)]">
+                            {activeSemifinal
+                              ? `${activeSemifinal.title} — результати відбору`
+                              : 'Підсумкова таблиця балів'}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <span className="font-tabular">
+                              {activeSemifinal ? (
+                                <>
+                                  Учасників: {activeSemifinal.entries.length} · Пройшли у фінал:{' '}
+                                  {activeSemifinal.entries.filter((e) => e.qualified).length}
+                                </>
+                              ) : (
+                                <>
+                                  Бюлетенів журі: {arch.juryBallotsCount} · Телеголосів:{' '}
+                                  {arch.teleBallotsCount} · Збережено:{' '}
+                                  {formatTimestamp(arch.archivedAt)}
+                                </>
+                              )}
+                            </span>
+                            {stageRows.length > 0 && (
+                              <button
+                                type="button"
+                                disabled={exportingKey === selectedEdition.key}
+                                onClick={() =>
+                                  handleExportEditionPng(
+                                    selectedEdition,
+                                    activeSemifinal ? activeSemifinal.id : 'final'
+                                  )
+                                }
+                                className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer disabled:opacity-50"
                               >
-                                <div className="flex items-center justify-between gap-3">
-                                  <div className="flex items-center gap-2.5 min-w-0">
-                                    <span
-                                      className={`inline-flex items-center justify-center w-8 h-8 rounded-xl font-tabular text-xs font-extrabold shrink-0 ${rankTone(
-                                        row.rank
-                                      )}`}
-                                    >
-                                      {String(row.rank).padStart(2, '0')}
-                                    </span>
-                                    <CountryFlag code={row.code} size="sm" />
-                                    <div className="min-w-0">
-                                      <div className="text-sm font-bold text-[var(--ink)] truncate">
-                                        {row.nameUk}
-                                      </div>
-                                      <div className="text-[11px] text-[var(--ink-muted)] truncate">
-                                        {row.artist} · «{row.songTitle}»
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  <div className="text-right shrink-0 pl-2">
-                                    <div
-                                      className={`font-tabular text-lg font-extrabold leading-none ${
-                                        row.rank <= 3 ? 'text-[var(--accent)]' : 'text-[var(--ink)]'
-                                      }`}
-                                    >
-                                      {row.totalPoints}
-                                    </div>
-                                    <div className="text-[10px] text-[var(--ink-muted)] mt-1 font-tabular">
-                                      Ж {row.juryPoints} · Г {row.telePoints}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
-                                  <div
-                                    className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
-                                    style={{ width: `${widthPct}%` }}
-                                  />
-                                </div>
-                              </div>
-                            );
-                          })}
+                                <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                                <span>
+                                  {exportingKey === selectedEdition.key
+                                    ? 'Створення PNG...'
+                                    : 'Зробити PNG'}
+                                </span>
+                              </button>
+                            )}
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingInitialTab(activeSemifinal ? 'semifinals' : 'final');
+                                  setEditingArchive(arch);
+                                }}
+                                className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
+                              >
+                                <Pencil className="w-3 h-3" />
+                                <span>
+                                  {activeSemifinal ? 'Редагувати півфінали' : 'Редагувати таблицю та місця'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
                         </div>
 
-                        {/* Desktop dense standings table */}
-                        <div className="hidden md:block overflow-x-auto min-scroll">
-                          <table className="w-full text-left border-collapse text-sm">
-                            <thead>
-                              <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
-                                <th className="py-3 px-4 w-16">Місце</th>
-                                <th className="py-3 px-4">Країна</th>
-                                <th className="py-3 px-4">Артист · Пісня</th>
-                                <th className="py-3 px-4 text-right w-24">Журі</th>
-                                <th className="py-3 px-4 text-right w-24">Глядачі</th>
-                                <th className="py-3 px-4 text-right w-28">Разом</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-[var(--border)]">
-                              {selectedEdition.archive!.standings.map((row, idx) => {
-                                const widthPct = Math.round(((row.totalPoints || 0) / maxPts) * 100);
-                                return (
-                                  <tr
-                                    key={`${selectedEdition.key}_${row.countryId}_${row.rank}_${idx}`}
-                                    className="hover:bg-[var(--surface-hover)] transition-colors"
-                                  >
-                                    <td className="py-3 px-4">
+                        {semifinals.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => setActiveStageTab('final')}
+                              className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer font-tabular ${
+                                !activeSemifinal
+                                  ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
+                                  : 'border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                              }`}
+                            >
+                              Фінал ({arch.standings.length})
+                            </button>
+                            {semifinals.map((sf) => {
+                              const active = activeSemifinal?.id === sf.id;
+                              return (
+                                <button
+                                  key={sf.id}
+                                  type="button"
+                                  onClick={() => setActiveStageTab(sf.id)}
+                                  className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer font-tabular ${
+                                    active
+                                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
+                                      : 'border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                                  }`}
+                                >
+                                  {sf.title} ({sf.entries.length})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+
+                      {stageRows.length === 0 ? (
+                        <div className="p-8 text-center text-xs text-[var(--ink-muted)]">
+                          У цьому етапі поки немає записів учасників.
+                        </div>
+                      ) : (
+                        <>
+                          {/* Mobile compact scoreboard cards */}
+                          <div className="md:hidden divide-y divide-[var(--border)]">
+                            {stageRows.map((row, idx) => {
+                              const widthPct = Math.round(((row.totalPoints || 0) / maxPts) * 100);
+                              const qualifiedFlag =
+                                isSemifinalView && 'qualified' in row
+                                  ? Boolean(row.qualified)
+                                  : null;
+                              return (
+                                <div
+                                  key={`${selectedEdition.key}_${activeStageTab}_m_${row.countryId}_${row.rank}_${idx}`}
+                                  className={`p-3.5 space-y-2.5 ${
+                                    qualifiedFlag === true ? 'bg-emerald-500/6' : ''
+                                  }`}
+                                >
+                                  <div className="flex items-center justify-between gap-3">
+                                    <div className="flex items-center gap-2.5 min-w-0">
                                       <span
-                                        className={`inline-flex items-center justify-center w-8 h-7 rounded-lg font-tabular text-xs font-extrabold ${rankTone(
-                                          row.rank
-                                        )}`}
+                                        className={`inline-flex items-center justify-center w-8 h-8 rounded-xl font-tabular text-xs font-extrabold shrink-0 ${
+                                          qualifiedFlag === true
+                                            ? 'bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35'
+                                            : rankTone(row.rank)
+                                        }`}
                                       >
                                         {String(row.rank).padStart(2, '0')}
                                       </span>
-                                    </td>
-                                    <td className="py-3 px-4 min-w-[200px]">
-                                      <div className="flex items-center gap-2.5 font-semibold text-[var(--ink)]">
-                                        <CountryFlag code={row.code} size="sm" />
-                                        <span>{row.nameUk}</span>
+                                      <CountryFlag code={row.code} size="sm" />
+                                      <div className="min-w-0">
+                                        <div className="text-sm font-bold text-[var(--ink)] flex items-center gap-1.5 min-w-0">
+                                          <span className="truncate">{row.nameUk}</span>
+                                          {qualifiedFlag !== null && (
+                                            <span
+                                              className={`text-[11px] font-bold shrink-0 ${
+                                                qualifiedFlag
+                                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                                  : 'text-[var(--ink-muted)] font-normal'
+                                              }`}
+                                            >
+                                              · {qualifiedFlag ? 'Пройшла' : 'Вибула'}
+                                            </span>
+                                          )}
+                                        </div>
+                                        {(row.artist || row.songTitle) && (
+                                          <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                                            {row.artist}
+                                            {row.songTitle ? ` · «${row.songTitle}»` : ''}
+                                          </div>
+                                        )}
                                       </div>
-                                      <div className="mt-1.5 h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
-                                        <div
-                                          className="h-full bg-[var(--accent)] rounded-full transition-all duration-300"
-                                          style={{ width: `${widthPct}%` }}
-                                        />
+                                    </div>
+
+                                    <div className="text-right shrink-0 pl-2">
+                                      <div
+                                        className={`font-tabular text-lg font-extrabold leading-none ${
+                                          qualifiedFlag === true
+                                            ? 'text-emerald-600 dark:text-emerald-400'
+                                            : !isSemifinalView && row.rank <= 3
+                                              ? 'text-[var(--accent)]'
+                                              : 'text-[var(--ink)]'
+                                        }`}
+                                      >
+                                        {row.totalPoints}
                                       </div>
-                                    </td>
-                                    <td className="py-3 px-4 text-xs text-[var(--ink-secondary)]">
-                                      <span className="font-semibold text-[var(--ink)]">
-                                        {row.artist}
-                                      </span>{' '}
-                                      · «{row.songTitle}»
-                                    </td>
-                                    <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
-                                      {row.juryPoints}
-                                    </td>
-                                    <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
-                                      {row.telePoints}
-                                    </td>
-                                    <td className="py-3 px-4 text-right font-tabular text-base font-extrabold text-[var(--ink)]">
-                                      {row.totalPoints}
-                                    </td>
-                                  </tr>
-                                );
-                              })}
-                            </tbody>
-                          </table>
-                        </div>
-                      </>
-                    );
-                  })()}
-                </section>
+                                      <div className="text-[10px] text-[var(--ink-muted)] mt-1 font-tabular">
+                                        Ж {row.juryPoints} · Г {row.telePoints}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-300 ${
+                                        qualifiedFlag === true
+                                          ? 'bg-emerald-500'
+                                          : 'bg-[var(--accent)]'
+                                      }`}
+                                      style={{ width: `${widthPct}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Desktop dense standings table */}
+                          <div className="hidden md:block overflow-x-auto min-scroll">
+                            <table className="w-full text-left border-collapse text-sm">
+                              <thead>
+                                <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[11px] uppercase tracking-wider font-semibold text-[var(--ink-muted)]">
+                                  <th className="py-3 px-4 w-16">Місце</th>
+                                  <th className="py-3 px-4">Країна</th>
+                                  <th className="py-3 px-4">Артист · Пісня</th>
+                                  {isSemifinalView && <th className="py-3 px-4 w-28">Результат</th>}
+                                  <th className="py-3 px-4 text-right w-24">Журі</th>
+                                  <th className="py-3 px-4 text-right w-24">Глядачі</th>
+                                  <th className="py-3 px-4 text-right w-28">Разом</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[var(--border)]">
+                                {stageRows.map((row, idx) => {
+                                  const widthPct = Math.round(((row.totalPoints || 0) / maxPts) * 100);
+                                  const qualifiedFlag =
+                                    isSemifinalView && 'qualified' in row
+                                      ? Boolean(row.qualified)
+                                      : null;
+                                  return (
+                                    <tr
+                                      key={`${selectedEdition.key}_${activeStageTab}_${row.countryId}_${row.rank}_${idx}`}
+                                      className={`transition-colors ${
+                                        qualifiedFlag === true
+                                          ? 'bg-emerald-500/6 hover:bg-emerald-500/12'
+                                          : 'hover:bg-[var(--surface-hover)]'
+                                      }`}
+                                    >
+                                      <td className="py-3 px-4">
+                                        <span
+                                          className={`inline-flex items-center justify-center w-8 h-7 rounded-lg font-tabular text-xs font-extrabold ${
+                                            qualifiedFlag === true
+                                              ? 'bg-emerald-500/18 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35'
+                                              : rankTone(row.rank)
+                                          }`}
+                                        >
+                                          {String(row.rank).padStart(2, '0')}
+                                        </span>
+                                      </td>
+                                      <td className="py-3 px-4 min-w-[200px]">
+                                        <div className="flex items-center gap-2.5 font-semibold text-[var(--ink)]">
+                                          <CountryFlag code={row.code} size="sm" />
+                                          <span>{row.nameUk}</span>
+                                        </div>
+                                        <div className="mt-1.5 h-1.5 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                                          <div
+                                            className={`h-full rounded-full transition-all duration-300 ${
+                                              qualifiedFlag === true
+                                                ? 'bg-emerald-500'
+                                                : 'bg-[var(--accent)]'
+                                            }`}
+                                            style={{ width: `${widthPct}%` }}
+                                          />
+                                        </div>
+                                      </td>
+                                      <td className="py-3 px-4 text-xs text-[var(--ink-secondary)]">
+                                        {row.artist || row.songTitle ? (
+                                          <>
+                                            <span className="font-semibold text-[var(--ink)]">
+                                              {row.artist}
+                                            </span>
+                                            {row.songTitle ? ` · «${row.songTitle}»` : ''}
+                                          </>
+                                        ) : (
+                                          <span className="text-[var(--ink-muted)]">—</span>
+                                        )}
+                                      </td>
+                                      {isSemifinalView && (
+                                        <td className="py-3 px-4 text-xs font-semibold">
+                                          {qualifiedFlag ? (
+                                            <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                              Пройшла
+                                            </span>
+                                          ) : (
+                                            <span className="text-[var(--ink-muted)]">Вибула</span>
+                                          )}
+                                        </td>
+                                      )}
+                                      <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
+                                        {row.juryPoints}
+                                      </td>
+                                      <td className="py-3 px-4 text-right font-tabular text-xs text-[var(--ink-secondary)]">
+                                        {row.telePoints}
+                                      </td>
+                                      <td className="py-3 px-4 text-right font-tabular text-base font-extrabold text-[var(--ink)]">
+                                        {row.totalPoints}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </>
+                      )}
+                    </section>
+                  );
+                })()
               ) : (
                 <div className="min-card p-10 text-center text-sm text-[var(--ink-muted)]">
                   Таблиця результатів для цього сезону поки порожня.
@@ -1054,17 +1234,30 @@ export function ArchiveHistoryView({
       ) : (
         <>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
-            <div className="space-y-1.5">
-              <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
-                <Archive className="w-3.5 h-3.5" />
-                <span>Повна історія конкурсу</span>
+            <div className="flex items-start gap-3">
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-1"
+                  aria-label="На головну"
+                  title="На головну"
+                >
+                  <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+                </button>
+              )}
+              <div className="space-y-1.5">
+                <div className="text-xs font-semibold text-[var(--accent)] flex items-center gap-2">
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>Повна історія конкурсу</span>
+                </div>
+                <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
+                  Конкурси
+                </h1>
+                <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
+                  Оберіть сезон, щоб відкрити його окрему сторінку з банером дизайну, описом і таблицею результатів.
+                </p>
               </div>
-              <h1 className="font-display text-2xl sm:text-4xl font-extrabold text-[var(--ink)]">
-                Конкурси
-              </h1>
-              <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
-                Оберіть сезон, щоб відкрити його окрему сторінку з банером дизайну, описом і таблицею результатів.
-              </p>
             </div>
 
             {isAdmin && (
@@ -1250,6 +1443,11 @@ export function ArchiveHistoryView({
                                 {ed.hostCity}
                                 {ed.hostCity && ed.hostCountry ? ', ' : ''}
                                 {ed.hostCountry}
+                              </span>
+                            )}
+                            {(ed.archive?.semifinals?.length ?? 0) > 0 && (
+                              <span>
+                                · Півфіналів: {ed.archive!.semifinals!.length}
                               </span>
                             )}
                           </div>
@@ -1542,6 +1740,7 @@ export function ArchiveHistoryView({
       {editingArchive && isAdmin && (
         <ArchiveSeasonEditorModal
           archive={editingArchive}
+          initialTab={editingInitialTab}
           initialMeta={{ contestDate: selectedEdition?.contestDate }}
           onSaved={async ({ contestDate }) => {
             const hist = selectedEdition?.history;

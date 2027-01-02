@@ -35,6 +35,7 @@ import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
 import { VotingMatrixPanel } from './VotingMatrixPanel';
 
 interface LeaderboardViewProps {
+  onBack?: () => void;
   notify?: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -60,7 +61,7 @@ function getRankTone(rank: number): string {
   return 'bg-[var(--surface-muted)] text-[var(--ink-muted)] border border-transparent';
 }
 
-export function LeaderboardView({ notify }: LeaderboardViewProps) {
+export function LeaderboardView({ onBack, notify }: LeaderboardViewProps) {
   const {
     config,
     countries,
@@ -699,13 +700,26 @@ export function LeaderboardView({ notify }: LeaderboardViewProps) {
       {tab === 'hub' && (
       <section className="min-card p-5 sm:p-6 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="min-w-0">
-            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] tracking-tight">
-              Результати
-            </h1>
-            <p className="mt-1 text-xs sm:text-sm text-[var(--ink-secondary)]">
-              {config.contestName} {config.contestYear} · Синхронізований підрахунок балів журі та телеголосування.
-            </p>
+          <div className="flex items-start gap-3 min-w-0">
+            {onBack && (
+              <button
+                type="button"
+                onClick={onBack}
+                className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-0.5"
+                aria-label="На головну"
+                title="На головну"
+              >
+                <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] tracking-tight">
+                Результати
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm text-[var(--ink-secondary)]">
+                {config.contestName} {config.contestYear} · Синхронізований підрахунок балів журі та телеголосування.
+              </p>
+            </div>
           </div>
         </div>
 

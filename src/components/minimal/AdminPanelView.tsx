@@ -72,6 +72,7 @@ export type AdminSection =
 
 interface AdminPanelViewProps {
   initialSection?: AdminSection;
+  onBack?: () => void;
   onSignIn: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
@@ -127,6 +128,7 @@ function ToggleSwitch({
 
 export function AdminPanelView({
   initialSection = 'hub',
+  onBack,
   onSignIn,
   notify,
 }: AdminPanelViewProps) {
@@ -306,7 +308,18 @@ export function AdminPanelView({
   if (!user) {
     return (
       <div className="max-w-lg mx-auto py-12 text-center">
-        <div className="min-card p-8 space-y-4">
+        <div className="min-card p-8 space-y-4 relative">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer absolute left-4 top-4"
+              aria-label="На головну"
+              title="На головну"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
           <Lock className="w-8 h-8 text-[var(--accent)] mx-auto" />
           <h1 className="font-display text-2xl font-bold text-[var(--ink)]">
             Панель адміністратора
@@ -329,7 +342,18 @@ export function AdminPanelView({
   if (!isAdmin) {
     return (
       <div className="max-w-lg mx-auto py-12 text-center">
-        <div className="min-card p-8 space-y-3">
+        <div className="min-card p-8 space-y-3 relative">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer absolute left-4 top-4"
+              aria-label="На головну"
+              title="На головну"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
           <ShieldAlert className="w-8 h-8 text-[var(--danger)] mx-auto" />
           <h1 className="font-display text-xl font-bold text-[var(--ink)]">Доступ обмежено</h1>
           <p className="text-sm text-[var(--ink-muted)]">
@@ -741,16 +765,29 @@ export function AdminPanelView({
           {/* Unified Studio Header + Integrated 4-KPI Strip */}
           <header className="min-card overflow-hidden">
             <div className="px-5 py-5 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-              <div className="space-y-1">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
-                  STAR VISION · Адміністрування
+              <div className="flex items-start gap-3">
+                {onBack && (
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-0.5"
+                    aria-label="На головну"
+                    title="На головну"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+                  </button>
+                )}
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent)]">
+                    STAR VISION · Адміністрування
+                  </div>
+                  <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] tracking-tight">
+                    Студія адміністратора
+                  </h1>
+                  <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
+                    Обирайте розділ у вигляді карток: керування ефіром, етапами, учасниками, новинами й дизайном сайту.
+                  </p>
                 </div>
-                <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] tracking-tight">
-                  Студія адміністратора
-                </h1>
-                <p className="text-xs sm:text-sm text-[var(--ink-muted)] max-w-2xl">
-                  Обирайте розділ у вигляді карток: керування ефіром, етапами, учасниками, новинами й дизайном сайту.
-                </p>
               </div>
               {!configExists && (
                 <button

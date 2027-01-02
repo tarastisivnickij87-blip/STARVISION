@@ -32,6 +32,20 @@ export interface CountryDetailEntryHistory {
   totalPoints: number;
 }
 
+export interface CountrySemifinalEntryHistory {
+  archiveId: string;
+  archiveTitle: string;
+  year: string;
+  stageTitle: string;
+  rank: number;
+  artist: string;
+  songTitle: string;
+  juryPoints: number;
+  telePoints: number;
+  totalPoints: number;
+  qualified: boolean;
+}
+
 export interface CountryDetailData {
   key: string;
   countryId: string;
@@ -59,6 +73,7 @@ export interface CountryDetailData {
   avgPoints: number | null;
   totalPoints: number;
   entries: CountryDetailEntryHistory[];
+  semifinalEntries?: CountrySemifinalEntryHistory[];
 }
 
 interface CountryDetailPageProps {
@@ -572,6 +587,68 @@ export function CountryDetailPage({
               </>
             )}
           </section>
+
+          {country.semifinalEntries && country.semifinalEntries.length > 0 && (
+            <section className="min-card overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-[var(--border)] flex items-center justify-between gap-3">
+                <h2 className="font-display text-base sm:text-lg font-extrabold text-[var(--ink)]">
+                  Виступи у півфіналах ({country.semifinalEntries.length})
+                </h2>
+              </div>
+              <div className="divide-y divide-[var(--border)]">
+                {country.semifinalEntries.map((sf, idx) => (
+                  <div
+                    key={`${sf.archiveId}_${sf.stageTitle}_${idx}`}
+                    className="p-3.5 sm:px-5 flex flex-wrap items-center justify-between gap-3 hover:bg-[var(--surface-hover)] transition-colors"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <span className="font-tabular font-black text-sm text-[var(--ink)] w-8 shrink-0">
+                        {sf.rank > 0 ? `#${sf.rank}` : '—'}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-bold text-[var(--ink)] truncate">
+                          {sf.archiveTitle}
+                          {sf.year ? ` · ${sf.year}` : ''}
+                          {' · '}
+                          <span className="text-[var(--accent)]">{sf.stageTitle}</span>
+                        </div>
+                        <div className="text-xs text-[var(--ink-secondary)] truncate">
+                          {sf.artist || '—'} · «{sf.songTitle || '—'}»
+                          <span
+                            className={`ml-2 font-semibold ${
+                              sf.qualified
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            · {sf.qualified ? 'Пройшла' : 'Вибула'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                      <div className="text-right font-tabular">
+                        <div className="text-sm font-extrabold text-[var(--accent)]">
+                          {sf.totalPoints}
+                        </div>
+                        <div className="text-[10px] text-[var(--ink-muted)]">
+                          Ж {sf.juryPoints} · Г {sf.telePoints}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => onOpenArchive(sf.archiveId)}
+                        className="min-btn-secondary inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[var(--accent)] cursor-pointer whitespace-nowrap"
+                      >
+                        <span>Сезон</span>
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

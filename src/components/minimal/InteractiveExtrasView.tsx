@@ -34,6 +34,13 @@ import {
 } from '../../lib/firestoreService';
 import { computeFirestoreLeaderboard, ScheduleStatus } from '../../lib/firestoreTypes';
 import { scorePredictionsTournament } from '../../lib/contestAwards';
+import { compareSeasons, extractSeasonNumber } from '../../lib/seasonOrder';
+import {
+  extractBannerThemeFromImage,
+  getCachedBannerTheme,
+  getContrastInk,
+  SeasonBannerThemeOverride,
+} from '../../lib/themes';
 import { NotificationKind } from '../../shared/types';
 import { CountryFlag } from '../CountryFlag';
 import { ScrollReveal } from '../ScrollReveal';
@@ -62,6 +69,7 @@ export type ExtrasSubTab =
 
 interface InteractiveExtrasViewProps {
   initialSubTab?: ExtrasSubTab;
+  onBack?: () => void;
   onOpenArchive?: (archiveId: string) => void;
   onOpenProfile?: (uid: string) => void;
   onSignIn: () => void;
@@ -83,6 +91,8 @@ interface UnifiedEntry {
 }
 
 const TOP5_STORAGE_KEY = 'sv09_my_top5';
+const TOP_BY_SEASON_STORAGE_KEY = 'sv09_my_top_by_season_v1';
+const TOP_SEASON_STORAGE_KEY = 'sv09_my_top_season_v1';
 const TOP_SIZE_STORAGE_KEY = 'sv09_my_top_size';
 const PREDICT_STORAGE_KEY = 'sv09_my_top3';
 
@@ -101,6 +111,32 @@ function readStoredList(key: string, maxLen: number): string[] {
 function writeStoredList(key: string, list: string[]) {
   try {
     window.localStorage.setItem(key, JSON.stringify(list));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function readStoredTopBySeason(): Record<string, string[]> {
+  try {
+    const raw = window.localStorage.getItem(TOP_BY_SEASON_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: Record<string, string[]> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (Array.isArray(v)) {
+        out[k] = Array.from({ length: 10 }, (_, i) => (typeof v[i] === 'string' ? v[i] : ''));
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeStoredTopBySeason(map: Record<string, string[]>) {
+  try {
+    window.localStorage.setItem(TOP_BY_SEASON_STORAGE_KEY, JSON.stringify(map));
   } catch {
     // ignore storage errors
   }
@@ -137,8 +173,11 @@ function renderShareCardPng(opts: {
   contestName: string;
   items: Array<{ rank: number; code: string; country: string; artist: string; song: string }>;
   accent: string;
+  highlightB?: string;
   bg: string;
+  surface?: string;
   ink: string;
+  isDark?: boolean;
 }): Promise<Blob | null> {
   const width = 1080;
   const pad = 64;
@@ -158,53 +197,62 @@ function renderShareCardPng(opts: {
   const ctx = canvas.getContext('2d');
   if (!ctx) return Promise.resolve(null);
 
-  // Rich gradient backdrop
+  const isDark = opts.isDark !== false;
+  const bgBase = opts.bg || '#0B1020';
+  const surfaceMid = opts.surface || (isDark ? '#141B33' : '#FFFFFF');
+  const accent = opts.accent || '#E2BD5D';
+  const glowBColor = opts.highlightB || '#3B82F6';
+  const inkMain = opts.ink || (isDark ? '#FFFFFF' : '#0F172A');
+  const inkSub = isDark ? 'rgba(255,255,255,0.78)' : 'rgba(15,23,42,0.72)';
+  const inkMuted = isDark ? 'rgba(255,255,255,0.52)' : 'rgba(15,23,42,0.52)';
+
+  // Season-themed backdrop gradient
   const grad = ctx.createLinearGradient(0, 0, width, height);
-  grad.addColorStop(0, '#0B1020');
-  grad.addColorStop(0.55, '#141B33');
-  grad.addColorStop(1, '#090D1A');
+  grad.addColorStop(0, bgBase);
+  grad.addColorStop(0.55, surfaceMid);
+  grad.addColorStop(1, bgBase);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Accent glow orbs
-  const glowA = ctx.createRadialGradient(180, 180, 40, 180, 180, 520);
-  glowA.addColorStop(0, `${opts.accent}66`);
+  // Accent glow orbs from season banner
+  const glowA = ctx.createRadialGradient(180, 180, 40, 180, 180, 560);
+  glowA.addColorStop(0, `${accent}${isDark ? '66' : '44'}`);
   glowA.addColorStop(1, 'transparent');
   ctx.fillStyle = glowA;
   ctx.fillRect(0, 0, width, height);
 
-  const glowB = ctx.createRadialGradient(width - 140, height - 180, 30, width - 140, height - 180, 480);
-  glowB.addColorStop(0, '#3B82F644');
+  const glowB = ctx.createRadialGradient(width - 140, height - 180, 30, width - 140, height - 180, 520);
+  glowB.addColorStop(0, `${glowBColor}${isDark ? '55' : '38'}`);
   glowB.addColorStop(1, 'transparent');
   ctx.fillStyle = glowB;
   ctx.fillRect(0, 0, width, height);
 
   // Glass border panel
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
-  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.68)';
+  ctx.strokeStyle = isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.14)';
   ctx.lineWidth = 2;
   ctx.beginPath();
   drawRoundRect(ctx, pad, pad, width - pad * 2, height - pad * 2, 42);
   ctx.fill();
   ctx.stroke();
 
-  // Brand label
-  ctx.fillStyle = '#E2BD5D';
+  // Brand / season label
+  ctx.fillStyle = accent;
   ctx.font = '800 28px Montserrat, system-ui, sans-serif';
   ctx.fillText(opts.contestName.toUpperCase(), pad + 56, pad + 92);
 
   // Title
-  ctx.fillStyle = '#FFFFFF';
+  ctx.fillStyle = inkMain;
   ctx.font = '900 58px Unbounded, Montserrat, system-ui, sans-serif';
   ctx.fillText(opts.title, pad + 56, pad + 178);
 
   // Subtitle
-  ctx.fillStyle = 'rgba(255,255,255,0.72)';
+  ctx.fillStyle = inkSub;
   ctx.font = '600 26px Montserrat, system-ui, sans-serif';
   ctx.fillText(opts.subtitle, pad + 56, pad + 228);
 
   // Divider
-  ctx.fillStyle = 'rgba(255,255,255,0.14)';
+  ctx.fillStyle = isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)';
   ctx.fillRect(pad + 56, pad + 264, width - pad * 2 - 112, 2);
 
   // Ranked rows
@@ -212,8 +260,18 @@ function renderShareCardPng(opts: {
     const y = startY + i * rowH;
     const cardH = rowH - (compactRows ? 16 : 22);
     const badgeSize = compactRows ? 56 : 68;
-    ctx.fillStyle = i === 0 ? 'rgba(226, 189, 93, 0.16)' : 'rgba(255,255,255,0.07)';
-    ctx.strokeStyle = i === 0 ? 'rgba(226, 189, 93, 0.5)' : 'rgba(255,255,255,0.14)';
+    ctx.fillStyle =
+      i === 0
+        ? `${accent}${isDark ? '2B' : '24'}`
+        : isDark
+          ? 'rgba(255,255,255,0.07)'
+          : 'rgba(255,255,255,0.75)';
+    ctx.strokeStyle =
+      i === 0
+        ? `${accent}99`
+        : isDark
+          ? 'rgba(255,255,255,0.14)'
+          : 'rgba(15,23,42,0.12)';
     ctx.lineWidth = 2;
     ctx.beginPath();
     drawRoundRect(ctx, pad + 56, y, width - pad * 2 - 112, cardH, compactRows ? 22 : 28);
@@ -221,11 +279,12 @@ function renderShareCardPng(opts: {
     ctx.stroke();
 
     // Rank badge
-    ctx.fillStyle = i === 0 ? '#E2BD5D' : i === 1 ? '#CBD5E1' : i === 2 ? '#D97757' : opts.accent;
+    const badgeFill = i === 0 ? accent : i === 1 ? glowBColor : i === 2 ? '#D97757' : accent;
+    ctx.fillStyle = badgeFill;
     ctx.beginPath();
     drawRoundRect(ctx, pad + 82, y + (cardH - badgeSize) / 2, badgeSize, badgeSize, compactRows ? 15 : 18);
     ctx.fill();
-    ctx.fillStyle = i < 2 ? '#0F172A' : '#FFFFFF';
+    ctx.fillStyle = getContrastInk(badgeFill);
     ctx.font = compactRows ? '900 28px Unbounded, system-ui, sans-serif' : '900 34px Unbounded, system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(String(item.rank), pad + 82 + badgeSize / 2, y + cardH / 2 + (compactRows ? 10 : 12));
@@ -233,11 +292,11 @@ function renderShareCardPng(opts: {
 
     // Country + Song
     const textX = pad + (compactRows ? 164 : 182);
-    ctx.fillStyle = '#FFFFFF';
+    ctx.fillStyle = inkMain;
     ctx.font = compactRows ? '800 27px Montserrat, system-ui, sans-serif' : '800 32px Montserrat, system-ui, sans-serif';
     ctx.fillText(`${item.code} · ${item.country}`, textX, y + (compactRows ? 40 : 48));
 
-    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.fillStyle = inkSub;
     ctx.font = compactRows ? '600 21px Montserrat, system-ui, sans-serif' : '600 24px Montserrat, system-ui, sans-serif';
     const sub = `${item.artist} — «${item.song}»`;
     const clipped = sub.length > 46 ? `${sub.slice(0, 45)}…` : sub;
@@ -245,7 +304,7 @@ function renderShareCardPng(opts: {
   });
 
   // Footer
-  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.fillStyle = inkMuted;
   ctx.font = '600 22px Montserrat, system-ui, sans-serif';
   ctx.fillText('STARVISION · Збережено для репосту', pad + 56, height - pad - 48);
 
@@ -260,6 +319,7 @@ const STATUS_LABELS: Record<ScheduleStatus, string> = {
 
 export function InteractiveExtrasView({
   initialSubTab = 'hub',
+  onBack,
   onOpenArchive,
   onOpenProfile,
   onSignIn,
@@ -272,12 +332,15 @@ export function InteractiveExtrasView({
     config,
     countries,
     archives,
+    contestHistories,
     scheduleEvents,
     juryVotes,
     teleVotes,
     predictions,
     quizzes,
     activeTheme,
+    appearance,
+    telegramDesign,
   } = useFirebase();
   const [subTab, setSubTab] = useState<ExtrasSubTab>(initialSubTab);
 
@@ -342,8 +405,11 @@ export function InteractiveExtrasView({
       });
     }
     for (const arch of archives) {
+      const seenCodes = new Set<string>();
       for (let idx = 0; idx < arch.standings.length; idx++) {
         const s = arch.standings[idx];
+        const codeUp = (s.code || '').toUpperCase();
+        if (codeUp && codeUp !== 'XX') seenCodes.add(codeUp);
         list.push({
           key: `arch::${arch.id}::${s.code}::${s.artist}::${s.songTitle}::${idx}`,
           reactionKey: `arch_${arch.id}_${s.code}`,
@@ -358,14 +424,169 @@ export function InteractiveExtrasView({
           points: s.totalPoints,
         });
       }
+      for (const sf of arch.semifinals || []) {
+        for (let idx = 0; idx < sf.entries.length; idx++) {
+          const s = sf.entries[idx];
+          const codeUp = (s.code || '').toUpperCase();
+          if (codeUp && codeUp !== 'XX' && seenCodes.has(codeUp)) continue;
+          if (codeUp && codeUp !== 'XX') seenCodes.add(codeUp);
+          list.push({
+            key: `archsf::${arch.id}::${sf.id}::${s.code}::${idx}`,
+            reactionKey: `arch_${arch.id}_${s.code}`,
+            code: s.code,
+            nameUk: s.nameUk,
+            artist: s.artist || sf.title,
+            songTitle: s.songTitle || sf.title,
+            seasonLabel: arch.title,
+            year: arch.contestYear,
+            isCurrent: false,
+          });
+        }
+      }
     }
     return list;
   }, [countries, archives, config.contestName, config.contestYear]);
 
-  const selectablePool = useMemo(() => {
-    if (countries.length > 0) return allEntries.filter((e) => e.isCurrent);
-    return allEntries.slice(0, 60);
-  }, [allEntries, countries.length]);
+  const seasonOptions = useMemo(() => {
+    const historyByArchive = new Map<string, (typeof contestHistories)[number]>();
+    for (const h of contestHistories) {
+      if (h.archiveId) historyByArchive.set(h.archiveId, h);
+    }
+
+    const sortedArchives = [...archives].sort((a, b) => {
+      const ha = historyByArchive.get(a.id);
+      const hb = historyByArchive.get(b.id);
+      return compareSeasons(
+        {
+          sortOrder: a.sortOrder ?? ha?.sortOrder,
+          edition: ha?.edition,
+          title: a.title || a.contestName,
+          year: a.contestYear || ha?.year,
+          archivedAt: a.archivedAt,
+        },
+        {
+          sortOrder: b.sortOrder ?? hb?.sortOrder,
+          edition: hb?.edition,
+          title: b.title || b.contestName,
+          year: b.contestYear || hb?.year,
+          archivedAt: b.archivedAt,
+        }
+      );
+    });
+
+    const list: Array<{
+      id: string;
+      title: string;
+      subtitle: string;
+      bannerUrl: string;
+      isCurrent: boolean;
+      entries: UnifiedEntry[];
+    }> = [];
+
+    for (const arch of sortedArchives) {
+      const hasSemis = (arch.semifinals ?? []).some((sf) => sf.entries.length > 0);
+      if (arch.standings.length === 0 && !hasSemis) continue;
+      const hist = historyByArchive.get(arch.id);
+      const city = (arch.hostCity || hist?.hostCity || '').trim();
+      const year = (arch.contestYear || hist?.year || '').trim();
+      const seenCodes = new Set<string>();
+      const entries: UnifiedEntry[] = arch.standings.map((s, idx) => {
+        const codeUp = (s.code || '').toUpperCase();
+        if (codeUp && codeUp !== 'XX') seenCodes.add(codeUp);
+        return {
+          key: `arch::${arch.id}::${s.code}::${s.artist}::${s.songTitle}::${idx}`,
+          reactionKey: `arch_${arch.id}_${s.code}`,
+          code: s.code,
+          nameUk: s.nameUk,
+          artist: s.artist,
+          songTitle: s.songTitle,
+          seasonLabel: arch.title || arch.contestName,
+          year,
+          isCurrent: false,
+          rank: s.rank,
+          points: s.totalPoints,
+        };
+      });
+      for (const sf of arch.semifinals || []) {
+        for (let idx = 0; idx < sf.entries.length; idx++) {
+          const s = sf.entries[idx];
+          const codeUp = (s.code || '').toUpperCase();
+          if (codeUp && codeUp !== 'XX' && seenCodes.has(codeUp)) continue;
+          if (codeUp && codeUp !== 'XX') seenCodes.add(codeUp);
+          entries.push({
+            key: `archsf::${arch.id}::${sf.id}::${s.code}::${idx}`,
+            reactionKey: `arch_${arch.id}_${s.code}`,
+            code: s.code,
+            nameUk: s.nameUk,
+            artist: s.artist || sf.title,
+            songTitle: s.songTitle || sf.title,
+            seasonLabel: arch.title || arch.contestName,
+            year,
+            isCurrent: false,
+          });
+        }
+      }
+      list.push({
+        id: arch.id,
+        title: arch.title || arch.contestName || 'STAR VISION',
+        subtitle: [city, year].filter(Boolean).join(', '),
+        bannerUrl: arch.designImageUrl?.trim() || '',
+        isCurrent: false,
+        entries,
+      });
+    }
+
+    const currentTitle = (config.contestName || 'STAR VISION').trim();
+    const currentNum = extractSeasonNumber(currentTitle);
+    const alreadyArchived = list.some((s) => {
+      if (s.title.trim().toLowerCase() === currentTitle.toLowerCase()) return true;
+      const num = extractSeasonNumber(s.title);
+      return currentNum !== null && num === currentNum;
+    });
+
+    if (countries.length > 0 && !alreadyArchived) {
+      const currentEntries: UnifiedEntry[] = [...countries]
+        .sort((a, b) => (a.runningOrder || 999) - (b.runningOrder || 999) || a.nameUk.localeCompare(b.nameUk, 'uk'))
+        .map((c) => ({
+          key: `cur::${c.id}`,
+          reactionKey: `cur_${c.id}`,
+          code: c.code,
+          nameUk: c.nameUk,
+          artist: c.artist,
+          songTitle: c.songTitle,
+          seasonLabel: currentTitle,
+          year: config.contestYear || '',
+          isCurrent: true,
+        }));
+      const currentBanner =
+        appearance.bgImage?.trim() ||
+        (telegramDesign?.active ? telegramDesign.imageUrl?.trim() || '' : '');
+      list.push({
+        id: '__current__',
+        title: currentTitle,
+        subtitle: [config.hostCity?.trim(), config.contestYear?.trim()].filter(Boolean).join(', '),
+        bannerUrl: currentBanner,
+        isCurrent: true,
+        entries: currentEntries,
+      });
+    }
+
+    return list;
+  }, [
+    archives,
+    contestHistories,
+    countries,
+    config.contestName,
+    config.contestYear,
+    config.hostCity,
+    appearance.bgImage,
+    telegramDesign,
+  ]);
+
+  const currentSeasonPool = useMemo(
+    () => allEntries.filter((e) => e.isCurrent),
+    [allEntries]
+  );
 
   // --- Prediction Card (Top-3) ---
   const [top3, setTop3] = useState<string[]>(() => readStoredList(PREDICT_STORAGE_KEY, 3));
@@ -385,7 +606,7 @@ export function InteractiveExtrasView({
     });
   };
 
-  // --- My Personal Ranking (Top-5 / Top-10) ---
+  // --- My Personal Ranking (Top-5 / Top-10 per season + banner palette) ---
   const [rankingSize, setRankingSize] = useState<5 | 10>(() => {
     try {
       return window.localStorage.getItem(TOP_SIZE_STORAGE_KEY) === '10' ? 10 : 5;
@@ -393,8 +614,119 @@ export function InteractiveExtrasView({
       return 5;
     }
   });
-  const [topList, setTopList] = useState<string[]>(() => readStoredList(TOP5_STORAGE_KEY, 10));
-  const activeTopList = useMemo(() => topList.slice(0, rankingSize), [topList, rankingSize]);
+  const [selectedRankingSeasonId, setSelectedRankingSeasonId] = useState<string>(() => {
+    try {
+      return window.localStorage.getItem(TOP_SEASON_STORAGE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [topBySeason, setTopBySeason] = useState<Record<string, string[]>>(() => {
+    const map = readStoredTopBySeason();
+    if (!map.__current__) {
+      const legacy = readStoredList(TOP5_STORAGE_KEY, 10);
+      if (legacy.some(Boolean)) {
+        map.__current__ = legacy;
+      }
+    }
+    return map;
+  });
+
+  const activeRankingSeason = useMemo(() => {
+    if (seasonOptions.length === 0) return null;
+    const found = seasonOptions.find((s) => s.id === selectedRankingSeasonId);
+    if (found) return found;
+    return seasonOptions[seasonOptions.length - 1];
+  }, [seasonOptions, selectedRankingSeasonId]);
+
+  const activeRankingSeasonKey = activeRankingSeason?.id || '__current__';
+  const activeTopListFull = useMemo(
+    () =>
+      Array.from(
+        { length: 10 },
+        (_, i) => topBySeason[activeRankingSeasonKey]?.[i] || ''
+      ),
+    [topBySeason, activeRankingSeasonKey]
+  );
+  const activeTopList = useMemo(
+    () => activeTopListFull.slice(0, rankingSize),
+    [activeTopListFull, rankingSize]
+  );
+  const top5Pool = useMemo(
+    () => activeRankingSeason?.entries ?? [],
+    [activeRankingSeason]
+  );
+
+  const [seasonBannerTheme, setSeasonBannerTheme] = useState<SeasonBannerThemeOverride | null>(null);
+
+  useEffect(() => {
+    const url = activeRankingSeason?.bannerUrl?.trim() || '';
+    if (!url) {
+      setSeasonBannerTheme(null);
+      return;
+    }
+    const cached = getCachedBannerTheme(url);
+    if (cached !== undefined) {
+      setSeasonBannerTheme(cached);
+      return;
+    }
+    let cancelled = false;
+    setSeasonBannerTheme(null);
+    extractBannerThemeFromImage(url).then((extracted) => {
+      if (!cancelled) {
+        setSeasonBannerTheme(extracted);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeRankingSeason?.bannerUrl]);
+
+  const rankingCardPalette = useMemo(() => {
+    if (subTab === 'top5' && seasonBannerTheme) {
+      return {
+        accent: seasonBannerTheme.theme.themeAccent,
+        highlightB: seasonBannerTheme.highlightB,
+        bg: seasonBannerTheme.theme.themeBg,
+        surface: seasonBannerTheme.theme.themeSurface,
+        ink: seasonBannerTheme.theme.themeInk,
+        isDark: seasonBannerTheme.theme.themeSurfaceMode === 'dark',
+        backdropUrl: seasonBannerTheme.backdropUrl || activeRankingSeason?.bannerUrl || '',
+      };
+    }
+    const useActive = subTab === 'predict' || Boolean(activeRankingSeason?.isCurrent);
+    if (useActive) {
+      const dark = activeTheme.themeSurfaceMode === 'dark';
+      return {
+        accent: activeTheme.themeAccent || '#E2BD5D',
+        highlightB: '#3B82F6',
+        bg: activeTheme.themeBg || (dark ? '#0B1020' : '#F1F5FB'),
+        surface: activeTheme.themeSurface || (dark ? '#151E38' : '#FFFFFF'),
+        ink: activeTheme.themeInk || (dark ? '#FFFFFF' : '#0F172A'),
+        isDark: dark,
+        backdropUrl: activeRankingSeason?.bannerUrl || '',
+      };
+    }
+    return {
+      accent: '#E2BD5D',
+      highlightB: '#38BDF8',
+      bg: '#0B1020',
+      surface: '#151E38',
+      ink: '#FFFFFF',
+      isDark: true,
+      backdropUrl: '',
+    };
+  }, [subTab, seasonBannerTheme, activeRankingSeason, activeTheme]);
+
+  const changeRankingSeason = (seasonId: string) => {
+    setSelectedRankingSeasonId(seasonId);
+    setConfirmClearRanking(null);
+    try {
+      window.localStorage.setItem(TOP_SEASON_STORAGE_KEY, seasonId);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const changeRankingSize = (size: 5 | 10) => {
     setRankingSize(size);
@@ -406,15 +738,16 @@ export function InteractiveExtrasView({
   };
 
   const updateTop5 = (idx: number, val: string) => {
-    setTopList((prev) => {
-      const next = [...prev];
+    setTopBySeason((prev) => {
+      const base = Array.from({ length: 10 }, (_, i) => prev[activeRankingSeasonKey]?.[i] || '');
       if (val) {
-        for (let i = 0; i < next.length; i++) {
-          if (i !== idx && next[i] === val) next[i] = '';
+        for (let i = 0; i < base.length; i++) {
+          if (i !== idx && base[i] === val) base[i] = '';
         }
       }
-      next[idx] = val;
-      writeStoredList(TOP5_STORAGE_KEY, next);
+      base[idx] = val;
+      const next = { ...prev, [activeRankingSeasonKey]: base };
+      writeStoredTopBySeason(next);
       return next;
     });
   };
@@ -422,21 +755,23 @@ export function InteractiveExtrasView({
   const moveTopItem = (idx: number, dir: -1 | 1) => {
     const target = idx + dir;
     if (target < 0 || target >= rankingSize) return;
-    setTopList((prev) => {
-      const next = [...prev];
-      const temp = next[idx];
-      next[idx] = next[target];
-      next[target] = temp;
-      writeStoredList(TOP5_STORAGE_KEY, next);
+    setTopBySeason((prev) => {
+      const base = Array.from({ length: 10 }, (_, i) => prev[activeRankingSeasonKey]?.[i] || '');
+      const temp = base[idx];
+      base[idx] = base[target];
+      base[target] = temp;
+      const next = { ...prev, [activeRankingSeasonKey]: base };
+      writeStoredTopBySeason(next);
       return next;
     });
   };
 
   const downloadRankingCard = async (mode: 'top3' | 'top5') => {
     const pickedKeys = (mode === 'top3' ? top3 : activeTopList).filter(Boolean);
+    const pool = mode === 'top3' ? currentSeasonPool : top5Pool;
     const items = pickedKeys
       .map((k, idx) => {
-        const entry = allEntries.find((e) => e.key === k);
+        const entry = pool.find((e) => e.key === k) || allEntries.find((e) => e.key === k);
         if (!entry) return null;
         return {
           rank: idx + 1,
@@ -453,24 +788,42 @@ export function InteractiveExtrasView({
       return;
     }
 
+    const seasonTitle =
+      mode === 'top3'
+        ? config.contestName || 'STAR VISION'
+        : activeRankingSeason?.title || config.contestName || 'STAR VISION';
+    const seasonSubtitle =
+      mode === 'top3'
+        ? [config.contestName, [config.hostCity, config.contestYear].filter(Boolean).join(', ')]
+            .filter(Boolean)
+            .join(' · ')
+        : [activeRankingSeason?.title, activeRankingSeason?.subtitle].filter(Boolean).join(' · ');
+
     setExporting(true);
     try {
       const blob = await renderShareCardPng({
         title: mode === 'top3' ? 'МІЙ ПРОГНОЗ ТОП-3' : `МІЙ ТОП-${rankingSize}`,
-        subtitle: `${config.contestName} · ${config.hostCity}, ${config.contestYear}`,
-        contestName: config.contestName,
+        subtitle: seasonSubtitle || seasonTitle,
+        contestName: seasonTitle,
         items,
-        accent: activeTheme.themeAccent || '#B91C1C',
-        bg: activeTheme.themeBg || '#0F172A',
-        ink: activeTheme.themeInk || '#FFFFFF',
+        accent: rankingCardPalette.accent,
+        highlightB: rankingCardPalette.highlightB,
+        bg: rankingCardPalette.bg,
+        surface: rankingCardPalette.surface,
+        ink: rankingCardPalette.ink,
+        isDark: rankingCardPalette.isDark,
       });
       if (!blob) throw new Error('Не вдалося згенерувати зображення.');
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
       a.download = mode === 'top3' ? 'starvision-top3.png' : `starvision-top${rankingSize}.png`;
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => a.remove(), 150);
+      window.setTimeout(() => URL.revokeObjectURL(url), 15000);
       notify('success', 'Картку збережено', 'PNG готовий для репосту в Telegram або сторіз.');
     } catch (err) {
       notify('error', 'Помилка збереження', err instanceof Error ? err.message : 'Спробуйте ще раз.');
@@ -704,32 +1057,40 @@ export function InteractiveExtrasView({
 
   return (
     <div className="space-y-6 pb-16">
-      <div className={`${subTab !== 'hub' ? '-mt-2 pb-3.5 space-y-2' : 'pb-4 space-y-3'} border-b border-[var(--border)]`}>
-        {subTab !== 'hub' && (
-          <button
-            type="button"
-            onClick={() => setSubTab('hub')}
-            className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
-            aria-label="Усі інструменти"
-            title="Усі інструменти"
-          >
-            <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
-          </button>
-        )}
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
-            {activeCard ? (
-              <activeCard.Icon className={`w-7 h-7 ${activeCard.gold ? 'text-[var(--gold)]' : 'text-[var(--accent)]'}`} />
-            ) : (
-              <Sparkles className="w-7 h-7 text-[var(--accent)]" />
-            )}
-            <span>{activeCard ? activeCard.title : 'Інтерактив STARVISION'}</span>
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
-            {activeCard
-              ? activeCard.description
-              : 'Обирай будь-який інтерактивний інструмент, порівняння або генератор у вигляді карток.'}
-          </p>
+      <div className="pb-4 border-b border-[var(--border)]">
+        <div className="flex items-start gap-3">
+          {(subTab !== 'hub' || onBack) && (
+            <button
+              type="button"
+              onClick={() => {
+                if (subTab !== 'hub') {
+                  setSubTab('hub');
+                } else {
+                  onBack?.();
+                }
+              }}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-0.5"
+              aria-label={subTab !== 'hub' ? 'Усі інструменти' : 'На головну'}
+              title={subTab !== 'hub' ? 'Усі інструменти' : 'На головну'}
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
+          <div className="min-w-0 flex-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
+              {activeCard ? (
+                <activeCard.Icon className={`w-7 h-7 shrink-0 ${activeCard.gold ? 'text-[var(--gold)]' : 'text-[var(--accent)]'}`} />
+              ) : (
+                <Sparkles className="w-7 h-7 shrink-0 text-[var(--accent)]" />
+              )}
+              <span>{activeCard ? activeCard.title : 'Інтерактив STARVISION'}</span>
+            </h1>
+            <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
+              {activeCard
+                ? activeCard.description
+                : 'Обирай будь-який інтерактивний інструмент, порівняння або генератор у вигляді карток.'}
+            </p>
+          </div>
         </div>
       </div>
 
@@ -1024,6 +1385,26 @@ export function InteractiveExtrasView({
                   )}
                 </div>
 
+                {subTab === 'top5' && seasonOptions.length > 0 && (
+                  <div className="space-y-1.5">
+                    <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                      Сезон для рейтингу
+                    </label>
+                    <select
+                      value={activeRankingSeasonKey}
+                      onChange={(e) => changeRankingSeason(e.target.value)}
+                      className="min-input w-full px-3 py-2.5 text-xs font-semibold"
+                    >
+                      {seasonOptions.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.title}
+                          {s.subtitle ? ` (${s.subtitle})` : ''} · {s.entries.length} пісень
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
                 {subTab === 'predict' && config.predictionsDeadline && (
                   <div className="text-[11px] font-semibold text-[var(--ink-muted)] font-tabular">
                     Дедлайн ставок: {new Date(config.predictionsDeadline).toLocaleString('uk-UA')}
@@ -1031,60 +1412,65 @@ export function InteractiveExtrasView({
                 )}
 
                 <div className="space-y-3">
-                  {(subTab === 'predict' ? top3 : activeTopList).map((val, idx) => (
-                    <div key={idx} className="flex items-center gap-2 sm:gap-3">
-                      <div
-                        className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl font-display font-black text-xs sm:text-sm flex items-center justify-center shrink-0 ${
-                          idx === 0
-                            ? 'bg-[var(--gold)] text-slate-900'
-                            : 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                        }`}
-                      >
-                        #{idx + 1}
-                      </div>
-                      <select
-                        disabled={subTab === 'predict' && predictionsLocked && !isAdmin}
-                        value={val}
-                        onChange={(e) =>
-                          subTab === 'predict'
-                            ? updateTop3(idx, e.target.value)
-                            : updateTop5(idx, e.target.value)
-                        }
-                        className="min-input flex-1 min-w-0 px-3 py-2.5 text-xs font-semibold disabled:opacity-60"
-                      >
-                        <option value="">Оберіть учасника...</option>
-                        {selectablePool.map((e) => (
-                          <option key={e.key} value={e.key}>
-                            {e.code} — {e.nameUk}: {e.artist} — «{e.songTitle}»
-                          </option>
-                        ))}
-                      </select>
-                      {subTab === 'top5' && (
-                        <div className="flex flex-col gap-0.5 shrink-0">
-                          <button
-                            type="button"
-                            disabled={idx === 0}
-                            onClick={() => moveTopItem(idx, -1)}
-                            className="p-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-30 cursor-pointer"
-                            title="Підняти вище"
-                            aria-label="Підняти вище"
-                          >
-                            <ArrowUp className="w-3 h-3" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled={idx === rankingSize - 1}
-                            onClick={() => moveTopItem(idx, 1)}
-                            className="p-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-30 cursor-pointer"
-                            title="Опустити нижче"
-                            aria-label="Опустити нижче"
-                          >
-                            <ArrowDown className="w-3 h-3" />
-                          </button>
+                  {(subTab === 'predict' ? top3 : activeTopList).map((val, idx) => {
+                    const rowPool = subTab === 'predict' ? currentSeasonPool : top5Pool;
+                    return (
+                      <div key={idx} className="flex items-center gap-2 sm:gap-3">
+                        <div
+                          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-xl font-display font-black text-xs sm:text-sm flex items-center justify-center shrink-0 ${
+                            idx === 0
+                              ? 'bg-[var(--gold)] text-slate-900'
+                              : 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                          }`}
+                        >
+                          #{idx + 1}
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        <select
+                          disabled={subTab === 'predict' && predictionsLocked && !isAdmin}
+                          value={val}
+                          onChange={(e) =>
+                            subTab === 'predict'
+                              ? updateTop3(idx, e.target.value)
+                              : updateTop5(idx, e.target.value)
+                          }
+                          className="min-input flex-1 min-w-0 px-3 py-2.5 text-xs font-semibold disabled:opacity-60"
+                        >
+                          <option value="">
+                            {rowPool.length === 0 ? 'Немає пісень у цьому сезоні...' : 'Оберіть учасника...'}
+                          </option>
+                          {rowPool.map((e) => (
+                            <option key={e.key} value={e.key}>
+                              {e.code} — {e.nameUk}: {e.artist} — «{e.songTitle}»
+                            </option>
+                          ))}
+                        </select>
+                        {subTab === 'top5' && (
+                          <div className="flex flex-col gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveTopItem(idx, -1)}
+                              className="p-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-30 cursor-pointer"
+                              title="Підняти вище"
+                              aria-label="Підняти вище"
+                            >
+                              <ArrowUp className="w-3 h-3" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === rankingSize - 1}
+                              onClick={() => moveTopItem(idx, 1)}
+                              className="p-1 rounded-md border border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-30 cursor-pointer"
+                              title="Опустити нижче"
+                              aria-label="Опустити нижче"
+                            >
+                              <ArrowDown className="w-3 h-3" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
                 {subTab === 'predict' && (
@@ -1191,8 +1577,11 @@ export function InteractiveExtrasView({
                               }
                             } else {
                               const empty = Array(10).fill('');
-                              setTopList(empty);
-                              writeStoredList(TOP5_STORAGE_KEY, empty);
+                              setTopBySeason((prev) => {
+                                const next = { ...prev, [activeRankingSeasonKey]: empty };
+                                writeStoredTopBySeason(next);
+                                return next;
+                              });
                             }
                             setConfirmClearRanking(null);
                           }}
@@ -1235,54 +1624,98 @@ export function InteractiveExtrasView({
 
               {/* Live screenshot-ready preview card */}
               <div className="lg:col-span-6">
-                <div
-                  className="rounded-3xl p-6 sm:p-8 text-white space-y-5 border border-white/20 shadow-2xl"
-                  style={{
-                    background: `radial-gradient(circle at 12% 14%, ${activeTheme.themeAccent}88, transparent 58%), linear-gradient(145deg, #0B1020 0%, #151E38 60%, #0A0E1A 100%)`,
-                  }}
-                >
-                  <div className="space-y-1">
-                    <div className="text-[11px] font-extrabold tracking-[0.18em] text-[#E2BD5D] uppercase">
-                      {config.contestName} · {config.contestYear}
-                    </div>
-                    <div className="font-display text-2xl font-black tracking-tight">
-                      {subTab === 'predict' ? 'МІЙ ПРОГНОЗ ТОП-3' : `МІЙ ТОП-${rankingSize}`}
-                    </div>
-                  </div>
+                {(() => {
+                  const previewKicker =
+                    subTab === 'predict'
+                      ? [config.contestName, config.contestYear].filter(Boolean).join(' · ')
+                      : [activeRankingSeason?.title || config.contestName, activeRankingSeason?.subtitle]
+                          .filter(Boolean)
+                          .join(' · ');
+                  const cardDark = rankingCardPalette.isDark;
+                  const subTextClass = cardDark ? 'text-white/75' : 'text-slate-700';
+                  const emptyTextClass = cardDark ? 'text-white/45' : 'text-slate-500';
+                  const rowDefaultStyle = cardDark
+                    ? { backgroundColor: 'rgba(255,255,255,0.08)', borderColor: 'rgba(255,255,255,0.16)' }
+                    : { backgroundColor: 'rgba(255,255,255,0.72)', borderColor: 'rgba(15,23,42,0.12)' };
 
-                  <div className="space-y-2.5">
-                    {(subTab === 'predict' ? top3 : activeTopList).map((val, idx) => {
-                      const entry = allEntries.find((e) => e.key === val);
-                      return (
+                  return (
+                    <div
+                      className="relative overflow-hidden rounded-3xl p-6 sm:p-8 space-y-5 shadow-2xl border"
+                      style={{
+                        color: rankingCardPalette.ink,
+                        borderColor: cardDark ? 'rgba(255,255,255,0.20)' : 'rgba(15,23,42,0.14)',
+                        background: `radial-gradient(circle at 14% 14%, ${rankingCardPalette.accent}55, transparent 58%), radial-gradient(circle at 88% 82%, ${rankingCardPalette.highlightB}44, transparent 58%), linear-gradient(145deg, ${rankingCardPalette.bg} 0%, ${rankingCardPalette.surface} 55%, ${rankingCardPalette.bg} 100%)`,
+                      }}
+                    >
+                      {subTab === 'top5' && rankingCardPalette.backdropUrl && (
                         <div
-                          key={idx}
-                          className={`rounded-2xl px-4 py-3 flex items-center gap-3.5 border ${
-                            idx === 0
-                              ? 'bg-[#E2BD5D]/15 border-[#E2BD5D]/45'
-                              : 'bg-white/10 border-white/15'
-                          }`}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 bg-cover bg-center"
+                          style={{
+                            backgroundImage: `url("${rankingCardPalette.backdropUrl}")`,
+                            opacity: cardDark ? 0.16 : 0.14,
+                            filter: 'blur(18px) saturate(130%)',
+                          }}
+                        />
+                      )}
+
+                      <div className="relative z-10 space-y-1">
+                        <div
+                          className="text-[11px] font-extrabold tracking-[0.18em] uppercase"
+                          style={{ color: rankingCardPalette.accent }}
                         >
-                          <div className="font-display text-lg font-black w-7 text-center text-[#E2BD5D]">
-                            {idx + 1}
-                          </div>
-                          {entry ? (
-                            <div className="flex items-center gap-3 min-w-0">
-                              <CountryFlag code={entry.code} size="sm" />
-                              <div className="min-w-0">
-                                <div className="text-sm font-extrabold truncate">{entry.nameUk}</div>
-                                <div className="text-xs text-white/75 truncate">
-                                  {entry.artist} — «{entry.songTitle}»
-                                </div>
-                              </div>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-white/45 font-semibold">Ще не обрано</span>
-                          )}
+                          {previewKicker}
                         </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                        <div className="font-display text-2xl font-black tracking-tight">
+                          {subTab === 'predict' ? 'МІЙ ПРОГНОЗ ТОП-3' : `МІЙ ТОП-${rankingSize}`}
+                        </div>
+                      </div>
+
+                      <div className="relative z-10 space-y-2.5">
+                        {(subTab === 'predict' ? top3 : activeTopList).map((val, idx) => {
+                          const pool = subTab === 'predict' ? currentSeasonPool : top5Pool;
+                          const entry = pool.find((e) => e.key === val);
+                          return (
+                            <div
+                              key={idx}
+                              className="rounded-2xl px-4 py-3 flex items-center gap-3.5 border transition-colors"
+                              style={
+                                idx === 0
+                                  ? {
+                                      backgroundColor: `${rankingCardPalette.accent}24`,
+                                      borderColor: `${rankingCardPalette.accent}88`,
+                                    }
+                                  : rowDefaultStyle
+                              }
+                            >
+                              <div
+                                className="font-display text-lg font-black w-7 text-center shrink-0"
+                                style={{ color: rankingCardPalette.accent }}
+                              >
+                                {idx + 1}
+                              </div>
+                              {entry ? (
+                                <div className="flex items-center gap-3 min-w-0">
+                                  <CountryFlag code={entry.code} size="sm" />
+                                  <div className="min-w-0">
+                                    <div className="text-sm font-extrabold truncate">{entry.nameUk}</div>
+                                    <div className={`text-xs truncate ${subTextClass}`}>
+                                      {entry.artist} — «{entry.songTitle}»
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : (
+                                <span className={`text-xs font-semibold ${emptyTextClass}`}>
+                                  Ще не обрано
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 

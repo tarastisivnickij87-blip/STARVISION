@@ -138,10 +138,10 @@ interface FirebaseContextValue {
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
-const STATIC_CACHE_TTL_MS = 30 * 60 * 1000;
-const REACTIONS_CACHE_TTL_MS = 10 * 60 * 1000;
-const APPEARANCE_CACHE_TTL_MS = 30 * 60 * 1000;
-const STATUS_CACHE_TTL_MS = 5 * 60 * 1000;
+const STATIC_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
+const REACTIONS_CACHE_TTL_MS = 30 * 60 * 1000;
+const APPEARANCE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+const STATUS_CACHE_TTL_MS = 10 * 60 * 1000;
 const QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
 const TG_SYNCED_FPS_KEY = 'sv09_tg_synced_fps_v1';
 const CORE_INIT_SENTINEL_KEY = 'sv09_core_init_done_v1';
@@ -161,6 +161,8 @@ const PERSISTENT_PUBLIC_CACHE_KEYS = new Set<string>([
   'sv09_cache_quizzes_v1',
   'sv09_cache_stages_v1',
   'sv09_cache_jury_statuses_v1',
+  'sv09_cache_jury_votes_v1',
+  'sv09_cache_tele_votes_v1',
   'sv09_cache_users_dir_v1',
 ]);
 
@@ -767,13 +769,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     if (!authReady) return;
     let alive = true;
     const storageKey = 'sv09_cache_tg_posts_v1';
-    if (!isAdmin) {
-      const cached = readCachedDocs<TelegramPost>(storageKey, STATIC_CACHE_TTL_MS);
-      if (cached) {
-        setFirestoreTelegramPosts(cached);
-        setFirestoreTelegramPostsReady(true);
-        return;
-      }
+    const cached = readCachedDocs<TelegramPost>(storageKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setFirestoreTelegramPosts(cached);
+      setFirestoreTelegramPostsReady(true);
+      return;
     }
     const q = isAdmin
       ? query(collection(db, 'telegramPosts'), limit(150))
@@ -871,6 +871,14 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     saveTelegramPostsToFirestore(toPersist)
       .then(() => {
         writeSyncedPostFps(syncedPostFpRef.current);
+        setFirestoreTelegramPosts((prev) => {
+          const map = new Map<number, TelegramPost>();
+          for (const p of prev) map.set(p.messageId, p);
+          for (const p of toPersist) map.set(p.messageId, p);
+          const merged = Array.from(map.values());
+          writeCachedDocs('sv09_cache_tg_posts_v1', merged);
+          return merged;
+        });
       })
       .catch((err) => {
         console.error('Failed to persist Telegram posts to Firestore:', err);
@@ -1579,6 +1587,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setContests(sortContests([...stale]));
     };
     if (isAdmin) {
+      restoreStale();
       const q = query(collection(db, 'contests'), limit(50));
       return onSnapshot(
         q,
@@ -1634,6 +1643,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setNews(sortNews([...stale]));
     };
     if (isCurator) {
+      restoreStale();
       const q = query(collection(db, 'news'), limit(60));
       return onSnapshot(
         q,
@@ -1696,6 +1706,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setArchives(sortArchives([...stale]));
     };
     if (isAdmin) {
+      restoreStale();
       const q = query(collection(db, 'archives'), limit(60));
       return onSnapshot(
         q,
@@ -1755,6 +1766,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setContestHistories(sortHist([...stale]));
     };
     if (isAdmin) {
+      restoreStale();
       const q = query(collection(db, 'contestHistory'), limit(60));
       return onSnapshot(
         q,
@@ -1805,6 +1817,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setCountryHistories(stale);
     };
     if (isAdmin) {
+      restoreStale();
       const q = query(collection(db, 'countryHistories'), limit(120));
       return onSnapshot(
         q,
@@ -1888,6 +1901,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setScheduleEvents(stale);
     };
     if (isAdmin) {
+      restoreStale();
       const q = query(collection(db, 'scheduleEvents'), limit(60));
       return onSnapshot(
         q,
@@ -1938,6 +1952,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setHallRecords(stale);
     };
     if (isAdmin) {
+      restoreStale();
       const q = query(collection(db, 'hallRecords'), limit(50));
       return onSnapshot(
         q,
@@ -1990,6 +2005,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setContestFacts(sortFacts([...stale]));
     };
     if (isAdmin) {
+      restoreStale();
       const q = query(collection(db, 'contestFacts'), limit(100));
       return onSnapshot(
         q,
@@ -2031,26 +2047,38 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, isAdmin]);
 
-  // Jury votes (live leaderboard, with getDocs fallback on listener error)
+  // Jury votes (live leaderboard, with cached stale fallback if quota hits)
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_jury_votes_v1';
     if ((!configExists || !config.resultsPublic) && !isStaff) {
       setJuryVotes([]);
       return;
     }
     let alive = true;
+    const restoreStale = () => {
+      if (!alive) return;
+      const stale = readCachedDocs<FirestoreJuryVote>(cacheKey, STATUS_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setJuryVotes(stale);
+    };
+    restoreStale();
     const q = isStaff
       ? query(collection(db, 'juryVotes'), limit(100))
       : query(collection(db, 'juryVotes'), where('locked', '==', true), limit(100));
     const applyJury = (docs: Array<{ data: () => unknown }>) => {
       if (!alive) return;
-      setJuryVotes(docs.map((d) => d.data() as FirestoreJuryVote));
+      const list = docs.map((d) => d.data() as FirestoreJuryVote);
+      setJuryVotes(list);
+      if (config.resultsPublic || isStaff) {
+        writeCachedDocs(cacheKey, list);
+      }
     };
     const unsub = onSnapshot(
       q,
       (snap) => applyJury(snap.docs),
       (err) => {
         console.error('Jury votes listener error:', err);
+        restoreStale();
         if (isQuotaError(err)) return;
         getDocs(q)
           .then((snap) => applyJury(snap.docs))
@@ -2063,14 +2091,21 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, configExists, config.resultsPublic, isStaff]);
 
-  // Televotes (live leaderboard, with getDocs fallback on listener error)
+  // Televotes (live leaderboard, with cached stale fallback if quota hits)
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_tele_votes_v1';
     if ((!configExists || !config.resultsPublic) && !isAdmin) {
       setTeleVotes([]);
       return;
     }
     let alive = true;
+    const restoreStale = () => {
+      if (!alive) return;
+      const stale = readCachedDocs<FirestoreTeleVote>(cacheKey, STATUS_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setTeleVotes(stale);
+    };
+    restoreStale();
     const q = isAdmin
       ? query(collection(db, 'teleVotes'), limit(200))
       : query(
@@ -2081,15 +2116,21 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         );
     const applyTele = (docs: Array<{ id: string; data: () => unknown }>) => {
       if (!alive) return;
-      setTeleVotes(
-        docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreTeleVote, 'id'>) }))
-      );
+      const list = docs.map((d) => ({
+        id: d.id,
+        ...(d.data() as Omit<FirestoreTeleVote, 'id'>),
+      }));
+      setTeleVotes(list);
+      if (config.resultsPublic || isAdmin) {
+        writeCachedDocs(cacheKey, list);
+      }
     };
     const unsub = onSnapshot(
       q,
       (snap) => applyTele(snap.docs),
       (err) => {
         console.error('Televotes listener error:', err);
+        restoreStale();
         if (isQuotaError(err)) return;
         getDocs(q)
           .then((snap) => applyTele(snap.docs))
@@ -2318,6 +2359,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (stale && stale.length > 0) setQuizzes(sortQuizzes([...stale]));
     };
     if (isAdmin) {
+      restoreStale();
       const q = query(collection(db, 'quizzes'), limit(100));
       return onSnapshot(
         q,
@@ -2376,6 +2418,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
     if (isAdmin) {
       let alive = true;
+      restoreStale();
       const q = query(collection(db, 'stages'), limit(40));
       const unsub = onSnapshot(
         q,

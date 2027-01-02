@@ -29,6 +29,7 @@ type FeedFilter = 'all' | 'photo' | 'video' | 'audio' | 'links';
 interface TelegramFeedViewProps {
   initialPostId?: string | null;
   onClearInitialPost?: () => void;
+  onBack?: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -444,6 +445,7 @@ function MediaGrid({
 export function TelegramFeedView({
   initialPostId,
   onClearInitialPost,
+  onBack,
   notify,
 }: TelegramFeedViewProps) {
   const {
@@ -840,9 +842,22 @@ export function TelegramFeedView({
                 </span>
               </div>
 
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--ink)] leading-tight">
-                Новини
-              </h1>
+              <div className="flex items-center gap-3">
+                {onBack && (
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
+                    aria-label="На головну"
+                    title="На головну"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+                  </button>
+                )}
+                <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[var(--ink)] leading-tight">
+                  Новини
+                </h1>
+              </div>
 
               {telegramStatus.channelTitle && (
                 <div className="text-xs text-[var(--ink-secondary)] flex flex-wrap items-center gap-2">

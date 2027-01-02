@@ -16,23 +16,56 @@ import {
   getDocFromServer,
   getFirestore,
   initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  persistentSingleTabManager,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
+function isIOSDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  return (
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints || 0) > 1)
+  );
+}
+
 function createDb() {
+  const canUseIndexedDb = typeof window !== 'undefined' && typeof indexedDB !== 'undefined';
+  const restrictMultiTab = isIOSDevice() || isInAppBrowser();
   try {
     return initializeFirestore(
       app,
       {
+        localCache: canUseIndexedDb
+          ? persistentLocalCache({
+              tabManager: restrictMultiTab
+                ? persistentSingleTabManager({ forceOwnership: true })
+                : persistentMultipleTabManager(),
+            })
+          : memoryLocalCache(),
         experimentalAutoDetectLongPolling: true,
       },
       firebaseConfig.firestoreDatabaseId
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    try {
+      return initializeFirestore(
+        app,
+        {
+          localCache: memoryLocalCache(),
+          experimentalAutoDetectLongPolling: true,
+        },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch {
+      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    }
   }
 }
+const app = initializeApp(firebaseConfig);
 export const db = createDb();
 export const auth = getAuth(app);
 auth.languageCode = 'uk';
@@ -105,12 +138,19 @@ export async function testConnection(): Promise<void> {
 
 export function isInAppBrowser(): boolean {
   if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & { standalone?: boolean };
+  if (nav.standalone === true) return false;
   const ua = navigator.userAgent || '';
-  if (/Telegram|Instagram|FBAN|FBAV|TikTok|BytedanceWebview|Musical\.ly|Viber|Line\/|\bwv\)/i.test(ua)) {
+  if (
+    /Telegram|Instagram|FBAN|FBAV|TikTok|BytedanceWebview|Musical\.ly|Viber|Line\/|WhatsApp|Snapchat|LinkedInApp|\bwv\)/i.test(
+      ua
+    )
+  ) {
     return true;
   }
-  const isIOS = /iPhone|iPad|iPod/i.test(ua);
-  if (isIOS && /AppleWebKit/i.test(ua) && !/Safari/i.test(ua)) {
+  const isIOS = isIOSDevice();
+  const isRealIOSBrowser = /Safari|CriOS|FxiOS|EdgiOS|OPiOS|DuckDuckGo/i.test(ua);
+  if (isIOS && /AppleWebKit/i.test(ua) && !isRealIOSBrowser) {
     return true;
   }
   return false;

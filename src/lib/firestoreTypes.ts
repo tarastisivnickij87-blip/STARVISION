@@ -307,6 +307,27 @@ export interface FirestoreTeleVote {
   submittedAt?: Timestamp;
 }
 
+export interface ArchiveSemifinalEntry {
+  rank: number;
+  countryId: string;
+  code: string;
+  nameUk: string;
+  nameEn: string;
+  artist: string;
+  songTitle: string;
+  juryPoints: number;
+  telePoints: number;
+  totalPoints: number;
+  qualified: boolean;
+}
+
+export interface ArchiveSemifinal {
+  id: string;
+  title: string;
+  qualifiersCount: number;
+  entries: ArchiveSemifinalEntry[];
+}
+
 export interface FirestoreArchive {
   id: string;
   title: string;
@@ -333,6 +354,7 @@ export interface FirestoreArchive {
     telePoints: number;
     totalPoints: number;
   }>;
+  semifinals?: ArchiveSemifinal[];
   juryBallotsCount: number;
   teleBallotsCount: number;
   public: boolean;

@@ -4,7 +4,7 @@ import { geoGraticule10, geoNaturalEarth1, geoPath } from 'd3-geo';
 import { feature } from 'topojson-client';
 import type { Topology, GeometryCollection } from 'topojson-specification';
 import worldAtlasData from 'world-atlas/countries-110m.json';
-import { Check, Globe2, Medal, Pencil, RotateCcw, Search, Trophy, X, ZoomIn, ZoomOut } from 'lucide-react';
+import { ArrowLeft, Check, Globe2, Medal, Pencil, RotateCcw, Search, Trophy, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { ISO_NUM_TO_ALPHA2, normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
 import { updateArchiveStandingRow } from '../../lib/firestoreService';
@@ -19,6 +19,7 @@ import { EntryReviewsPanel } from './EntryReviewsPanel';
 import { ReactionWall } from './ReactionWall';
 
 interface WorldMapViewProps {
+  onBack?: () => void;
   onOpenArchive: (archiveId: string) => void;
   onSignIn: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
@@ -108,7 +109,7 @@ function clampPan(nextPan: { x: number; y: number }, targetZoom: number) {
   };
 }
 
-export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewProps) {
+export function WorldMapView({ onBack, onOpenArchive, onSignIn, notify }: WorldMapViewProps) {
   const { isAdmin, config, countries, archives, juryVotes, teleVotes } = useFirebase();
   const [seasonFilter, setSeasonFilter] = useState<string>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -468,14 +469,27 @@ export function WorldMapView({ onOpenArchive, onSignIn, notify }: WorldMapViewPr
     <div className="space-y-6 pb-16">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[var(--border)] pb-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
-            <Globe2 className="w-7 h-7 text-[var(--accent)]" />
-            <span>Мапа учасників</span>
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
-            Наводьте на будь-яку країну або наближайте Європу й світ, щоб відкрити заявку й історію виступів.
-          </p>
+        <div className="flex items-start gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-0.5"
+              aria-label="На головну"
+              title="На головну"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
+              <Globe2 className="w-7 h-7 text-[var(--accent)] shrink-0" />
+              <span>Мапа учасників</span>
+            </h1>
+            <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
+              Наводьте на будь-яку країну або наближайте Європу й світ, щоб відкрити заявку й історію виступів.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

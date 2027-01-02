@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Calendar,
   CheckCircle2,
   ExternalLink,
@@ -31,6 +32,7 @@ import { ScrollReveal } from '../ScrollReveal';
 interface ProfilesViewProps {
   initialSelectedUid?: string | null;
   onClearSelected?: () => void;
+  onBack?: () => void;
   onSignIn: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
@@ -57,6 +59,7 @@ function sanitizeTelegramHandle(raw?: string): string {
 export function ProfilesView({
   initialSelectedUid,
   onClearSelected,
+  onBack,
   onSignIn,
   notify,
 }: ProfilesViewProps) {
@@ -225,7 +228,18 @@ export function ProfilesView({
   if (!user) {
     return (
       <div className="max-w-lg mx-auto py-12 text-center">
-        <div className="min-card p-8 space-y-4">
+        <div className="min-card p-8 space-y-4 relative">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer absolute left-4 top-4"
+              aria-label="На головну"
+              title="На головну"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
           <Users className="w-8 h-8 text-[var(--accent)] mx-auto" />
           <h1 className="font-display text-2xl font-bold text-[var(--ink)]">Профілі людей</h1>
           <p className="text-sm text-[var(--ink-muted)] leading-relaxed">
@@ -250,13 +264,26 @@ export function ProfilesView({
   return (
     <div className="space-y-6 pb-16">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink)]">
-            Профілі людей
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Учасники, куратори та журі спільноти STAR VISION ({directoryUsers.length}).
-          </p>
+        <div className="flex items-start gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-0.5"
+              aria-label="На головну"
+              title="На головну"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink)]">
+              Профілі людей
+            </h1>
+            <p className="mt-1 text-sm text-[var(--ink-muted)]">
+              Учасники, куратори та журі спільноти STAR VISION ({directoryUsers.length}).
+            </p>
+          </div>
         </div>
         <button
           type="button"

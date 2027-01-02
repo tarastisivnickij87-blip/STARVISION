@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Award,
   Crown,
   Download,
@@ -59,6 +60,7 @@ interface HighlightCardData {
 }
 
 interface RecordsStatsViewProps {
+  onBack?: () => void;
   onOpenHallOfFame?: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
@@ -96,7 +98,7 @@ interface RecordFormState {
   isOverride: boolean;
 }
 
-export function RecordsStatsView({ onOpenHallOfFame, notify }: RecordsStatsViewProps) {
+export function RecordsStatsView({ onBack, onOpenHallOfFame, notify }: RecordsStatsViewProps) {
   const { isAdmin, archives, countries, hallRecords } = useFirebase();
   const [sortBy, setSortBy] = useState<SortCol>('points');
   const [recordForm, setRecordForm] = useState<RecordFormState | null>(null);
@@ -491,14 +493,27 @@ export function RecordsStatsView({ onOpenHallOfFame, notify }: RecordsStatsViewP
   return (
     <div className="space-y-6 pb-16">
       <div className="border-b border-[var(--border)] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
-            <Trophy className="w-7 h-7 text-[var(--gold)]" />
-            <span>Рекорди й статистика</span>
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
-            Лідери за перемогами, балами, участями, найвищими результатами та серіями фіналів.
-          </p>
+        <div className="flex items-start gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-0.5"
+              aria-label="На головну"
+              title="На головну"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
+              <Trophy className="w-7 h-7 text-[var(--gold)] shrink-0" />
+              <span>Рекорди й статистика</span>
+            </h1>
+            <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
+              Лідери за перемогами, балами, участями, найвищими результатами та серіями фіналів.
+            </p>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">

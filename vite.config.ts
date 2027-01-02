@@ -57,6 +57,14 @@ export default defineConfig(() => {
                 test: /node_modules\/(firebase|@firebase)/,
               },
               {
+                name: 'geo-vendor',
+                test: /node_modules\/(d3-geo|d3-array|topojson-client|world-atlas)/,
+              },
+              {
+                name: 'icons-vendor',
+                test: /node_modules\/lucide-react/,
+              },
+              {
                 name: 'react-vendor',
                 test: /node_modules\/(react|react-dom|scheduler)/,
               },

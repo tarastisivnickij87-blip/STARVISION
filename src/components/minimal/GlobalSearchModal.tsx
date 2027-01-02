@@ -20,6 +20,7 @@ import { useFirebase } from '../../lib/FirebaseContext';
 import { normalizeIsoAlpha2 } from '../../lib/countryIsoMap';
 import { resolveCountryEntry } from '../../lib/telegramSongParser';
 import { CountryFlag } from '../CountryFlag';
+import type { ExtrasSubTab } from './InteractiveExtrasView';
 import type { NavTab } from './OverviewView';
 
 export type SearchCategory = 'all' | 'countries' | 'songs' | 'seasons' | 'news' | 'profiles';
@@ -38,7 +39,7 @@ interface SearchResultItem {
 interface GlobalSearchModalProps {
   open: boolean;
   onClose: () => void;
-  onNavigate: (tab: NavTab) => void;
+  onNavigate: (tab: NavTab, extrasSubTab?: ExtrasSubTab) => void;
   onOpenCountry: (countryCode: string) => void;
   onOpenArchive: (archiveId: string) => void;
   onOpenNewsPost: (postId: string) => void;
@@ -282,14 +283,22 @@ export function GlobalSearchModal({
     setActiveIndex(0);
   }, [query, category]);
 
-  const quickShortcuts: Array<{ id: string; tab: NavTab; label: string; desc: string; icon: typeof Crown }> = [
+  const quickShortcuts: Array<{
+    id: string;
+    tab: NavTab;
+    extrasSubTab?: ExtrasSubTab;
+    label: string;
+    desc: string;
+    icon: typeof Crown;
+  }> = [
     { id: 'hall', tab: 'hall', label: 'Зала слави', desc: 'Усі переможці сезонів', icon: Crown },
     { id: 'records', tab: 'records', label: 'Рекорди й статистика', desc: 'Рейтинг країн за весь час', icon: Trophy },
+    { id: 'seasons', tab: 'seasons', label: 'Сезони й учасники', desc: 'Картки, графік і аналітика по сезонах', icon: Table2 },
     { id: 'archive', tab: 'archive', label: 'Конкурси й архів', desc: 'Таблиці минулих сезонів', icon: Archive },
     { id: 'results', tab: 'results', label: 'Таблиця результатів', desc: 'Поточні бали наживо', icon: Table2 },
     { id: 'map', tab: 'map', label: 'Мапа учасників', desc: 'Інтерактивна карта світу', icon: Globe2 },
     { id: 'voting', tab: 'voting', label: 'Голосування', desc: 'Журі та глядачі', icon: Vote },
-    { id: 'extras', tab: 'extras', label: 'Інтерактив', desc: 'Прогнози, вікторини, афіші', icon: Sparkles },
+    { id: 'extras', tab: 'extras', label: 'Інтерактив', desc: 'Прогнози, вікторини, афіші, сезони', icon: Sparkles },
   ];
 
   const handleSelectItem = (item: SearchResultItem) => {
@@ -409,7 +418,7 @@ export function GlobalSearchModal({
                       type="button"
                       onClick={() => {
                         onClose();
-                        onNavigate(sc.tab);
+                        onNavigate(sc.tab, sc.extrasSubTab);
                       }}
                       className="flex items-center gap-3 p-2.5 rounded-xl border border-transparent hover:border-[var(--border)] hover:bg-[var(--surface-muted)] text-left transition-colors cursor-pointer group"
                     >

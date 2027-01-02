@@ -215,10 +215,13 @@ async function exportVibeCardToPng(params: {
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
+  a.rel = 'noopener';
   document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  setTimeout(() => {
+    a.remove();
+  }, 150);
+  setTimeout(() => URL.revokeObjectURL(url), 15000);
   return filename;
 }
 

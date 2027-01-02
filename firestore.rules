@@ -428,6 +428,53 @@ service cloud.firestore {
         && data.submittedAt is timestamp;
     }
 
+    function isValidArchiveSemifinalEntryList(arr) {
+      return arr is list
+        && arr.size() <= 60
+        && (
+          arr.size() == 0
+          || (
+            arr[0] is map
+            && arr[0].keys().hasAll([
+              'rank', 'countryId', 'code', 'nameUk', 'nameEn',
+              'artist', 'songTitle', 'juryPoints', 'telePoints', 'totalPoints', 'qualified'
+            ])
+            && arr[0].keys().hasOnly([
+              'rank', 'countryId', 'code', 'nameUk', 'nameEn',
+              'artist', 'songTitle', 'juryPoints', 'telePoints', 'totalPoints', 'qualified'
+            ])
+            && arr[0].rank is number && arr[0].rank >= 1 && arr[0].rank <= 200
+            && arr[0].countryId is string && arr[0].countryId.size() > 0 && arr[0].countryId.size() <= 64
+            && arr[0].code is string && arr[0].code.size() >= 2 && arr[0].code.size() <= 4
+            && arr[0].nameUk is string && arr[0].nameUk.size() > 0 && arr[0].nameUk.size() <= 60
+            && arr[0].nameEn is string && arr[0].nameEn.size() > 0 && arr[0].nameEn.size() <= 60
+            && arr[0].artist is string && arr[0].artist.size() <= 80
+            && arr[0].songTitle is string && arr[0].songTitle.size() <= 100
+            && arr[0].juryPoints is number && arr[0].juryPoints >= 0
+            && arr[0].telePoints is number && arr[0].telePoints >= 0
+            && arr[0].totalPoints is number && arr[0].totalPoints >= 0
+            && arr[0].qualified is bool
+          )
+        );
+    }
+
+    function isValidArchiveSemifinalsList(arr) {
+      return arr is list
+        && arr.size() <= 8
+        && (
+          arr.size() == 0
+          || (
+            arr[0] is map
+            && arr[0].keys().hasAll(['id', 'title', 'qualifiersCount', 'entries'])
+            && arr[0].keys().hasOnly(['id', 'title', 'qualifiersCount', 'entries'])
+            && isValidId(arr[0].id)
+            && arr[0].title is string && arr[0].title.size() > 0 && arr[0].title.size() <= 80
+            && arr[0].qualifiersCount is number && arr[0].qualifiersCount >= 0 && arr[0].qualifiersCount <= 60
+            && isValidArchiveSemifinalEntryList(arr[0].entries)
+          )
+        );
+    }
+
     function isValidArchiveRecord(data) {
       return data.keys().hasAll([
           'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
@@ -438,7 +485,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
           'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
-          'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
+          'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings', 'semifinals',
           'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl',
           'contestDate', 'sortOrder', 'archivedAt'
         ])
@@ -455,6 +502,7 @@ service cloud.firestore {
         && data.winnerSong is string && data.winnerSong.size() <= 100
         && data.winnerTotalPoints is number && data.winnerTotalPoints >= 0
         && data.standings is list && data.standings.size() <= 60
+        && (!('semifinals' in data) || isValidArchiveSemifinalsList(data.semifinals))
         && data.juryBallotsCount is number && data.juryBallotsCount >= 0
         && data.teleBallotsCount is number && data.teleBallotsCount >= 0
         && data.public is bool
@@ -1120,7 +1168,7 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'contestName', 'contestYear', 'hostCity', 'hostCountry',
           'winnerCountryId', 'winnerCode', 'winnerNameUk', 'winnerNameEn',
-          'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings',
+          'winnerArtist', 'winnerSong', 'winnerTotalPoints', 'standings', 'semifinals',
           'juryBallotsCount', 'teleBallotsCount', 'public', 'designImageUrl',
           'contestDate', 'sortOrder'
         ]);

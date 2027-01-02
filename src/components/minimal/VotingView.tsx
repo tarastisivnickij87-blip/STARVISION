@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  ArrowLeft,
   Award,
   CheckCircle2,
   Clock,
@@ -32,11 +33,12 @@ import { CountryFlag } from '../CountryFlag';
 import { PassportCardPanel } from './PassportCardPanel';
 
 interface VotingViewProps {
+  onBack?: () => void;
   onSignIn: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
-export function VotingView({ onSignIn, notify }: VotingViewProps) {
+export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
   const {
     user,
     profile,
@@ -662,13 +664,26 @@ export function VotingView({ onSignIn, notify }: VotingViewProps) {
     <div className="max-w-6xl mx-auto space-y-6 pb-16">
       {/* Header & Mode Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[var(--border)] pb-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink)]">
-            Голосування
-          </h1>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Оберіть бал і натисніть на країну-учасницю — розподіл оновлюється миттєво.
-          </p>
+        <div className="flex items-start gap-3">
+          {onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-0.5"
+              aria-label="На головну"
+              title="На головну"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
+          )}
+          <div>
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[var(--ink)]">
+              Голосування
+            </h1>
+            <p className="mt-1 text-sm text-[var(--ink-muted)]">
+              Оберіть бал і натисніть на країну-учасницю — розподіл оновлюється миттєво.
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center border border-[var(--border)] bg-[var(--surface)] rounded-xl p-1 text-xs shrink-0">

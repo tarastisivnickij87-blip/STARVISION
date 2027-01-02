@@ -256,6 +256,7 @@
         "winnerSong": { "type": "string", "maxLength": 100 },
         "winnerTotalPoints": { "type": "number" },
         "standings": { "type": "array" },
+        "semifinals": { "type": "array", "maxItems": 8 },
         "juryBallotsCount": { "type": "number" },
         "teleBallotsCount": { "type": "number" },
         "public": { "type": "boolean" },
