@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Globe, Globe2, Newspaper, Palette, Plus, Radio, RefreshCw, Sparkles, Table2, Trophy, Users, Vote } from 'lucide-react';
+import { ArrowRight, Crown, Globe, Globe2, Newspaper, Palette, Plus, Radio, RefreshCw, Sparkles, Table2, Trophy, Users, Vote } from 'lucide-react';
 import { useFirebase } from '../../lib/FirebaseContext';
 import { computeSeasonFacts, getFreshnessBadge } from '../../lib/contestAwards';
 import { useI18n } from '../../lib/i18n';
@@ -15,6 +15,7 @@ export type NavTab =
   | 'countries'
   | 'profiles'
   | 'records'
+  | 'hall'
   | 'extras'
   | 'telegram'
   | 'voting'
@@ -386,6 +387,23 @@ export function OverviewView({
             </div>
             <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
               Турнірна таблиця результатів у реальному часі, оцінки журі, телеголоси та матриця балів.
+            </p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('hall')}
+            className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+          >
+            <div className="flex items-center justify-between">
+              <Crown className="w-5 h-5 text-[var(--gold)]" />
+              <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+            </div>
+            <div className="font-display text-base font-extrabold text-[var(--ink)]">
+              Зала слави
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+              Усі переможці сезонів: країни, артисти, пісні, міста проведення, бали та порівняння.
             </p>
           </button>
 

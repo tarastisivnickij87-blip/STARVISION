@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Award,
+  Crown,
   Download,
   Flame,
   ListOrdered,
@@ -58,6 +59,7 @@ interface HighlightCardData {
 }
 
 interface RecordsStatsViewProps {
+  onOpenHallOfFame?: () => void;
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
@@ -94,7 +96,7 @@ interface RecordFormState {
   isOverride: boolean;
 }
 
-export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
+export function RecordsStatsView({ onOpenHallOfFame, notify }: RecordsStatsViewProps) {
   const { isAdmin, archives, countries, hallRecords } = useFirebase();
   const [sortBy, setSortBy] = useState<SortCol>('points');
   const [recordForm, setRecordForm] = useState<RecordFormState | null>(null);
@@ -504,6 +506,16 @@ export function RecordsStatsView({ notify }: RecordsStatsViewProps) {
             Сезонів в архіві: <strong className="text-[var(--ink)]">{archives.length}</strong> · Поточних країн:{' '}
             <strong className="text-[var(--ink)]">{countries.length}</strong>
           </div>
+          {onOpenHallOfFame && (
+            <button
+              type="button"
+              onClick={onOpenHallOfFame}
+              className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+            >
+              <Crown className="w-3.5 h-3.5 text-[var(--gold)]" />
+              <span>Зала слави</span>
+            </button>
+          )}
           {isAdmin && (
             <>
               <button

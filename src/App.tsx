@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LogOut, Maximize2, Menu, Moon, Palette, Radio, Sun, X } from 'lucide-react';
+import { LogOut, Maximize2, Menu, Moon, Palette, Radio, Search, Sun, X } from 'lucide-react';
 import { useFirebase } from './lib/FirebaseContext';
 import { signInWithGoogle, signOutAccount } from './lib/firebase';
 import { applyCountryFlagGlow } from './lib/contestAwards';
@@ -11,6 +11,8 @@ import { AdminPanelView, AdminSection } from './components/minimal/AdminPanelVie
 import { ArchiveHistoryView } from './components/minimal/ArchiveHistoryView';
 import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
 import { FloatingControls } from './components/minimal/FloatingControls';
+import { GlobalSearchModal } from './components/minimal/GlobalSearchModal';
+import { HallOfFameView } from './components/minimal/HallOfFameView';
 import { ExtrasSubTab, InteractiveExtrasView } from './components/minimal/InteractiveExtrasView';
 import { LeaderboardView } from './components/minimal/LeaderboardView';
 import { NotFoundView } from './components/minimal/NotFoundView';
@@ -28,6 +30,9 @@ const KNOWN_PATH_TABS: Record<string, NavTab> = {
   countries: 'countries',
   profiles: 'profiles',
   records: 'records',
+  hall: 'hall',
+  winners: 'hall',
+  champions: 'hall',
   extras: 'extras',
   telegram: 'telegram',
   news: 'telegram',
@@ -122,9 +127,22 @@ export default function App() {
     }
   });
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const seq = useRef(0);
   const pendingScrollTopRef = useRef(false);
+
+  // Global Ctrl+K / Cmd+K shortcut for instant client-side search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Unified scroll lock for mobile menu ("3 риски") and modal dialogs (prevents background scroll bleed on mobile Chrome)
   useEffect(() => {
@@ -348,6 +366,21 @@ export default function App() {
     }
   };
 
+  const openCountry = (countryCode: string) => {
+    const clean = countryCode.trim().toUpperCase();
+    setIs404(false);
+    setLinkedCountryCode(clean && clean !== 'XX' ? clean : null);
+    setCountriesViewTab('history');
+    setTab('countries');
+    applyCountryFlagGlow(null);
+    if (mobileMenu) {
+      pendingScrollTopRef.current = true;
+      setMobileMenu(false);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   const openAdminSection = (section: AdminSection) => {
     if (!isAdmin) return;
     setAdminSection(section);
@@ -494,6 +527,20 @@ export default function App() {
           </nav>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            {/* Global quick search (zero Firestore quota) */}
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenu(false);
+                setSearchOpen(true);
+              }}
+              className="inline-flex items-center justify-center p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+              title="Швидкий пошук (Ctrl+K)"
+              aria-label="Швидкий пошук"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
             {/* Presentation / Fullscreen mode */}
             <button
               type="button"
@@ -691,7 +738,20 @@ export default function App() {
               notify={notify}
             />
           )}
-          {tab === 'records' && <RecordsStatsView notify={notify} />}
+          {tab === 'records' && (
+            <RecordsStatsView
+              onOpenHallOfFame={() => navigate('hall')}
+              notify={notify}
+            />
+          )}
+          {tab === 'hall' && (
+            <HallOfFameView
+              onBack={() => navigate('home')}
+              onOpenArchive={openArchiveEdition}
+              onOpenCountry={openCountry}
+              onOpenRecords={() => navigate('records')}
+            />
+          )}
           {tab === 'extras' && (
             <InteractiveExtrasView
               initialSubTab={extrasSubTab}
@@ -808,6 +868,13 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => navigate('hall')}
+              className="hover:text-[var(--ink)] cursor-pointer"
+            >
+              Зала слави
+            </button>
+            <button
+              type="button"
               onClick={() => navigate('records')}
               className="hover:text-[var(--ink)] cursor-pointer"
             >
@@ -862,6 +929,16 @@ export default function App() {
           onTogglePresentation={togglePresentation}
         />
       )}
+
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onNavigate={(next) => navigate(next)}
+        onOpenCountry={openCountry}
+        onOpenArchive={openArchiveEdition}
+        onOpenNewsPost={openNewsPost}
+        onOpenProfile={openProfile}
+      />
 
       <Notifications items={notifications} onDismiss={dismissNotification} />
     </div>

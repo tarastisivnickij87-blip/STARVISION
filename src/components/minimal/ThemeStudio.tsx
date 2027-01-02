@@ -176,6 +176,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
   const {
     isAdmin,
     config,
+    configExists,
     activeTheme,
     appearance,
     previewAppearance,
@@ -186,8 +187,14 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
   } = useFirebase();
   const [saving, setSaving] = useState(false);
   const [bgSaving, setBgSaving] = useState(false);
+  const [paletteDirty, setPaletteDirty] = useState(false);
   const [bgDraftUrl, setBgDraftUrl] = useState(appearance.bgImage);
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  const applyPreviewPalette = (next: ThemeSettings) => {
+    setLocalTheme(next);
+    setPaletteDirty(true);
+  };
 
   const currentBg = previewAppearance || appearance;
 
@@ -253,13 +260,27 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
     setBgSaving(true);
     try {
       await saveAppearanceConfig(currentBg);
-      setPreviewAppearance(null);
+      let savedPaletteToo = false;
+      if (paletteDirty && configExists) {
+        await saveThemeConfig(config, {
+          ...activeTheme,
+          festiveMode: false,
+          snowEnabled: false,
+          lightsEnabled: false,
+          ornamentsEnabled: false,
+        });
+        setPaletteDirty(false);
+        savedPaletteToo = true;
+      }
+      resetLocalTheme();
       notify(
         'success',
-        'Фон збережено',
-        currentBg.bgImage
-          ? 'Ваше фонове фото тепер бачать усі відвідувачі сайту.'
-          : 'Фонове фото прибрано для всіх відвідувачів.'
+        savedPaletteToo ? 'Фон і кольори збережено' : 'Фон збережено',
+        savedPaletteToo
+          ? 'Фонове фото та кольори теми тепер збережені для всіх відвідувачів.'
+          : currentBg.bgImage
+            ? 'Ваше фонове фото тепер бачать усі відвідувачі сайту.'
+            : 'Фонове фото прибрано для всіх відвідувачів.'
       );
     } catch (err) {
       notify(
@@ -294,7 +315,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
     if (!currentBg.bgImage) return;
     try {
       const palette = await extractPaletteFromImage(currentBg.bgImage);
-      setLocalTheme({
+      applyPreviewPalette({
         ...activeTheme,
         ...palette,
         festiveMode: false,
@@ -306,7 +327,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
       notify(
         'success',
         'Палітру підібрано',
-        'Кольори підлаштовано під ваше фото. Натисніть «Зберегти для всіх», щоб зафіксувати їх.'
+        'Кольори підлаштовано під ваше фото. Натисніть «Зберегти для всіх», щоб зафіксувати їх назавжди.'
       );
     } catch {
       notify(
@@ -335,6 +356,14 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
   const lightPresets = THEME_PRESETS.filter((p) => p.themeSurfaceMode === 'light');
 
   const applyPresetImmediately = async (preset: ThemePresetDefinition) => {
+    if (!configExists) {
+      notify(
+        'error',
+        'Налаштування ще завантажуються',
+        'Зачекайте, поки завантажаться дані сайту з бази, щоб не перезаписати текст чи кольори.'
+      );
+      return;
+    }
     const next: ThemeSettings = {
       festiveMode: false,
       themeSurfaceMode: preset.themeSurfaceMode,
@@ -351,6 +380,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
     setSaving(true);
     try {
       await saveThemeConfig(config, next);
+      setPaletteDirty(false);
       resetLocalTheme();
       notify('success', 'Дизайн змінено', `Стиль «${preset.label}» застосовано для всіх відвідувачів.`);
     } catch (err) {
@@ -369,7 +399,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
       mode === 'dark'
         ? THEME_PRESETS.find((p) => p.id === 'obsidian-liquid')!
         : THEME_PRESETS.find((p) => p.id === 'frost-pearl')!;
-    setLocalTheme({
+    applyPreviewPalette({
       festiveMode: false,
       themeSurfaceMode: target.themeSurfaceMode,
       themePreset: target.id,
@@ -384,6 +414,14 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
   };
 
   const handleSaveGlobal = async () => {
+    if (!configExists) {
+      notify(
+        'error',
+        'Налаштування ще завантажуються',
+        'Зачекайте, поки завантажаться дані сайту з бази, щоб не перезаписати текст чи кольори.'
+      );
+      return;
+    }
     setSaving(true);
     try {
       await saveThemeConfig(config, {
@@ -393,6 +431,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
         lightsEnabled: false,
         ornamentsEnabled: false,
       });
+      setPaletteDirty(false);
       resetLocalTheme();
       notify('success', 'Дизайн збережено', 'Обраний стиль застосовано глобально для всіх користувачів.');
     } catch (err) {
@@ -630,8 +669,8 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <span className="text-[11px] text-[var(--ink-muted)]">
-            {previewAppearance
-              ? 'Є незбережені зміни фону (бачите лише ви).'
+            {previewAppearance || paletteDirty
+              ? 'Є незбережені зміни (бачите лише ви).'
               : currentBg.bgImage
                 ? 'Активне власне фото для всіх відвідувачів.'
                 : 'Власне фото не задано.'}
@@ -643,7 +682,11 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
             className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
-            {bgSaving ? 'Збереження...' : 'Зберегти фото фону'}
+            {bgSaving
+              ? 'Збереження...'
+              : paletteDirty
+                ? 'Зберегти фото і кольори'
+                : 'Зберегти фото фону'}
           </button>
         </div>
       </div>
@@ -706,7 +749,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
                 key={hex}
                 type="button"
                 onClick={() =>
-                  setLocalTheme({
+                  applyPreviewPalette({
                     ...activeTheme,
                     festiveMode: false,
                     themePreset: 'custom',
@@ -748,7 +791,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
                   const val = e.target.value.toUpperCase();
                   if (item.key === 'themeBg') {
                     const dark = isColorDark(val);
-                    setLocalTheme({
+                    applyPreviewPalette({
                       ...activeTheme,
                       festiveMode: false,
                       themePreset: 'custom',
@@ -757,7 +800,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
                       themeInk: getContrastInk(val),
                     });
                   } else {
-                    setLocalTheme({
+                    applyPreviewPalette({
                       ...activeTheme,
                       festiveMode: false,
                       themePreset: 'custom',
@@ -784,6 +827,7 @@ export function ThemeStudio({ compact = false, onClose, notify }: ThemeStudioPro
           <button
             type="button"
             onClick={() => {
+              setPaletteDirty(false);
               resetLocalTheme();
               notify('info', 'Скасовано', 'Повернуто збережений глобальний дизайн.');
             }}

@@ -677,7 +677,9 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     isAdmin && adminPreviewTheme ? adminPreviewTheme : designTheme || serverTheme;
 
   const activeTheme: ThemeSettings =
-    surfaceOverride && surfaceOverride !== baseTheme.themeSurfaceMode
+    !(isAdmin && adminPreviewTheme) &&
+    surfaceOverride &&
+    surfaceOverride !== baseTheme.themeSurfaceMode
       ? surfaceOverride === 'dark'
         ? {
             ...baseTheme,
@@ -725,6 +727,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const resetLocalTheme = () => {
     setAdminPreviewTheme(null);
     setPreviewAppearanceState(null);
+    setSurfaceOverride(null);
+    try {
+      window.localStorage.removeItem('sv09_surface_mode');
+    } catch {
+      // ignore storage errors
+    }
     clearLegacyLocalThemeOverride();
   };
 

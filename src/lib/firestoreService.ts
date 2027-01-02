@@ -372,16 +372,35 @@ export async function saveAppearanceConfig(next: Omit<AppearanceConfig, 'updated
 }
 
 export async function saveThemeConfig(
-  current: PersistentContestConfig,
+  _current: PersistentContestConfig,
   theme: ThemeSettings
 ) {
-  const { updatedAt: _ignored, ...rest } = current;
-  void _ignored;
-  await saveContestConfig({
-    ...rest,
-    ...theme,
-    seeded: true,
-  });
+  const ref = doc(db, 'config', 'main');
+  try {
+    await setDoc(
+      ref,
+      {
+        festiveMode: Boolean(theme.festiveMode),
+        themeSurfaceMode: theme.themeSurfaceMode === 'dark' ? 'dark' : 'light',
+        themePreset:
+          clampStr(theme.themePreset || 'minimal-crimson', 32)
+            .toLowerCase()
+            .replace(/[^a-z0-9-]/g, '') || 'custom',
+        themeAccent: normalizeHex(theme.themeAccent, DEFAULT_THEME_SETTINGS.themeAccent),
+        themeBg: normalizeHex(theme.themeBg, DEFAULT_THEME_SETTINGS.themeBg),
+        themeSurface: normalizeHex(theme.themeSurface, DEFAULT_THEME_SETTINGS.themeSurface),
+        themeInk: normalizeHex(theme.themeInk, DEFAULT_THEME_SETTINGS.themeInk),
+        snowEnabled: Boolean(theme.snowEnabled),
+        lightsEnabled: Boolean(theme.lightsEnabled),
+        ornamentsEnabled: Boolean(theme.ornamentsEnabled),
+        seeded: true,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'config/main');
+  }
 }
 
 export async function initializeCoreDatabase(adminUid: string) {

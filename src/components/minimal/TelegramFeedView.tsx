@@ -46,6 +46,35 @@ function formatPostDate(iso: string): string {
   }
 }
 
+function getPostPreview(post: TelegramPost): { headline: string; body: string } {
+  const lines = (post.text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length > 0) {
+    return {
+      headline: lines[0],
+      body: lines.slice(1).join(' '),
+    };
+  }
+
+  const photos = post.media.filter((m) => m.type === 'photo').length;
+  const videos = post.media.filter((m) => m.type === 'video' || m.type === 'animation').length;
+  const audios = post.media.filter((m) => m.type === 'audio').length;
+  const docs = post.media.filter((m) => m.type === 'document').length;
+  const parts: string[] = [];
+  if (photos) parts.push(photos > 1 ? `Фото (${photos})` : 'Фото');
+  if (videos) parts.push(videos > 1 ? `Відео (${videos})` : 'Відео');
+  if (audios) parts.push(audios > 1 ? `Аудіо (${audios})` : 'Аудіо');
+  if (docs) parts.push(docs > 1 ? `Файли (${docs})` : 'Файл');
+
+  return {
+    headline: parts.length > 0 ? parts.join(' · ') : 'Допис у Telegram',
+    body: post.links[0]?.label || post.links[0]?.url || '',
+  };
+}
+
 function renderSafeLinkedText(text: string) {
   const parts = text.split(/(https?:\/\/[^\s<>"')]+)/gi);
   return parts.map((part, idx) => {
@@ -505,6 +534,43 @@ export function TelegramFeedView({
     });
   }, [telegramPosts, search, filter]);
 
+  // Sequence for flipping between news posts in the full reader view
+  const navPosts = useMemo(() => {
+    if (focusedPostId && filteredPosts.some((p) => p.id === focusedPostId)) {
+      return filteredPosts;
+    }
+    return telegramPosts;
+  }, [focusedPostId, filteredPosts, telegramPosts]);
+
+  const focusedIndex = useMemo(() => {
+    if (!focusedPostId) return -1;
+    return navPosts.findIndex((p) => p.id === focusedPostId);
+  }, [focusedPostId, navPosts]);
+
+  const prevPost = focusedIndex > 0 ? navPosts[focusedIndex - 1] : null;
+  const nextPost =
+    focusedIndex >= 0 && focusedIndex < navPosts.length - 1 ? navPosts[focusedIndex + 1] : null;
+
+  useEffect(() => {
+    if (!focusedPostId || lightbox) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      if (e.key === 'ArrowLeft' && prevPost) {
+        e.preventDefault();
+        openSinglePost(prevPost.id);
+      } else if (e.key === 'ArrowRight' && nextPost) {
+        e.preventDefault();
+        openSinglePost(nextPost.id);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        showAllPosts();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [focusedPostId, lightbox, prevPost, nextPost]);
+
   const handleManualSync = async () => {
     try {
       const res = await refreshTelegramFeed(true);
@@ -542,18 +608,48 @@ export function TelegramFeedView({
   if (focusedPostId) {
     return (
       <div className="max-w-3xl mx-auto -mt-2 space-y-3 pb-16">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={showAllPosts}
-            className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
-            aria-label="Усі новини"
-            title="Усі новини"
-          >
-            <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={showAllPosts}
+              className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
+              aria-label="Усі новини"
+              title="Усі новини"
+            >
+              <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+            </button>
 
-          <div className="flex flex-wrap items-center gap-3">
+            {navPosts.length > 1 && focusedIndex >= 0 && (
+              <div className="inline-flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-muted)] px-1.5 py-1 text-xs">
+                <button
+                  type="button"
+                  disabled={!prevPost}
+                  onClick={() => prevPost && openSinglePost(prevPost.id)}
+                  className="p-1 rounded-full text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  aria-label="Попередня новина"
+                  title="Попередня новина"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="font-tabular font-bold text-[11px] text-[var(--ink-secondary)] px-1.5">
+                  {focusedIndex + 1} / {navPosts.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={!nextPost}
+                  onClick={() => nextPost && openSinglePost(nextPost.id)}
+                  className="p-1 rounded-full text-[var(--ink)] hover:bg-[var(--surface-hover)] disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer transition-colors"
+                  aria-label="Наступна новина"
+                  title="Наступна новина"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
             {focusedPost && (
               <button
                 type="button"
@@ -564,7 +660,7 @@ export function TelegramFeedView({
                     notify
                   )
                 }
-                className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold cursor-pointer"
+                className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold cursor-pointer"
               >
                 <Share2 className="w-3.5 h-3.5 text-[var(--accent)]" />
                 <span>Поділитися</span>
@@ -577,7 +673,7 @@ export function TelegramFeedView({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--accent)] hover:underline whitespace-nowrap shrink-0"
               >
-                <span>Відкрити в Telegram</span>
+                <span>Telegram</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
             )}
@@ -603,7 +699,7 @@ export function TelegramFeedView({
             </button>
           </div>
         ) : (
-          <article className="min-card p-5 sm:p-8 space-y-5">
+          <article key={focusedPost.id} className="min-card p-5 sm:p-8 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] border-b border-[var(--border)] pb-3.5">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <span className="font-display font-bold text-[var(--ink)]">
@@ -670,17 +766,46 @@ export function TelegramFeedView({
               </div>
             )}
 
-            <div className="pt-3 border-t border-[var(--border)] flex justify-start">
-              <button
-                type="button"
-                onClick={showAllPosts}
-                className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer"
-                aria-label="Повернутися до усіх новин"
-                title="Повернутися до усіх новин"
-              >
-                <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
-              </button>
-            </div>
+            {(prevPost || nextPost) && (
+              <div className="pt-4 border-t border-[var(--border)] grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {prevPost ? (
+                  <button
+                    type="button"
+                    onClick={() => openSinglePost(prevPost.id)}
+                    className="min-btn-secondary flex items-center gap-2.5 px-3.5 py-2.5 text-left cursor-pointer min-w-0"
+                  >
+                    <ChevronLeft className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                        Попередня
+                      </div>
+                      <div className="text-xs font-bold text-[var(--ink)] truncate">
+                        {getPostPreview(prevPost).headline}
+                      </div>
+                    </div>
+                  </button>
+                ) : (
+                  <div className="hidden sm:block" />
+                )}
+                {nextPost && (
+                  <button
+                    type="button"
+                    onClick={() => openSinglePost(nextPost.id)}
+                    className="min-btn-secondary flex items-center justify-end gap-2.5 px-3.5 py-2.5 text-right cursor-pointer min-w-0"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
+                        Наступна
+                      </div>
+                      <div className="text-xs font-bold text-[var(--ink)] truncate">
+                        {getPostPreview(nextPost).headline}
+                      </div>
+                    </div>
+                    <ChevronRight className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                  </button>
+                )}
+              </div>
+            )}
           </article>
         )}
 
@@ -916,115 +1041,168 @@ export function TelegramFeedView({
               )}
             </div>
           ) : (
-            <div className="space-y-4">
-              {filteredPosts.map((post) => (
-                <article
-                  key={post.id}
-                  className="min-card p-5 sm:p-6 space-y-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] border-b border-[var(--border)] pb-3">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="font-display font-bold text-[var(--ink)]">
-                        {telegramStatus.channelTitle || 'Новини'}
-                      </span>
-                      {post.channelUsername && (
-                        <span className="font-mono text-[11px]">@{post.channelUsername}</span>
-                      )}
-                      <span>·</span>
-                      <time className="font-tabular" dateTime={post.publishedAt}>
-                        {formatPostDate(post.publishedAt)}
-                      </time>
-                      {post.editedAt && (
-                        <>
-                          <span>·</span>
-                          <span className="italic">оновлено</span>
-                        </>
-                      )}
-                    </div>
+            <div className="space-y-3">
+              {filteredPosts.map((post) => {
+                const preview = getPostPreview(post);
+                const firstPhoto = post.media.find((m) => m.type === 'photo');
+                const photosCount = post.media.filter((m) => m.type === 'photo').length;
+                const videosCount = post.media.filter(
+                  (m) => m.type === 'video' || m.type === 'animation'
+                ).length;
+                const audiosCount = post.media.filter((m) => m.type === 'audio').length;
+                const docsCount = post.media.filter((m) => m.type === 'document').length;
 
-                    <div className="flex items-center gap-3 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          copyShareLink(
-                            { post: post.id },
-                            (post.text || '').split(/\r?\n/)[0]?.slice(0, 40) || 'новину',
-                            notify
-                          )
-                        }
-                        className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent)] font-semibold whitespace-nowrap cursor-pointer"
-                        title="Скопіювати пряме посилання на цю новину"
-                      >
-                        <Share2 className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Поділитися</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => openSinglePost(post.id)}
-                        className="text-[var(--ink-secondary)] hover:text-[var(--accent)] font-semibold whitespace-nowrap cursor-pointer"
-                      >
-                        Окремо
-                      </button>
-                      {post.postUrl && (
-                        <a
-                          href={post.postUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-semibold whitespace-nowrap shrink-0"
-                        >
-                          <span>Telegram</span>
-                          <ExternalLink className="w-3.5 h-3.5" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-
-                  {post.text && (
-                    <div className="text-sm sm:text-[15px] text-[var(--ink)] leading-relaxed whitespace-pre-wrap break-words">
-                      {renderSafeLinkedText(post.text)}
-                    </div>
-                  )}
-
-                  <MediaGrid
-                    media={post.media}
-                    onOpenImage={(photos, index) => setLightbox({ photos, index })}
-                  />
-
-                  {songByMessageId.has(post.messageId) && (() => {
-                    const song = songByMessageId.get(post.messageId)!;
-                    return (
-                      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3.5 py-2.5 text-xs text-[var(--ink)]">
-                        <Music className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                        <span className="font-semibold">Учасник сезону:</span>
-                        {song.countryCode && song.countryCode !== 'XX' && (
-                          <CountryFlag code={song.countryCode} size="sm" />
-                        )}
-                        <span>
-                          {song.countryNameUk && `${song.countryNameUk} — `}
-                          <strong>{song.artist}</strong> · «{song.songTitle}»
+                return (
+                  <article
+                    key={post.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openSinglePost(post.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openSinglePost(post.id);
+                      }
+                    }}
+                    className="min-card sv-glass-hover p-4 sm:p-5 space-y-3 cursor-pointer group transition-all"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--ink-muted)] border-b border-[var(--border)] pb-2.5">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                        <span className="font-display font-bold text-[var(--ink)]">
+                          {telegramStatus.channelTitle || 'Новини'}
                         </span>
+                        <span>·</span>
+                        <time className="font-tabular" dateTime={post.publishedAt}>
+                          {formatPostDate(post.publishedAt)}
+                        </time>
+                        {post.editedAt && (
+                          <>
+                            <span>·</span>
+                            <span className="italic">оновлено</span>
+                          </>
+                        )}
                       </div>
-                    );
-                  })()}
 
-                  {post.links.length > 0 && (
-                    <div className="pt-1 flex flex-wrap gap-2">
-                      {post.links.map((link) => (
-                        <a
-                          key={link.url}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs max-w-full"
+                      <div
+                        className="flex items-center gap-3 shrink-0"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            copyShareLink(
+                              { post: post.id },
+                              preview.headline.slice(0, 40) || 'новину',
+                              notify
+                            )
+                          }
+                          className="inline-flex items-center gap-1 text-[var(--ink-secondary)] hover:text-[var(--accent)] font-semibold whitespace-nowrap cursor-pointer"
+                          title="Скопіювати пряме посилання на цю новину"
                         >
-                          <Link2 className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                          <span className="truncate max-w-[260px]">{link.label}</span>
-                        </a>
-                      ))}
+                          <Share2 className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Поділитися</span>
+                        </button>
+                        {post.postUrl && (
+                          <a
+                            href={post.postUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline font-semibold whitespace-nowrap shrink-0"
+                          >
+                            <span>Telegram</span>
+                            <ExternalLink className="w-3.5 h-3.5" />
+                          </a>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </article>
-              ))}
+
+                    <div className="flex items-start gap-4">
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <h2 className="text-[15px] sm:text-base font-extrabold text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors leading-snug line-clamp-2">
+                          {preview.headline}
+                        </h2>
+                        {preview.body && (
+                          <p className="text-xs sm:text-sm text-[var(--ink-secondary)] leading-relaxed line-clamp-3">
+                            {preview.body}
+                          </p>
+                        )}
+                      </div>
+
+                      {firstPhoto && (
+                        <div className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--surface-muted)] shrink-0">
+                          <img
+                            src={firstPhoto.thumbProxyUrl || firstPhoto.proxyUrl}
+                            alt={firstPhoto.fileName || 'Фото новини'}
+                            loading="lazy"
+                            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          />
+                          {photosCount > 1 && (
+                            <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-tabular font-bold">
+                              +{photosCount - 1}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {songByMessageId.has(post.messageId) && (() => {
+                      const song = songByMessageId.get(post.messageId)!;
+                      return (
+                        <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)] px-3 py-2 text-xs text-[var(--ink)]">
+                          <Music className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
+                          {song.countryCode && song.countryCode !== 'XX' && (
+                            <CountryFlag code={song.countryCode} size="sm" />
+                          )}
+                          <span className="truncate">
+                            {song.countryNameUk && `${song.countryNameUk} — `}
+                            <strong>{song.artist}</strong> · «{song.songTitle}»
+                          </span>
+                        </div>
+                      );
+                    })()}
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-[var(--ink-muted)]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {photosCount > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <ImageIcon className="w-3 h-3 text-[var(--accent)]" />
+                            <span>{photosCount} фото</span>
+                          </span>
+                        )}
+                        {videosCount > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <Film className="w-3 h-3 text-[var(--accent)]" />
+                            <span>{videosCount} відео</span>
+                          </span>
+                        )}
+                        {audiosCount > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <Music className="w-3 h-3 text-[var(--accent)]" />
+                            <span>{audiosCount} аудіо</span>
+                          </span>
+                        )}
+                        {docsCount > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <Download className="w-3 h-3 text-[var(--accent)]" />
+                            <span>{docsCount} файл</span>
+                          </span>
+                        )}
+                        {post.links.length > 0 && (
+                          <span className="inline-flex items-center gap-1">
+                            <Link2 className="w-3 h-3 text-[var(--accent)]" />
+                            <span>{post.links.length} лінк</span>
+                          </span>
+                        )}
+                      </div>
+
+                      <span className="inline-flex items-center gap-1 font-bold text-[var(--accent)] group-hover:translate-x-0.5 transition-transform ml-auto">
+                        <span>Читати повністю</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </span>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
           )}
         </section>

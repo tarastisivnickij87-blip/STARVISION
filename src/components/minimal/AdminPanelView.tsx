@@ -424,6 +424,14 @@ export function AdminPanelView({
 
   const handleSaveSettings = async (e: FormEvent) => {
     e.preventDefault();
+    if (!configExists) {
+      notify(
+        'error',
+        'Налаштування ще не завантажилися',
+        'Зачекайте завантаження поточних даних з бази або оновіть сторінку, щоб не перезаписати їх стандартними.'
+      );
+      return;
+    }
     const parsedJury = parseJuryPointsInput(settingsDraft.juryPointsStr);
     const parsedTele = settingsDraft.teleFixedStr
       .split(/[\s,;]+/)
@@ -468,7 +476,12 @@ export function AdminPanelView({
         countdownFinishedText: settingsDraft.countdownFinishedText,
         activeStageId: config.activeStageId || '',
         seeded: true,
-        ...activeTheme,
+        themeSurfaceMode: config.themeSurfaceMode,
+        themePreset: config.themePreset,
+        themeAccent: config.themeAccent,
+        themeBg: config.themeBg,
+        themeSurface: config.themeSurface,
+        themeInk: config.themeInk,
         festiveMode: false,
         snowEnabled: false,
         lightsEnabled: false,
