@@ -161,6 +161,7 @@ const PERSISTENT_PUBLIC_CACHE_KEYS = new Set<string>([
   'sv09_cache_quizzes_v1',
   'sv09_cache_stages_v1',
   'sv09_cache_jury_statuses_v1',
+  'sv09_cache_users_dir_v1',
 ]);
 
 const memoryCache = new Map<string, { at: number; value: unknown }>();
@@ -2101,39 +2102,66 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, configExists, config.resultsPublic, isAdmin]);
 
-  // User Directory — live for admin, cached one-time read for regular signed-in users
+  // User Directory — live for admin, cached one-time read for regular signed-in users, with stale fallback on quota errors
   useEffect(() => {
-    if (!authReady || !uid) {
+    if (!authReady) return;
+    const cacheKey = 'sv09_cache_users_dir_v1';
+    if (!uid) {
       setDirectoryUsers([]);
+      memoryCache.delete(cacheKey);
+      try {
+        window.localStorage.removeItem(cacheKey);
+      } catch {
+        // Ignore storage cleanup errors
+      }
       return;
     }
     const sortUsers = (list: UserPublicProfile[]) =>
-      list.sort((a, b) => (b.joinedAt?.toMillis?.() || 0) - (a.joinedAt?.toMillis?.() || 0));
+      list.sort((a, b) => tsMillis(b.joinedAt) - tsMillis(a.joinedAt));
+    const restoreStale = () => {
+      const stale = readCachedDocs<UserPublicProfile>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setDirectoryUsers(sortUsers([...stale]));
+    };
     if (isAdmin) {
+      let alive = true;
+      restoreStale();
       const q = query(collection(db, 'usersPublic'), limit(200));
-      return onSnapshot(
+      const unsub = onSnapshot(
         q,
         (snap) => {
+          if (!alive) return;
           const list = sortUsers(snap.docs.map((d) => d.data() as UserPublicProfile));
           setDirectoryUsers(list);
+          writeCachedDocs(cacheKey, list);
         },
         (err) => {
           console.error('Directory users listener error:', err);
-          if (isQuotaError(err)) return;
+          if (isQuotaError(err)) {
+            restoreStale();
+            return;
+          }
           getDocs(q)
             .then((snap) => {
+              if (!alive) return;
               const list = sortUsers(snap.docs.map((d) => d.data() as UserPublicProfile));
               setDirectoryUsers(list);
+              writeCachedDocs(cacheKey, list);
             })
-            .catch((e) => console.error('Directory users fallback error:', e));
+            .catch((e) => {
+              console.error('Directory users fallback error:', e);
+              if (alive) restoreStale();
+            });
         }
       );
+      return () => {
+        alive = false;
+        unsub();
+      };
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_users_dir_v1';
     const cached = readCachedDocs<UserPublicProfile>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
-      setDirectoryUsers(cached);
+      setDirectoryUsers(sortUsers([...cached]));
       return;
     }
     const q = query(collection(db, 'usersPublic'), where('active', '==', true), limit(100));
@@ -2144,7 +2172,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setDirectoryUsers(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('Directory users load error:', err));
+      .catch((err) => {
+        console.error('Directory users load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };
