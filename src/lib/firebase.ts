@@ -1,11 +1,15 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
-  getRedirectResult,
   GoogleAuthProvider,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
+  updateProfile,
 } from 'firebase/auth';
 import {
   doc,
@@ -31,6 +35,7 @@ function createDb() {
 }
 export const db = createDb();
 export const auth = getAuth(app);
+auth.languageCode = 'uk';
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -111,48 +116,59 @@ export function isInAppBrowser(): boolean {
   return false;
 }
 
-function isTopLevelWindow(): boolean {
-  try {
-    return typeof window !== 'undefined' && window.self === window.top;
-  } catch {
-    return false;
-  }
+function getAuthErrorCode(err: unknown): string {
+  return typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code || '')
+    : '';
 }
 
-export async function consumeRedirectSignIn() {
-  if (!isTopLevelWindow()) return null;
-  try {
-    return await getRedirectResult(auth);
-  } catch (err) {
-    console.error('Redirect sign-in result error:', err);
-    return null;
+function mapEmailAuthError(err: unknown): Error {
+  const code = getAuthErrorCode(err);
+  if (code === 'auth/operation-not-allowed') {
+    return new Error(
+      'Вхід через Email і пароль ще не увімкнено адміністратором у Firebase Console (Authentication → Sign-in method → Email/Password).'
+    );
   }
+  if (code === 'auth/email-already-in-use') {
+    return new Error('Ця пошта вже зареєстрована. Перейдіть на вкладку «Вхід».');
+  }
+  if (code === 'auth/invalid-email') {
+    return new Error('Введіть коректну адресу електронної пошти.');
+  }
+  if (code === 'auth/weak-password') {
+    return new Error('Пароль має містити щонайменше 6 символів.');
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return new Error('Невірна пошта або пароль.');
+  }
+  if (code === 'auth/too-many-requests') {
+    return new Error('Забагато спроб. Зачекайте кілька хвилин і спробуйте знову.');
+  }
+  if (code === 'auth/user-disabled') {
+    return new Error('Цей акаунт вимкнено. Зверніться до адміністратора.');
+  }
+  if (code === 'auth/network-request-failed') {
+    return new Error('Помилка мережі. Перевірте інтернет-з’єднання і спробуйте ще раз.');
+  }
+  return err instanceof Error ? err : new Error('Не вдалося виконати дію. Спробуйте ще раз.');
 }
 
-export async function signInWithGoogle(): Promise<'popup' | 'redirect'> {
+export async function signInWithGoogle() {
   try {
-    await signInWithPopup(auth, googleProvider);
-    return 'popup';
+    return await signInWithPopup(auth, googleProvider);
   } catch (err) {
-    const code =
-      typeof err === 'object' && err !== null && 'code' in err
-        ? String((err as { code?: unknown }).code || '')
-        : '';
+    const code = getAuthErrorCode(err);
     if (
       code === 'auth/popup-blocked' ||
-      code === 'auth/operation-not-supported-in-this-environment'
+      code === 'auth/operation-not-supported-in-this-environment' ||
+      code === 'auth/web-storage-unsupported'
     ) {
-      if (isTopLevelWindow() && !isInAppBrowser()) {
-        await signInWithRedirect(auth, googleProvider);
-        return 'redirect';
-      }
       throw new Error(
-        'Вбудований браузер заблокував вхід через Google. Натисніть меню ⋯ → «Відкрити в Safari / Chrome» і повторіть вхід там.'
-      );
-    }
-    if (code === 'auth/web-storage-unsupported') {
-      throw new Error(
-        'Браузер блокує пам’ять для входу. Відкрийте сайт у звичайному Safari або Chrome (не в режимі інкогніто).'
+        'Браузер заблокував вікно Google. Увійдіть нижче через Email і пароль або відкрийте сайт у звичайному Safari / Chrome.'
       );
     }
     if (
@@ -160,7 +176,7 @@ export async function signInWithGoogle(): Promise<'popup' | 'redirect'> {
       code === 'auth/cancelled-popup-request'
     ) {
       throw new Error(
-        'Вікно входу закрилось до завершення. Якщо ви відкрили сайт у Telegram або TikTok, натисніть ⋯ → «Відкрити в Safari / Chrome».'
+        'Вікно входу Google закрито до завершення. Можна увійти через Email і пароль без спливаючих вікон.'
       );
     }
     if (
@@ -169,7 +185,7 @@ export async function signInWithGoogle(): Promise<'popup' | 'redirect'> {
       code === 'auth/internal-error'
     ) {
       throw new Error(
-        'Помилка підтвердження входу в браузері. Відкрийте сайт напряму у звичайному Safari або Chrome і натисніть «Увійти» ще раз (не оновлюйте вікно Google).'
+        'Помилка вікна Google у цьому браузері. Спробуйте вхід через Email і пароль нижче.'
       );
     }
     if (code === 'auth/unauthorized-domain') {
@@ -183,6 +199,59 @@ export async function signInWithGoogle(): Promise<'popup' | 'redirect'> {
     }
     throw err;
   }
+}
+
+export async function signUpWithEmail(
+  email: string,
+  password: string,
+  displayName: string
+) {
+  try {
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    const cleanName = displayName.trim().slice(0, 60);
+    if (cleanName) {
+      await updateProfile(cred.user, { displayName: cleanName }).catch(() => undefined);
+    }
+    await sendEmailVerification(cred.user).catch(() => undefined);
+    return cred.user;
+  } catch (err) {
+    throw mapEmailAuthError(err);
+  }
+}
+
+export async function signInWithEmail(email: string, password: string) {
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+    return cred.user;
+  } catch (err) {
+    throw mapEmailAuthError(err);
+  }
+}
+
+export async function resetPasswordByEmail(email: string) {
+  try {
+    await sendPasswordResetEmail(auth, email.trim());
+  } catch (err) {
+    throw mapEmailAuthError(err);
+  }
+}
+
+export async function resendVerificationEmail() {
+  if (!auth.currentUser) {
+    throw new Error('Спочатку увійдіть у свій акаунт.');
+  }
+  try {
+    await sendEmailVerification(auth.currentUser);
+  } catch (err) {
+    throw mapEmailAuthError(err);
+  }
+}
+
+export async function refreshEmailVerification(): Promise<boolean> {
+  if (!auth.currentUser) return false;
+  await reload(auth.currentUser);
+  await auth.currentUser.getIdToken(true);
+  return Boolean(auth.currentUser.emailVerified);
 }
 
 export async function signOutAccount() {

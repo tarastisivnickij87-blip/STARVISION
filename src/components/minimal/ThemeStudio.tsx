@@ -45,12 +45,15 @@ async function compressImageToDataUrl(file: File): Promise<string> {
     });
 
     const maxAttempts = [
-      { maxDim: 1280, quality: 0.72 },
-      { maxDim: 1024, quality: 0.62 },
-      { maxDim: 840, quality: 0.54 },
-      { maxDim: 680, quality: 0.46 },
+      { maxDim: 960, quality: 0.58, mime: 'image/webp', limit: 75000 },
+      { maxDim: 840, quality: 0.48, mime: 'image/webp', limit: 75000 },
+      { maxDim: 720, quality: 0.42, mime: 'image/webp', limit: 75000 },
+      { maxDim: 840, quality: 0.52, mime: 'image/jpeg', limit: 75000 },
+      { maxDim: 680, quality: 0.44, mime: 'image/jpeg', limit: 75000 },
+      { maxDim: 560, quality: 0.4, mime: 'image/jpeg', limit: 75000 },
     ];
 
+    let smallestDataUrl = '';
     for (const attempt of maxAttempts) {
       const scale = Math.min(1, attempt.maxDim / Math.max(img.width || 1, img.height || 1));
       const w = Math.max(1, Math.round((img.width || 1) * scale));
@@ -61,10 +64,14 @@ async function compressImageToDataUrl(file: File): Promise<string> {
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('Браузер не підтримує обробку зображень.');
       ctx.drawImage(img, 0, 0, w, h);
-      const dataUrl = canvas.toDataURL('image/jpeg', attempt.quality);
-      if (dataUrl.length <= 290000) return dataUrl;
+      const dataUrl = canvas.toDataURL(attempt.mime, attempt.quality);
+      if (!smallestDataUrl || dataUrl.length < smallestDataUrl.length) {
+        smallestDataUrl = dataUrl;
+      }
+      if (dataUrl.length <= attempt.limit) return dataUrl;
     }
 
+    if (smallestDataUrl && smallestDataUrl.length <= 290000) return smallestDataUrl;
     throw new Error('Фото занадто складне — спробуйте інше зображення.');
   } finally {
     URL.revokeObjectURL(objectUrl);

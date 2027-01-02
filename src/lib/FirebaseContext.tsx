@@ -14,7 +14,6 @@ import {
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
-  consumeRedirectSignIn,
   db,
   testConnection,
 } from './firebase';
@@ -116,6 +115,7 @@ interface FirebaseContextValue {
   seasonBannerTheme: SeasonBannerThemeOverride | null;
   setSeasonBannerTheme: (next: SeasonBannerThemeOverride | null) => void;
   refreshProfile: (p: UserPublicProfile) => void;
+  syncVerifiedUserProfile: () => Promise<boolean>;
   // Real-time Telegram channel sync & /new Design state
   telegramPosts: TelegramPost[];
   telegramSongs: TelegramDetectedSong[];
@@ -138,8 +138,10 @@ interface FirebaseContextValue {
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
-const STATIC_CACHE_TTL_MS = 10 * 60 * 1000;
-const REACTIONS_CACHE_TTL_MS = 5 * 60 * 1000;
+const STATIC_CACHE_TTL_MS = 30 * 60 * 1000;
+const REACTIONS_CACHE_TTL_MS = 10 * 60 * 1000;
+const APPEARANCE_CACHE_TTL_MS = 30 * 60 * 1000;
+const STATUS_CACHE_TTL_MS = 5 * 60 * 1000;
 const QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
 const TG_SYNCED_FPS_KEY = 'sv09_tg_synced_fps_v1';
 const CORE_INIT_SENTINEL_KEY = 'sv09_core_init_done_v1';
@@ -157,6 +159,8 @@ const PERSISTENT_PUBLIC_CACHE_KEYS = new Set<string>([
   'sv09_cache_contests_v1',
   'sv09_cache_news_v1',
   'sv09_cache_quizzes_v1',
+  'sv09_cache_stages_v1',
+  'sv09_cache_jury_statuses_v1',
 ]);
 
 const memoryCache = new Map<string, { at: number; value: unknown }>();
@@ -465,25 +469,38 @@ function writeCachedTheme(cfg: PersistentContestConfig): void {
   }
 }
 
-function readCachedAppearance(): Omit<AppearanceConfig, 'updatedAt'> | null {
+function readCachedAppearanceMeta(): {
+  value: Omit<AppearanceConfig, 'updatedAt'>;
+  at: number;
+} | null {
   try {
     const raw = window.localStorage.getItem(APPEARANCE_CACHE_KEY);
     if (!raw) return null;
-    const d = JSON.parse(raw) as Partial<AppearanceConfig>;
+    const d = JSON.parse(raw) as Partial<AppearanceConfig> & { _cachedAt?: number };
     if (!d || typeof d !== 'object') return null;
     return {
-      bgImage: typeof d.bgImage === 'string' ? d.bgImage : '',
-      bgBlur: typeof d.bgBlur === 'number' ? d.bgBlur : DEFAULT_APPEARANCE.bgBlur,
-      bgOpacity: typeof d.bgOpacity === 'number' ? d.bgOpacity : DEFAULT_APPEARANCE.bgOpacity,
+      value: {
+        bgImage: typeof d.bgImage === 'string' ? d.bgImage : '',
+        bgBlur: typeof d.bgBlur === 'number' ? d.bgBlur : DEFAULT_APPEARANCE.bgBlur,
+        bgOpacity: typeof d.bgOpacity === 'number' ? d.bgOpacity : DEFAULT_APPEARANCE.bgOpacity,
+      },
+      at: typeof d._cachedAt === 'number' ? d._cachedAt : 0,
     };
   } catch {
     return null;
   }
 }
 
+function readCachedAppearance(): Omit<AppearanceConfig, 'updatedAt'> | null {
+  return readCachedAppearanceMeta()?.value ?? null;
+}
+
 function writeCachedAppearance(app: Omit<AppearanceConfig, 'updatedAt'>): void {
   try {
-    window.localStorage.setItem(APPEARANCE_CACHE_KEY, JSON.stringify(app));
+    window.localStorage.setItem(
+      APPEARANCE_CACHE_KEY,
+      JSON.stringify({ ...app, _cachedAt: Date.now() })
+    );
   } catch {
     // ignore storage quota errors on very large base64 backgrounds
   }
@@ -1051,8 +1068,9 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
 
     // Guarantee the site always opens even on slow/restricted mobile browsers or WebViews
     const fallbackTimer = window.setTimeout(markReady, 2500);
-    testConnection().catch(() => undefined);
-    consumeRedirectSignIn().catch(() => undefined);
+    if (!readCachedTheme().themeAccent) {
+      testConnection().catch(() => undefined);
+    }
 
     const unsub = onAuthStateChanged(
       auth,
@@ -1064,8 +1082,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        // Open UI immediately once auth state is known, while syncing profile in background
+        // Open UI immediately once auth state is known, while syncing verified profile in background
         markReady();
+        if (!nextUser.emailVerified) {
+          setProfile(null);
+          return;
+        }
         try {
           const prof = await Promise.race([
             ensureUserProfile(nextUser),
@@ -1167,10 +1189,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Public global appearance/background photo (single onSnapshot when cached to halve 276 KB photo reads)
+  // Public global appearance/background photo (~276 KB = ~69 read units):
+  // live onSnapshot for admin only; visitors use 30-min cached getDoc to preserve daily read quota.
   useEffect(() => {
     let alive = true;
-    const hasCachedApp = Boolean(readCachedAppearance());
     const applyAppearanceSnap = (snap: { exists: () => boolean; data: () => unknown }) => {
       if (!alive) return;
       if (snap.exists()) {
@@ -1188,21 +1210,28 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         writeCachedAppearance(DEFAULT_APPEARANCE);
       }
     };
-    if (!hasCachedApp) {
-      getDoc(doc(db, 'appearance', 'main'))
-        .then(applyAppearanceSnap)
-        .catch((err) => console.error('Appearance initial read error:', err));
+    if (authReady && isAdmin) {
+      const unsub = onSnapshot(
+        doc(db, 'appearance', 'main'),
+        applyAppearanceSnap,
+        (err) => console.error('Appearance listener error:', err)
+      );
+      return () => {
+        alive = false;
+        unsub();
+      };
     }
-    const unsub = onSnapshot(
-      doc(db, 'appearance', 'main'),
-      applyAppearanceSnap,
-      (err) => console.error('Appearance listener error:', err)
-    );
+    const meta = readCachedAppearanceMeta();
+    if (meta && meta.at > 0 && Date.now() - meta.at < APPEARANCE_CACHE_TTL_MS) {
+      return;
+    }
+    getDoc(doc(db, 'appearance', 'main'))
+      .then(applyAppearanceSnap)
+      .catch((err) => console.error('Appearance read error:', err));
     return () => {
       alive = false;
-      unsub();
     };
-  }, []);
+  }, [authReady, isAdmin]);
 
   // Public active countries (live, with localStorage backup fallback if listener fails or quota hits)
   useEffect(() => {
@@ -1224,12 +1253,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       writeCachedDocs(storageKey, list);
     };
     const restoreStaleCountries = () => {
-      if (!alive || received) return;
+      if (!alive || received) return false;
       const stale = readCachedDocs<FirestoreCountry>(storageKey, STATIC_CACHE_TTL_MS, true);
       if (stale && stale.length > 0) {
         setCountries(stale);
+        return true;
       }
+      return false;
     };
+    const hadStale = restoreStaleCountries();
     const fallbackFetch = () => {
       if (!alive || received) return;
       getDocs(q)
@@ -1239,7 +1271,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           restoreStaleCountries();
         });
     };
-    const timer = window.setTimeout(fallbackFetch, 4000);
+    const timer = hadStale ? undefined : window.setTimeout(fallbackFetch, 12000);
     const unsub = onSnapshot(
       q,
       (snap) => applyCountries(snap.docs),
@@ -1254,7 +1286,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
     return () => {
       alive = false;
-      window.clearTimeout(timer);
+      if (timer !== undefined) window.clearTimeout(timer);
       unsub();
     };
   }, [authReady, isAdmin]);
@@ -2018,6 +2050,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       (snap) => applyJury(snap.docs),
       (err) => {
         console.error('Jury votes listener error:', err);
+        if (isQuotaError(err)) return;
         getDocs(q)
           .then((snap) => applyJury(snap.docs))
           .catch((e) => console.error('Jury votes fallback error:', e));
@@ -2056,6 +2089,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       (snap) => applyTele(snap.docs),
       (err) => {
         console.error('Televotes listener error:', err);
+        if (isQuotaError(err)) return;
         getDocs(q)
           .then((snap) => applyTele(snap.docs))
           .catch((e) => console.error('Televotes fallback error:', e));
@@ -2085,6 +2119,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         },
         (err) => {
           console.error('Directory users listener error:', err);
+          if (isQuotaError(err)) return;
           getDocs(q)
             .then((snap) => {
               const list = sortUsers(snap.docs.map((d) => d.data() as UserPublicProfile));
@@ -2115,7 +2150,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, uid, isAdmin]);
 
-  // Predictions Tournament (own prediction while open; full field once closed, results public, or admin)
+  // Predictions Tournament (own prediction while open; cached one-time read for visitors once closed/public)
   useEffect(() => {
     if (!authReady) return;
     const isClosedOrPublic =
@@ -2125,28 +2160,46 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       return;
     }
     let alive = true;
-    const q = isAdmin
-      ? query(collection(db, 'predictions'), limit(200))
-      : isClosedOrPublic
-        ? query(
-            collection(db, 'predictions'),
-            where('updatedAt', '>', new Date(0)),
-            orderBy('updatedAt', 'desc'),
-            limit(200)
-          )
-        : query(collection(db, 'predictions'), where('uid', '==', uid!), limit(5));
     const applyPredictions = (docs: Array<{ data: () => unknown }>) => {
       if (!alive) return;
       const list = docs
         .map((d) => d.data() as FirestorePrediction)
-        .sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+        .sort((a, b) => tsMillis(b.updatedAt) - tsMillis(a.updatedAt));
       setPredictions(list);
+      return list;
     };
+    if (!isAdmin && isClosedOrPublic) {
+      const cacheKey = 'sv09_cache_predictions_public_v1';
+      const cached = readCachedDocs<FirestorePrediction>(cacheKey, STATUS_CACHE_TTL_MS);
+      if (cached) {
+        setPredictions(cached);
+        return;
+      }
+      const qPublic = query(
+        collection(db, 'predictions'),
+        where('updatedAt', '>', new Date(0)),
+        orderBy('updatedAt', 'desc'),
+        limit(200)
+      );
+      getDocs(qPublic)
+        .then((snap) => {
+          const list = applyPredictions(snap.docs);
+          if (list) writeCachedDocs(cacheKey, list);
+        })
+        .catch((e) => console.error('Predictions load error:', e));
+      return () => {
+        alive = false;
+      };
+    }
+    const q = isAdmin
+      ? query(collection(db, 'predictions'), limit(200))
+      : query(collection(db, 'predictions'), where('uid', '==', uid!), limit(5));
     const unsub = onSnapshot(
       q,
       (snap) => applyPredictions(snap.docs),
       (err) => {
         console.error('Predictions listener error:', err);
+        if (isQuotaError(err)) return;
         getDocs(q)
           .then((snap) => applyPredictions(snap.docs))
           .catch((e) => console.error('Predictions fallback error:', e));
@@ -2158,35 +2211,70 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, uid, isAdmin, configExists, config.predictionsOpen, config.resultsPublic]);
 
-  // Public Jury Ballot Submission Status (Received / Pending checklist without exposing scores)
+  // Public Jury Ballot Submission Status — live for staff, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    let alive = true;
-    const q = query(collection(db, 'juryStatuses'), where('submitted', 'in', [true, false]), limit(150));
+    const cacheKey = 'sv09_cache_jury_statuses_v1';
     const applyStatuses = (docs: Array<{ id: string; data: () => unknown }>) => {
-      if (!alive) return;
       const map: Record<string, FirestoreJuryStatus> = {};
       docs.forEach((d) => {
         const data = d.data() as FirestoreJuryStatus;
         map[data.countryId || d.id] = { ...data, countryId: data.countryId || d.id };
       });
       setJuryStatuses(map);
+      writeCachedMap(cacheKey, map);
     };
-    const unsub = onSnapshot(
-      q,
-      (snap) => applyStatuses(snap.docs),
-      (err) => {
-        console.error('Jury statuses listener error:', err);
-        getDocs(q)
-          .then((snap) => applyStatuses(snap.docs))
-          .catch((e) => console.error('Jury statuses fallback error:', e));
-      }
-    );
+    const restoreStale = () => {
+      const stale = readCachedMap<FirestoreJuryStatus>(cacheKey, STATUS_CACHE_TTL_MS, true);
+      if (stale) setJuryStatuses(stale);
+    };
+    const q = query(collection(db, 'juryStatuses'), where('submitted', 'in', [true, false]), limit(150));
+    if (isStaff) {
+      let alive = true;
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          if (alive) applyStatuses(snap.docs);
+        },
+        (err) => {
+          console.error('Jury statuses listener error:', err);
+          if (isQuotaError(err)) {
+            restoreStale();
+            return;
+          }
+          getDocs(q)
+            .then((snap) => {
+              if (alive) applyStatuses(snap.docs);
+            })
+            .catch((e) => {
+              console.error('Jury statuses fallback error:', e);
+              if (alive) restoreStale();
+            });
+        }
+      );
+      return () => {
+        alive = false;
+        unsub();
+      };
+    }
+    let alive = true;
+    const cached = readCachedMap<FirestoreJuryStatus>(cacheKey, STATUS_CACHE_TTL_MS);
+    if (cached) {
+      setJuryStatuses(cached);
+      return;
+    }
+    getDocs(q)
+      .then((snap) => {
+        if (alive) applyStatuses(snap.docs);
+      })
+      .catch((e) => {
+        console.error('Jury statuses load error:', e);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
-      unsub();
     };
-  }, [authReady]);
+  }, [authReady, isStaff]);
 
   // Admin-authored Quizzes — live for admin, cached one-time read for visitors
   useEffect(() => {
@@ -2240,41 +2328,67 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, isAdmin]);
 
-  // Admin-configurable competition stages (live, with getDocs fallback)
+  // Admin-configurable competition stages — live for admin, 30-min cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
-    let alive = true;
-    let received = false;
-    const q = isAdmin
-      ? query(collection(db, 'stages'), limit(40))
-      : query(collection(db, 'stages'), where('enabled', '==', true), limit(40));
+    const cacheKey = 'sv09_cache_stages_v1';
+    const restoreStale = () => {
+      const stale = readCachedDocs<ContestStage>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setStages(stale);
+    };
     const applyStages = (docs: Array<{ id: string; data: () => unknown }>) => {
-      if (!alive) return;
-      received = true;
       const list = docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<ContestStage, 'id'>) }))
         .sort((a, b) => a.order - b.order);
       setStages(list);
+      writeCachedDocs(cacheKey, list);
     };
-    const fallbackFetch = () => {
-      if (!alive || received) return;
-      getDocs(q)
-        .then((snap) => applyStages(snap.docs))
-        .catch((err) => console.error('Stages fallback read error:', err));
-    };
-    const timer = window.setTimeout(fallbackFetch, 4000);
-    const unsub = onSnapshot(
-      q,
-      (snap) => applyStages(snap.docs),
-      (err) => {
-        console.error('Stages listener error:', err);
-        fallbackFetch();
-      }
-    );
+    if (isAdmin) {
+      let alive = true;
+      const q = query(collection(db, 'stages'), limit(40));
+      const unsub = onSnapshot(
+        q,
+        (snap) => {
+          if (alive) applyStages(snap.docs);
+        },
+        (err) => {
+          console.error('Stages listener error:', err);
+          if (isQuotaError(err)) {
+            restoreStale();
+            return;
+          }
+          getDocs(q)
+            .then((snap) => {
+              if (alive) applyStages(snap.docs);
+            })
+            .catch((e) => {
+              console.error('Stages fallback read error:', e);
+              if (alive) restoreStale();
+            });
+        }
+      );
+      return () => {
+        alive = false;
+        unsub();
+      };
+    }
+    let alive = true;
+    const cached = readCachedDocs<ContestStage>(cacheKey, STATIC_CACHE_TTL_MS);
+    if (cached) {
+      setStages(cached);
+      return;
+    }
+    const q = query(collection(db, 'stages'), where('enabled', '==', true), limit(40));
+    getDocs(q)
+      .then((snap) => {
+        if (alive) applyStages(snap.docs);
+      })
+      .catch((err) => {
+        console.error('Stages load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
-      window.clearTimeout(timer);
-      unsub();
     };
   }, [authReady, isAdmin]);
 
@@ -2352,6 +2466,17 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         seasonBannerTheme,
         setSeasonBannerTheme,
         refreshProfile: setProfile,
+        syncVerifiedUserProfile: async () => {
+          const current = auth.currentUser;
+          if (!current) return false;
+          await current.reload();
+          await current.getIdToken(true);
+          setUser(current);
+          if (!current.emailVerified) return false;
+          const prof = await ensureUserProfile(current);
+          setProfile(prof);
+          return true;
+        },
         telegramPosts,
         telegramSongs,
         telegramStatus: effectiveTelegramStatus,

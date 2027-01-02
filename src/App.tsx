@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LogOut, Maximize2, Menu, Moon, Palette, Radio, Search, Sun, X } from 'lucide-react';
 import { useFirebase } from './lib/FirebaseContext';
-import { isInAppBrowser, signInWithGoogle, signOutAccount } from './lib/firebase';
+import {
+  isInAppBrowser,
+  resendVerificationEmail,
+  signOutAccount,
+} from './lib/firebase';
 import { applyCountryFlagGlow } from './lib/contestAwards';
 import { useI18n } from './lib/i18n';
 import { NotificationItem, NotificationKind } from './shared/types';
@@ -9,6 +13,7 @@ import { Notifications } from './components/Notifications';
 import { StarVisionLogo } from './components/StarVisionLogo';
 import { AdminPanelView, AdminSection } from './components/minimal/AdminPanelView';
 import { ArchiveHistoryView } from './components/minimal/ArchiveHistoryView';
+import { AuthModal } from './components/minimal/AuthModal';
 import { CountryHistoriesView } from './components/minimal/CountryHistoriesView';
 import { FloatingControls } from './components/minimal/FloatingControls';
 import { GlobalSearchModal } from './components/minimal/GlobalSearchModal';
@@ -79,6 +84,7 @@ export default function App() {
     hasLocalThemeOverride,
     userSurfaceMode,
     toggleSurfaceMode,
+    syncVerifiedUserProfile,
   } = useFirebase();
   const { t } = useI18n();
   const [is404, setIs404] = useState<boolean>(() => {
@@ -129,6 +135,8 @@ export default function App() {
   });
   const [mobileMenu, setMobileMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
   const [inAppHintDismissed, setInAppHintDismissed] = useState(false);
   const showInAppHint = !user && !inAppHintDismissed && isInAppBrowser();
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -274,19 +282,8 @@ export default function App() {
     }, 4500);
   }, []);
 
-  const handleSignIn = async () => {
-    try {
-      const mode = await signInWithGoogle();
-      if (mode === 'popup') {
-        notify('success', 'Вхід виконано', 'Ваш акаунт успішно підключено.');
-      }
-    } catch (err) {
-      notify(
-        'error',
-        'Помилка входу',
-        err instanceof Error ? err.message : 'Не вдалося увійти через Google.'
-      );
-    }
+  const handleSignIn = () => {
+    setAuthModalOpen(true);
   };
 
   const handleSignOut = async () => {
@@ -703,6 +700,51 @@ export default function App() {
       )}
 
       <main className={`relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 ${presentationMode ? 'pt-4 pb-10' : 'pt-20 sm:pt-24'}`}>
+        {user && !user.emailVerified && !profile && (
+          <div className="mb-4 rounded-2xl border border-[var(--accent)]/50 bg-[var(--surface)]/95 px-4 py-3 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <p className="text-[var(--ink)] leading-snug">
+              Підтвердіть вашу пошту <strong>{user.email}</strong> (перейдіть за посиланням у листі, перевірте також «Спам»), щоб активувати профіль і голосування.
+            </p>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={verifyingEmail}
+                onClick={async () => {
+                  setVerifyingEmail(true);
+                  try {
+                    const ok = await syncVerifiedUserProfile();
+                    if (ok) {
+                      notify('success', 'Пошту підтверджено!', 'Ваш профіль активовано.');
+                    } else {
+                      notify('info', 'Ще не підтверджено', 'Перейдіть за посиланням у листі та натисніть ще раз.');
+                    }
+                  } catch (err) {
+                    notify('error', 'Помилка перевірки', err instanceof Error ? err.message : 'Спробуйте ще раз.');
+                  } finally {
+                    setVerifyingEmail(false);
+                  }
+                }}
+                className="min-btn-primary px-3 py-1.5 text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-60"
+              >
+                {verifyingEmail ? 'Перевіряємо...' : 'Я підтвердив пошту'}
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await resendVerificationEmail();
+                    notify('success', 'Лист надіслано', 'Перевірте вхідні та папку «Спам».');
+                  } catch (err) {
+                    notify('error', 'Не вдалося надіслати', err instanceof Error ? err.message : 'Зачекайте хвилину й повторіть.');
+                  }
+                }}
+                className="min-btn-secondary px-3 py-1.5 text-xs font-bold whitespace-nowrap cursor-pointer"
+              >
+                Надіслати ще раз
+              </button>
+            </div>
+          </div>
+        )}
         {showInAppHint && (
           <div className="mb-4 rounded-2xl border border-[var(--accent)]/40 bg-[var(--surface)]/95 px-4 py-3 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p className="text-[var(--ink)] leading-snug">
@@ -978,6 +1020,11 @@ export default function App() {
         onOpenProfile={openProfile}
       />
 
+      <AuthModal
+        open={authModalOpen}
+        onClose={() => setAuthModalOpen(false)}
+        notify={notify}
+      />
       <Notifications items={notifications} onDismiss={dismissNotification} />
     </div>
   );
