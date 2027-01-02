@@ -137,11 +137,46 @@ interface FirebaseContextValue {
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
-const STATIC_CACHE_TTL_MS = 5 * 60 * 1000;
+const STATIC_CACHE_TTL_MS = 10 * 60 * 1000;
+const REACTIONS_CACHE_TTL_MS = 5 * 60 * 1000;
 const QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
 const TG_SYNCED_FPS_KEY = 'sv09_tg_synced_fps_v1';
+const CORE_INIT_SENTINEL_KEY = 'sv09_core_init_done_v1';
+
+const PERSISTENT_PUBLIC_CACHE_KEYS = new Set<string>([
+  'sv09_cache_tg_posts_v1',
+  'sv09_cache_countries_v1',
+  'sv09_cache_archives_v1',
+  'sv09_cache_contest_history_v1',
+  'sv09_cache_country_histories_v1',
+  'sv09_cache_reactions_v1',
+  'sv09_cache_schedule_v1',
+  'sv09_cache_hall_records_v1',
+  'sv09_cache_contest_facts_v1',
+  'sv09_cache_contests_v1',
+  'sv09_cache_news_v1',
+  'sv09_cache_quizzes_v1',
+]);
 
 const memoryCache = new Map<string, { at: number; value: unknown }>();
+
+function tsMillis(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'object') {
+    const obj = val as { toMillis?: () => number; seconds?: number; _seconds?: number };
+    if (typeof obj.toMillis === 'function') {
+      try {
+        return obj.toMillis();
+      } catch {
+        return 0;
+      }
+    }
+    if (typeof obj.seconds === 'number') return obj.seconds * 1000;
+    if (typeof obj._seconds === 'number') return obj._seconds * 1000;
+  }
+  return 0;
+}
 
 function isQuotaError(err: unknown): boolean {
   const code = (err as { code?: unknown } | null)?.code;
@@ -187,24 +222,25 @@ function writeSyncedPostFps(map: Map<number, string>): void {
   }
 }
 
-function readCachedDocs<T>(key: string, maxAgeMs: number): T[] | null {
+function readCachedDocs<T>(key: string, maxAgeMs: number, allowStale = false): T[] | null {
   const mem = memoryCache.get(key);
-  if (mem && Date.now() - mem.at < maxAgeMs && Array.isArray(mem.value)) {
+  if (mem && Array.isArray(mem.value) && (allowStale || Date.now() - mem.at < maxAgeMs)) {
     return mem.value as T[];
   }
-  // Persist plain-JSON telegramPosts across tab reloads
-  if (key === 'sv09_cache_tg_posts_v1') {
+  if (PERSISTENT_PUBLIC_CACHE_KEYS.has(key)) {
     try {
-      const raw = window.sessionStorage.getItem(key);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { at?: number; value?: unknown };
-      if (
-        parsed &&
-        typeof parsed.at === 'number' &&
-        Date.now() - parsed.at < maxAgeMs &&
-        Array.isArray(parsed.value)
-      ) {
-        return parsed.value as T[];
+      const raw = window.localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { at?: number; value?: unknown };
+        if (
+          parsed &&
+          typeof parsed.at === 'number' &&
+          Array.isArray(parsed.value) &&
+          (allowStale || Date.now() - parsed.at < maxAgeMs)
+        ) {
+          memoryCache.set(key, { at: parsed.at, value: parsed.value });
+          return parsed.value as T[];
+        }
       }
     } catch {
       // ignore storage errors
@@ -214,26 +250,64 @@ function readCachedDocs<T>(key: string, maxAgeMs: number): T[] | null {
 }
 
 function writeCachedDocs<T>(key: string, data: T[]): void {
-  memoryCache.set(key, { at: Date.now(), value: data });
-  if (key === 'sv09_cache_tg_posts_v1') {
+  const at = Date.now();
+  memoryCache.set(key, { at, value: data });
+  if (PERSISTENT_PUBLIC_CACHE_KEYS.has(key)) {
     try {
-      window.sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), value: data }));
+      window.localStorage.setItem(key, JSON.stringify({ at, value: data }));
     } catch {
       // ignore storage quota errors
     }
   }
 }
 
-function readCachedMap<T>(key: string, maxAgeMs: number): Record<string, T> | null {
+function readCachedMap<T>(
+  key: string,
+  maxAgeMs: number,
+  allowStale = false
+): Record<string, T> | null {
   const mem = memoryCache.get(key);
-  if (mem && Date.now() - mem.at < maxAgeMs && mem.value && typeof mem.value === 'object') {
+  if (
+    mem &&
+    mem.value &&
+    typeof mem.value === 'object' &&
+    (allowStale || Date.now() - mem.at < maxAgeMs)
+  ) {
     return mem.value as Record<string, T>;
+  }
+  if (PERSISTENT_PUBLIC_CACHE_KEYS.has(key)) {
+    try {
+      const raw = window.localStorage.getItem(key);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { at?: number; value?: unknown };
+        if (
+          parsed &&
+          typeof parsed.at === 'number' &&
+          parsed.value &&
+          typeof parsed.value === 'object' &&
+          (allowStale || Date.now() - parsed.at < maxAgeMs)
+        ) {
+          memoryCache.set(key, { at: parsed.at, value: parsed.value });
+          return parsed.value as Record<string, T>;
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
   }
   return null;
 }
 
 function writeCachedMap<T>(key: string, data: Record<string, T>): void {
-  memoryCache.set(key, { at: Date.now(), value: data });
+  const at = Date.now();
+  memoryCache.set(key, { at, value: data });
+  if (PERSISTENT_PUBLIC_CACHE_KEYS.has(key)) {
+    try {
+      window.localStorage.setItem(key, JSON.stringify({ at, value: data }));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
 }
 
 const THEME_CACHE_KEY = 'sv09_cached_theme_v1';
@@ -669,13 +743,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   const isCurator = isAdmin || profile?.role === 'curator';
   const isStaff = isAdmin || profile?.role === 'curator' || profile?.role === 'jury';
 
-  // Firestore mirror of Telegram posts (one-time read to save quota; live updates continue via server/SSE)
+  // Firestore mirror of Telegram posts (one-time read with localStorage cache + stale offline fallback)
   useEffect(() => {
     if (!authReady) return;
     let alive = true;
-    const cacheKey = isAdmin ? null : 'sv09_cache_tg_posts_v1';
-    if (cacheKey) {
-      const cached = readCachedDocs<TelegramPost>(cacheKey, STATIC_CACHE_TTL_MS);
+    const storageKey = 'sv09_cache_tg_posts_v1';
+    if (!isAdmin) {
+      const cached = readCachedDocs<TelegramPost>(storageKey, STATIC_CACHE_TTL_MS);
       if (cached) {
         setFirestoreTelegramPosts(cached);
         setFirestoreTelegramPostsReady(true);
@@ -722,14 +796,17 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           .filter((p) => p.messageId > 0);
         setFirestoreTelegramPosts(list);
         setFirestoreTelegramPostsReady(true);
-        if (cacheKey) {
-          writeCachedDocs(cacheKey, list);
-        }
+        writeCachedDocs(storageKey, list);
       })
       .catch((err) => {
         console.error('Telegram posts load error:', err);
         if (isQuotaError(err)) {
           tgWriteCooldownUntilRef.current = Date.now() + QUOTA_COOLDOWN_MS;
+        }
+        if (!alive) return;
+        const stale = readCachedDocs<TelegramPost>(storageKey, STATIC_CACHE_TTL_MS, true);
+        if (stale && stale.length > 0) {
+          setFirestoreTelegramPosts(stale);
         }
       });
     return () => {
@@ -997,7 +1074,23 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             nextUser.emailVerified &&
             nextUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
           ) {
-            await initializeCoreDatabase(nextUser.uid).catch(() => undefined);
+            let coreDone = false;
+            try {
+              coreDone = window.localStorage.getItem(CORE_INIT_SENTINEL_KEY) === 'true';
+            } catch {
+              coreDone = false;
+            }
+            if (!coreDone) {
+              initializeCoreDatabase(nextUser.uid)
+                .then(() => {
+                  try {
+                    window.localStorage.setItem(CORE_INIT_SENTINEL_KEY, 'true');
+                  } catch {
+                    // ignore storage errors
+                  }
+                })
+                .catch(() => undefined);
+            }
           }
         } catch (err) {
           console.error('Failed to sync profile:', err);
@@ -1029,9 +1122,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     );
   }, [authReady, uid]);
 
-  // Public global config (immediate HTTP getDoc + live onSnapshot so real colors arrive in ~200ms with zero blue flash)
+  // Public global config (single onSnapshot when cached; fast parallel getDoc only on first-ever visit)
   useEffect(() => {
     let alive = true;
+    const hasCachedTheme = Boolean(readCachedTheme().themeAccent);
     const applyConfigSnap = (snap: { exists: () => boolean; data: () => unknown }) => {
       if (!alive) return;
       if (snap.exists()) {
@@ -1048,16 +1142,21 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     const safetyTimer = window.setTimeout(() => {
       if (alive) setThemeReady(true);
     }, 2500);
-    getDoc(doc(db, 'config', 'main'))
-      .then(applyConfigSnap)
-      .catch((err) => {
-        console.error('Config initial read error:', err);
-        if (alive) setThemeReady(true);
-      });
+    if (!hasCachedTheme) {
+      getDoc(doc(db, 'config', 'main'))
+        .then(applyConfigSnap)
+        .catch((err) => {
+          console.error('Config initial read error:', err);
+          if (alive) setThemeReady(true);
+        });
+    }
     const unsub = onSnapshot(
       doc(db, 'config', 'main'),
       applyConfigSnap,
-      (err) => console.error('Config listener error:', err)
+      (err) => {
+        console.error('Config listener error:', err);
+        if (alive) setThemeReady(true);
+      }
     );
     return () => {
       alive = false;
@@ -1066,9 +1165,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Public global appearance/background photo (immediate HTTP getDoc + live onSnapshot)
+  // Public global appearance/background photo (single onSnapshot when cached to halve 276 KB photo reads)
   useEffect(() => {
     let alive = true;
+    const hasCachedApp = Boolean(readCachedAppearance());
     const applyAppearanceSnap = (snap: { exists: () => boolean; data: () => unknown }) => {
       if (!alive) return;
       if (snap.exists()) {
@@ -1086,9 +1186,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         writeCachedAppearance(DEFAULT_APPEARANCE);
       }
     };
-    getDoc(doc(db, 'appearance', 'main'))
-      .then(applyAppearanceSnap)
-      .catch((err) => console.error('Appearance initial read error:', err));
+    if (!hasCachedApp) {
+      getDoc(doc(db, 'appearance', 'main'))
+        .then(applyAppearanceSnap)
+        .catch((err) => console.error('Appearance initial read error:', err));
+    }
     const unsub = onSnapshot(
       doc(db, 'appearance', 'main'),
       applyAppearanceSnap,
@@ -1100,11 +1202,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // Public active countries (live, with getDocs fallback if real-time listener fails or stalls)
+  // Public active countries (live, with localStorage backup fallback if listener fails or quota hits)
   useEffect(() => {
     if (!authReady) return;
     let alive = true;
     let received = false;
+    const storageKey = 'sv09_cache_countries_v1';
     const q = isAdmin
       ? query(collection(db, 'countries'), limit(100))
       : query(collection(db, 'countries'), where('active', '==', true), limit(100));
@@ -1116,12 +1219,23 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         .sort((a, b) => a.runningOrder - b.runningOrder);
       setCountriesReady(true);
       setCountries(list);
+      writeCachedDocs(storageKey, list);
+    };
+    const restoreStaleCountries = () => {
+      if (!alive || received) return;
+      const stale = readCachedDocs<FirestoreCountry>(storageKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) {
+        setCountries(stale);
+      }
     };
     const fallbackFetch = () => {
       if (!alive || received) return;
       getDocs(q)
         .then((snap) => applyCountries(snap.docs))
-        .catch((err) => console.error('Countries fallback read error:', err));
+        .catch((err) => {
+          console.error('Countries fallback read error:', err);
+          restoreStaleCountries();
+        });
     };
     const timer = window.setTimeout(fallbackFetch, 4000);
     const unsub = onSnapshot(
@@ -1129,7 +1243,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       (snap) => applyCountries(snap.docs),
       (err) => {
         console.error('Countries listener error:', err);
-        fallbackFetch();
+        if (isQuotaError(err)) {
+          restoreStaleCountries();
+        } else {
+          fallbackFetch();
+        }
       }
     );
     return () => {
@@ -1413,6 +1531,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Contests (editions) — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_contests_v1';
     const sortContests = (list: ContestEdition[]) =>
       list.sort((a, b) =>
         compareSeasons(
@@ -1420,6 +1539,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           { title: b.title, year: b.year, archivedAt: b.createdAt }
         )
       );
+    const restoreStale = () => {
+      const stale = readCachedDocs<ContestEdition>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setContests(sortContests([...stale]));
+    };
     if (isAdmin) {
       const q = query(collection(db, 'contests'), limit(50));
       return onSnapshot(
@@ -1429,12 +1552,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContestEdition, 'id'>) }))
           );
           setContests(list);
+          writeCachedDocs(cacheKey, list);
         },
-        (err) => console.error('Contests listener error:', err)
+        (err) => {
+          console.error('Contests listener error:', err);
+          restoreStale();
+        }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_contests_v1';
     const cached = readCachedDocs<ContestEdition>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setContests(cached);
@@ -1450,7 +1576,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setContests(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('Contests load error:', err));
+      .catch((err) => {
+        console.error('Contests load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };
@@ -1459,11 +1588,16 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Contest News — live for curator/admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_news_v1';
     const sortNews = (list: NewsPost[]) =>
       list.sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-        return (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0);
+        return tsMillis(b.createdAt) - tsMillis(a.createdAt);
       });
+    const restoreStale = () => {
+      const stale = readCachedDocs<NewsPost>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setNews(sortNews([...stale]));
+    };
     if (isCurator) {
       const q = query(collection(db, 'news'), limit(60));
       return onSnapshot(
@@ -1473,12 +1607,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<NewsPost, 'id'>) }))
           );
           setNews(list);
+          writeCachedDocs(cacheKey, list);
         },
-        (err) => console.error('News listener error:', err)
+        (err) => {
+          console.error('News listener error:', err);
+          restoreStale();
+        }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_news_v1';
     const cached = readCachedDocs<NewsPost>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setNews(cached);
@@ -1494,7 +1631,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setNews(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('News load error:', err));
+      .catch((err) => {
+        console.error('News load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };
@@ -1503,6 +1643,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Archives (sorted ascending from 1st to 9th season) — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_archives_v1';
     const sortArchives = (list: FirestoreArchive[]) =>
       list.sort((a, b) =>
         compareSeasons(
@@ -1510,6 +1651,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           { sortOrder: b.sortOrder, title: b.title, year: b.contestYear, archivedAt: b.archivedAt }
         )
       );
+    const restoreStale = () => {
+      const backup = readCachedArchivesBackup();
+      if (backup.length > 0) {
+        setArchives(sortArchives([...backup]));
+        return;
+      }
+      const stale = readCachedDocs<FirestoreArchive>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setArchives(sortArchives([...stale]));
+    };
     if (isAdmin) {
       const q = query(collection(db, 'archives'), limit(60));
       return onSnapshot(
@@ -1519,17 +1669,16 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreArchive, 'id'>) }))
           );
           setArchives(list);
+          writeCachedDocs(cacheKey, list);
           writeCachedArchivesBackup(list);
         },
         (err) => {
           console.error('Archives listener error:', err);
-          const backup = readCachedArchivesBackup();
-          if (backup.length > 0) setArchives(sortArchives(backup));
+          restoreStale();
         }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_archives_v1';
     const cached = readCachedDocs<FirestoreArchive>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setArchives(cached);
@@ -1548,9 +1697,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       })
       .catch((err) => {
         console.error('Archives load error:', err);
-        if (!alive) return;
-        const backup = readCachedArchivesBackup();
-        if (backup.length > 0) setArchives(sortArchives(backup));
+        if (alive) restoreStale();
       });
     return () => {
       alive = false;
@@ -1560,6 +1707,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Extended Contest History Archive — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_contest_history_v1';
     const sortHist = (list: ContestHistoryRecord[]) =>
       list.sort((a, b) =>
         compareSeasons(
@@ -1567,6 +1715,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
           { sortOrder: b.sortOrder, edition: b.edition, title: b.contestName || b.edition, year: b.year }
         )
       );
+    const restoreStale = () => {
+      const stale = readCachedDocs<ContestHistoryRecord>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setContestHistories(sortHist([...stale]));
+    };
     if (isAdmin) {
       const q = query(collection(db, 'contestHistory'), limit(60));
       return onSnapshot(
@@ -1576,12 +1728,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContestHistoryRecord, 'id'>) }))
           );
           setContestHistories(list);
+          writeCachedDocs(cacheKey, list);
         },
-        (err) => console.error('Contest history listener error:', err)
+        (err) => {
+          console.error('Contest history listener error:', err);
+          restoreStale();
+        }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_contest_history_v1';
     const cached = readCachedDocs<ContestHistoryRecord>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setContestHistories(cached);
@@ -1597,7 +1752,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setContestHistories(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('Contest history load error:', err));
+      .catch((err) => {
+        console.error('Contest history load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };
@@ -1606,6 +1764,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Country Histories — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_country_histories_v1';
+    const restoreStale = () => {
+      const stale = readCachedDocs<CountryHistoryRecord>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setCountryHistories(stale);
+    };
     if (isAdmin) {
       const q = query(collection(db, 'countryHistories'), limit(120));
       return onSnapshot(
@@ -1615,12 +1778,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             .map((d) => d.data() as CountryHistoryRecord)
             .sort((a, b) => a.nameUk.localeCompare(b.nameUk, 'uk'));
           setCountryHistories(list);
+          writeCachedDocs(cacheKey, list);
         },
-        (err) => console.error('Country histories listener error:', err)
+        (err) => {
+          console.error('Country histories listener error:', err);
+          restoreStale();
+        }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_country_histories_v1';
     const cached = readCachedDocs<CountryHistoryRecord>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setCountryHistories(cached);
@@ -1636,18 +1802,21 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setCountryHistories(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('Country histories load error:', err));
+      .catch((err) => {
+        console.error('Country histories load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };
   }, [authReady, isAdmin]);
 
-  // Shared Entry Emoji Reactions — one-time read with short cache (ReactionWall shows instant local delta)
+  // Shared Entry Emoji Reactions — one-time read with localStorage cache + stale fallback
   useEffect(() => {
     if (!authReady) return;
     let alive = true;
     const cacheKey = 'sv09_cache_reactions_v1';
-    const cached = readCachedMap<EntryReaction>(cacheKey, 2 * 60 * 1000);
+    const cached = readCachedMap<EntryReaction>(cacheKey, REACTIONS_CACHE_TTL_MS);
     if (cached) {
       setEntryReactions(cached);
       return;
@@ -1664,7 +1833,12 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setEntryReactions(map);
         writeCachedMap(cacheKey, map);
       })
-      .catch((err) => console.error('Entry reactions load error:', err));
+      .catch((err) => {
+        console.error('Entry reactions load error:', err);
+        if (!alive) return;
+        const stale = readCachedMap<EntryReaction>(cacheKey, REACTIONS_CACHE_TTL_MS, true);
+        if (stale) setEntryReactions(stale);
+      });
     return () => {
       alive = false;
     };
@@ -1673,6 +1847,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Schedule & Timeline Events — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_schedule_v1';
+    const restoreStale = () => {
+      const stale = readCachedDocs<ScheduleEvent>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setScheduleEvents(stale);
+    };
     if (isAdmin) {
       const q = query(collection(db, 'scheduleEvents'), limit(60));
       return onSnapshot(
@@ -1682,12 +1861,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             .map((d) => ({ id: d.id, ...(d.data() as Omit<ScheduleEvent, 'id'>) }))
             .sort((a, b) => a.order - b.order);
           setScheduleEvents(list);
+          writeCachedDocs(cacheKey, list);
         },
-        (err) => console.error('Schedule events listener error:', err)
+        (err) => {
+          console.error('Schedule events listener error:', err);
+          restoreStale();
+        }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_schedule_v1';
     const cached = readCachedDocs<ScheduleEvent>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setScheduleEvents(cached);
@@ -1703,7 +1885,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setScheduleEvents(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('Schedule events load error:', err));
+      .catch((err) => {
+        console.error('Schedule events load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };
@@ -1712,6 +1897,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Hall of Fame Records — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_hall_records_v1';
+    const restoreStale = () => {
+      const stale = readCachedDocs<HallRecord>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setHallRecords(stale);
+    };
     if (isAdmin) {
       const q = query(collection(db, 'hallRecords'), limit(50));
       return onSnapshot(
@@ -1721,12 +1911,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             .map((d) => ({ id: d.id, ...(d.data() as Omit<HallRecord, 'id'>) }))
             .sort((a, b) => a.order - b.order);
           setHallRecords(list);
+          writeCachedDocs(cacheKey, list);
         },
-        (err) => console.error('Hall records listener error:', err)
+        (err) => {
+          console.error('Hall records listener error:', err);
+          restoreStale();
+        }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_hall_records_v1';
     const cached = readCachedDocs<HallRecord>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setHallRecords(cached);
@@ -1742,7 +1935,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setHallRecords(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('Hall records load error:', err));
+      .catch((err) => {
+        console.error('Hall records load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };
@@ -1751,8 +1947,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Admin-authored Contest Facts — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_contest_facts_v1';
     const sortFacts = (list: FirestoreContestFact[]) =>
-      list.sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+      list.sort((a, b) => tsMillis(b.updatedAt) - tsMillis(a.updatedAt));
+    const restoreStale = () => {
+      const stale = readCachedDocs<FirestoreContestFact>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setContestFacts(sortFacts([...stale]));
+    };
     if (isAdmin) {
       const q = query(collection(db, 'contestFacts'), limit(100));
       return onSnapshot(
@@ -1762,12 +1963,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreContestFact, 'id'>) }))
           );
           setContestFacts(list);
+          writeCachedDocs(cacheKey, list);
         },
-        (err) => console.error('Contest facts listener error:', err)
+        (err) => {
+          console.error('Contest facts listener error:', err);
+          restoreStale();
+        }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_contest_facts_v1';
     const cached = readCachedDocs<FirestoreContestFact>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setContestFacts(cached);
@@ -1783,7 +1987,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setContestFacts(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('Contest facts load error:', err));
+      .catch((err) => {
+        console.error('Contest facts load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };
@@ -1982,8 +2189,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
   // Admin-authored Quizzes — live for admin, cached one-time read for visitors
   useEffect(() => {
     if (!authReady) return;
+    const cacheKey = 'sv09_cache_quizzes_v1';
     const sortQuizzes = (list: FirestoreQuiz[]) =>
-      list.sort((a, b) => (b.updatedAt?.toMillis?.() || 0) - (a.updatedAt?.toMillis?.() || 0));
+      list.sort((a, b) => tsMillis(b.updatedAt) - tsMillis(a.updatedAt));
+    const restoreStale = () => {
+      const stale = readCachedDocs<FirestoreQuiz>(cacheKey, STATIC_CACHE_TTL_MS, true);
+      if (stale && stale.length > 0) setQuizzes(sortQuizzes([...stale]));
+    };
     if (isAdmin) {
       const q = query(collection(db, 'quizzes'), limit(100));
       return onSnapshot(
@@ -1993,12 +2205,15 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FirestoreQuiz, 'id'>) }))
           );
           setQuizzes(list);
+          writeCachedDocs(cacheKey, list);
         },
-        (err) => console.error('Quizzes listener error:', err)
+        (err) => {
+          console.error('Quizzes listener error:', err);
+          restoreStale();
+        }
       );
     }
     let alive = true;
-    const cacheKey = 'sv09_cache_quizzes_v1';
     const cached = readCachedDocs<FirestoreQuiz>(cacheKey, STATIC_CACHE_TTL_MS);
     if (cached) {
       setQuizzes(cached);
@@ -2014,7 +2229,10 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         setQuizzes(list);
         writeCachedDocs(cacheKey, list);
       })
-      .catch((err) => console.error('Quizzes load error:', err));
+      .catch((err) => {
+        console.error('Quizzes load error:', err);
+        if (alive) restoreStale();
+      });
     return () => {
       alive = false;
     };

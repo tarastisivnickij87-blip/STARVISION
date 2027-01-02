@@ -418,7 +418,18 @@ export interface FirestoreLeaderboardRow {
 export function formatTimestamp(ts?: Timestamp | null): string {
   if (!ts) return 'щойно';
   try {
-    return ts.toDate().toLocaleString('uk-UA', {
+    let date: Date | null = null;
+    if (typeof (ts as { toDate?: () => Date }).toDate === 'function') {
+      date = ts.toDate();
+    } else if (typeof (ts as unknown as { seconds?: number }).seconds === 'number') {
+      date = new Date((ts as unknown as { seconds: number }).seconds * 1000);
+    } else if (typeof (ts as unknown as { _seconds?: number })._seconds === 'number') {
+      date = new Date((ts as unknown as { _seconds: number })._seconds * 1000);
+    } else if (typeof (ts as unknown) === 'number') {
+      date = new Date(ts as unknown as number);
+    }
+    if (!date || Number.isNaN(date.getTime())) return '—';
+    return date.toLocaleString('uk-UA', {
       day: '2-digit',
       month: 'short',
       hour: '2-digit',

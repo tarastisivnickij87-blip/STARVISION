@@ -4,7 +4,6 @@ import {
   Check,
   Copy,
   Download,
-  Flame,
   RotateCcw,
   Shuffle,
   Sparkles,
@@ -14,7 +13,6 @@ import {
   pickRandomVibeQuestions,
   resolveVibeArchetype,
   VIBE_ARCHETYPES,
-  VIBE_CATEGORY_META,
   VibeArchetype,
   VibeCategory,
   VibeQuestion,
@@ -43,8 +41,6 @@ interface MyVibePanelProps {
   notify: (kind: NotificationKind, title: string, message: string) => void;
 }
 
-const CATEGORY_KEYS: VibeCategory[] = ['drama', 'energy', 'art', 'chaos'];
-
 function wrapCanvasText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -72,16 +68,10 @@ function wrapCanvasText(
 async function exportVibeCardToPng(params: {
   archetype: VibeArchetype;
   contestName: string;
-  counts: Record<VibeCategory, number>;
   matches: VibeEntryCandidate[];
   palette: [string, string, string];
-  lighting: string;
-  slot: string;
-  tag: string;
-  loudness: number;
-  twelveOdds: number;
 }): Promise<string> {
-  const { archetype, contestName, counts, matches, palette, lighting, slot, tag, loudness, twelveOdds } = params;
+  const { archetype, contestName, matches, palette } = params;
   await preloadFlagImages(matches.map((m) => m.code));
 
   const W = 1080;
@@ -92,7 +82,7 @@ async function exportVibeCardToPng(params: {
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Не вдалося створити полотно для PNG.');
 
-  const meta = VIBE_CATEGORY_META[archetype.category];
+  const accent = palette[1] || '#F472B6';
 
   // Dark stage backdrop with palette gradient
   const bg = ctx.createLinearGradient(0, 0, W, H);
@@ -103,7 +93,7 @@ async function exportVibeCardToPng(params: {
   ctx.fillRect(0, 0, W, H);
 
   const glow1 = ctx.createRadialGradient(220, 220, 40, 220, 220, 560);
-  glow1.addColorStop(0, `${meta.color}55`);
+  glow1.addColorStop(0, `${accent}55`);
   glow1.addColorStop(1, 'transparent');
   ctx.fillStyle = glow1;
   ctx.fillRect(0, 0, W, H);
@@ -124,7 +114,7 @@ async function exportVibeCardToPng(params: {
   ctx.roundRect(cx, cy, cw, ch, 40);
   ctx.fillStyle = 'rgba(11, 16, 30, 0.78)';
   ctx.fill();
-  ctx.strokeStyle = `${meta.color}77`;
+  ctx.strokeStyle = `${accent}77`;
   ctx.lineWidth = 3;
   ctx.stroke();
   ctx.restore();
@@ -134,144 +124,74 @@ async function exportVibeCardToPng(params: {
   ctx.textAlign = 'left';
   ctx.font = '800 26px "Montserrat", system-ui, sans-serif';
   ctx.fillStyle = '#E2E8F0';
-  ctx.fillText((contestName || 'STAR VISION').toUpperCase().slice(0, 28), 116, 118);
+  ctx.fillText((contestName || 'STAR VISION').toUpperCase().slice(0, 28), 116, 126);
 
-  ctx.textAlign = 'right';
-  ctx.font = '700 24px "JetBrains Mono", monospace';
-  ctx.fillStyle = meta.color;
-  ctx.fillText(`${archetype.signatureScore} / 25`, W - 116, 120);
-
-  // Category & tag
-  ctx.textAlign = 'left';
-  ctx.font = '800 22px "Montserrat", system-ui, sans-serif';
-  ctx.fillStyle = meta.color;
-  ctx.fillText(`${meta.label.toUpperCase()}  ·  ${tag}`, 116, 182);
-
-  // Archetype Title
-  ctx.font = '900 62px "Unbounded", "Montserrat", system-ui, sans-serif';
+  // Title
+  ctx.font = '900 66px "Unbounded", "Montserrat", system-ui, sans-serif';
   ctx.fillStyle = '#FFFFFF';
   const titleLines = wrapCanvasText(ctx, archetype.title, W - 232, 2);
-  let y = 236;
+  let y = 260;
   for (const line of titleLines) {
     ctx.fillText(line, 116, y);
-    y += 74;
+    y += 78;
   }
 
-  ctx.font = '700 30px "Montserrat", system-ui, sans-serif';
-  ctx.fillStyle = '#CBD5E1';
+  // Two short phrases (subtitle + motto)
+  y += 28;
+  ctx.font = '700 34px "Montserrat", system-ui, sans-serif';
+  ctx.fillStyle = '#E2E8F0';
   const subLines = wrapCanvasText(ctx, archetype.subtitle, W - 232, 2);
   for (const line of subLines) {
-    ctx.fillText(line, 116, y + 6);
-    y += 42;
+    ctx.fillText(line, 116, y);
+    y += 48;
   }
 
   y += 28;
-  ctx.font = '500 26px "Montserrat", system-ui, sans-serif';
-  ctx.fillStyle = 'rgba(241, 245, 249, 0.9)';
-  const descLines = wrapCanvasText(ctx, archetype.description, W - 232, 3);
-  for (const line of descLines) {
+  ctx.font = 'italic 700 30px "Montserrat", system-ui, sans-serif';
+  ctx.fillStyle = accent;
+  const mottoLines = wrapCanvasText(ctx, `«${archetype.motto}»`, W - 232, 2);
+  for (const line of mottoLines) {
     ctx.fillText(line, 116, y);
-    y += 38;
+    y += 44;
   }
 
-  // Palette swatches
-  y += 30;
-  ctx.font = '700 20px "Montserrat", system-ui, sans-serif';
-  ctx.fillStyle = '#94A3B8';
-  ctx.fillText('ПАЛІТРА ТВОГО ВАЙБУ', 116, y);
-  y += 34;
+  // Subtle palette swatches
+  y += 56;
   palette.forEach((hex, idx) => {
-    const sx = 116 + idx * 144;
+    const sx = 116 + idx * 116;
     ctx.beginPath();
-    ctx.roundRect(sx, y, 124, 46, 14);
+    ctx.roundRect(sx, y, 96, 20, 10);
     ctx.fillStyle = hex;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = 2;
-    ctx.stroke();
   });
 
-  // Meters
-  ctx.textAlign = 'right';
-  ctx.font = '700 20px "JetBrains Mono", monospace';
-  ctx.fillStyle = '#E2E8F0';
-  ctx.fillText(`ГУЧНІСТЬ ${loudness}%  ·  ШАНС 12Б ${twelveOdds}%`, W - 116, y + 12);
-
-  // Category mix bars
-  y += 78;
-  const totalCount = Math.max(1, CATEGORY_KEYS.reduce((acc, k) => acc + counts[k], 0));
-  ctx.textAlign = 'left';
-  ctx.font = '700 20px "Montserrat", system-ui, sans-serif';
-  ctx.fillStyle = '#94A3B8';
-  ctx.fillText('БАЛАНС СТИХІЙ', 116, y);
-  y += 34;
-
-  const colW = (W - 232 - 36) / 2;
-  CATEGORY_KEYS.forEach((cat, idx) => {
-    const row = Math.floor(idx / 2);
-    const col = idx % 2;
-    const bx = 116 + col * (colW + 36);
-    const by = y + row * 58;
-    const pct = Math.round((counts[cat] / totalCount) * 100);
-    const cm = VIBE_CATEGORY_META[cat];
-
-    ctx.font = '700 20px "Montserrat", system-ui, sans-serif';
-    ctx.fillStyle = '#E2E8F0';
-    ctx.textAlign = 'left';
-    ctx.fillText(cm.label, bx, by);
-    ctx.textAlign = 'right';
-    ctx.font = '700 20px "JetBrains Mono", monospace';
-    ctx.fillStyle = cm.color;
-    ctx.fillText(`${pct}%`, bx + colW, by);
-
-    ctx.fillStyle = 'rgba(255,255,255,0.12)';
-    ctx.beginPath();
-    ctx.roundRect(bx, by + 30, colW, 12, 6);
-    ctx.fill();
-
-    ctx.fillStyle = cm.color;
-    ctx.beginPath();
-    ctx.roundRect(bx, by + 30, Math.max(12, Math.round((pct / 100) * colW)), 12, 6);
-    ctx.fill();
-  });
-
-  // Stage kit & motto box
-  y += 136;
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(116, y, W - 232, 168, 22);
-  ctx.fillStyle = 'rgba(255,255,255,0.06)';
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.textAlign = 'left';
-  ctx.font = '600 22px "Montserrat", system-ui, sans-serif';
-  ctx.fillStyle = '#CBD5E1';
-  ctx.fillText(`Світло: ${lighting}`.slice(0, 62), 146, y + 26);
-  ctx.fillText(`Слот: ${slot}`.slice(0, 62), 146, y + 64);
-
-  ctx.font = 'italic 700 25px "Montserrat", system-ui, sans-serif';
-  ctx.fillStyle = meta.color;
-  ctx.fillText(`«${archetype.motto}»`.slice(0, 56), 146, y + 112);
-
-  // Top matched song with real flag
-  y += 196;
-  if (matches[0]) {
-    const m = matches[0];
-    ctx.font = '700 20px "Montserrat", system-ui, sans-serif';
+  // Matched songs
+  y += 92;
+  if (matches.length > 0) {
+    ctx.font = '700 22px "Montserrat", system-ui, sans-serif';
     ctx.fillStyle = '#94A3B8';
     ctx.fillText('ТВІЙ САУНДТРЕК СЕЗОНУ', 116, y);
-    y += 38;
-    drawMiniFlagOnCanvas(ctx, m.code, 116, y + 4, 54, 36, 'rgba(255,255,255,0.35)');
-    ctx.font = '800 30px "Montserrat", system-ui, sans-serif';
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillText(`${m.artist} — «${m.songTitle}»`.slice(0, 38), 186, y + 2);
-    ctx.font = '600 22px "Montserrat", system-ui, sans-serif';
-    ctx.fillStyle = '#CBD5E1';
-    ctx.fillText(`${m.nameUk} · ${m.seasonLabel}`, 186, y + 40);
+    y += 46;
+    matches.slice(0, 2).forEach((m) => {
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(116, y, W - 232, 118, 24);
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+
+      drawMiniFlagOnCanvas(ctx, m.code, 148, y + 39, 58, 39, 'rgba(255,255,255,0.35)');
+      ctx.font = '800 30px "Montserrat", system-ui, sans-serif';
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillText(m.artist.slice(0, 32), 228, y + 24);
+      ctx.font = '600 24px "Montserrat", system-ui, sans-serif';
+      ctx.fillStyle = '#CBD5E1';
+      ctx.fillText(`«${m.songTitle}» · ${m.nameUk}`.slice(0, 42), 228, y + 66);
+      y += 140;
+    });
   }
 
   // Footer
@@ -366,15 +286,6 @@ export function MyVibePanel({
     return picked;
   }, [vibeDone, activeArchetype, allEntries, hasCurrentCountries, vibeSalt, matchOffset]);
 
-  const displayCounts = useMemo<Record<VibeCategory, number>>(() => {
-    const sum = CATEGORY_KEYS.reduce((a, k) => a + vibeCounts[k], 0);
-    if (sum > 0) return vibeCounts;
-    if (!activeArchetype) return { drama: 1, energy: 1, art: 1, chaos: 1 };
-    const base: Record<VibeCategory, number> = { drama: 1, energy: 1, art: 1, chaos: 1 };
-    base[activeArchetype.category] = 4;
-    return base;
-  }, [vibeCounts, activeArchetype]);
-
   const startQuiz = (count: 5 | 10 = questionCount) => {
     setQuestionCount(count);
     setVibeQuestions(pickRandomVibeQuestions(count));
@@ -385,12 +296,11 @@ export function MyVibePanel({
   };
 
   const handleCopyResult = async () => {
-    if (!activeArchetype || !stageKit) return;
-    const meta = VIBE_CATEGORY_META[activeArchetype.category];
+    if (!activeArchetype) return;
     const songLine = vibeMatches[0]
-      ? `\nСаундтрек сезону: ${vibeMatches[0].artist} — «${vibeMatches[0].songTitle}» (${vibeMatches[0].nameUk})`
+      ? `\n${vibeMatches[0].artist} — «${vibeMatches[0].songTitle}» (${vibeMatches[0].nameUk})`
       : '';
-    const text = `Мій вайб ${contestName}: «${activeArchetype.title}» (${meta.label}, ${activeArchetype.signatureScore}/25) ${stageKit.tag}\n${activeArchetype.subtitle}\n«${activeArchetype.motto}»${songLine}`;
+    const text = `Мій вайб ${contestName}: «${activeArchetype.title}»\n${activeArchetype.subtitle}\n«${activeArchetype.motto}»${songLine}`;
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
@@ -408,14 +318,8 @@ export function MyVibePanel({
       const filename = await exportVibeCardToPng({
         archetype: activeArchetype,
         contestName,
-        counts: displayCounts,
         matches: vibeMatches,
         palette: stageKit.palette,
-        lighting: stageKit.lighting,
-        slot: stageKit.slot,
-        tag: stageKit.tag,
-        loudness: stageKit.loudness,
-        twelveOdds: stageKit.twelveOdds,
       });
       notify('success', 'PNG вайбу збережено', `Файл ${filename} завантажено.`);
     } catch (err) {
@@ -426,11 +330,6 @@ export function MyVibePanel({
   };
 
   const currentQuestion = vibeQuestions[vibeStep];
-  const leadingCategory = useMemo<VibeCategory | null>(() => {
-    if (answersHistory.length === 0) return null;
-    const sorted = [...CATEGORY_KEYS].sort((a, b) => vibeCounts[b] - vibeCounts[a]);
-    return sorted[0];
-  }, [answersHistory.length, vibeCounts]);
 
   return (
     <div className="space-y-6 max-w-4xl mx-auto">
@@ -443,7 +342,7 @@ export function MyVibePanel({
               <span>Мій «вайб» конкурсу</span>
             </h2>
             <p className="text-xs text-[var(--ink-muted)] mt-0.5">
-              Обери 5 або 10 питань · {VIBE_ARCHETYPES.length} унікальних результатів і PNG-картка
+              Обери 5 або 10 питань · {VIBE_ARCHETYPES.length} варіантів і добірка пісень
             </p>
           </div>
 
@@ -473,15 +372,6 @@ export function MyVibePanel({
                 <span className="font-tabular text-[var(--accent)]">
                   Питання {vibeStep + 1} / {vibeQuestions.length}
                 </span>
-                {leadingCategory && (
-                  <span
-                    className="inline-flex items-center gap-1.5"
-                    style={{ color: VIBE_CATEGORY_META[leadingCategory].color }}
-                  >
-                    <Flame className="w-3.5 h-3.5" />
-                    Схиляється до: {VIBE_CATEGORY_META[leadingCategory].label}
-                  </span>
-                )}
               </div>
               <div className="h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
                 <div
@@ -498,30 +388,23 @@ export function MyVibePanel({
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {currentQuestion.options.map((opt) => {
-                const catMeta = VIBE_CATEGORY_META[opt.category];
-                return (
-                  <button
-                    key={opt.label}
-                    type="button"
-                    onClick={() => {
-                      setAnswersHistory((prev) => [...prev, opt.category]);
-                      if (vibeStep + 1 >= vibeQuestions.length) {
-                        setVibeDone(true);
-                      } else {
-                        setVibeStep((s) => s + 1);
-                      }
-                    }}
-                    className="min-btn-secondary group w-full text-left px-4 py-3.5 text-sm font-semibold cursor-pointer hover:border-[var(--accent)] transition-all flex items-start gap-2.5"
-                  >
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5 opacity-75 group-hover:opacity-100 transition-opacity"
-                      style={{ backgroundColor: catMeta.color }}
-                    />
-                    <span className="leading-snug">{opt.label}</span>
-                  </button>
-                );
-              })}
+              {currentQuestion.options.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => {
+                    setAnswersHistory((prev) => [...prev, opt.category]);
+                    if (vibeStep + 1 >= vibeQuestions.length) {
+                      setVibeDone(true);
+                    } else {
+                      setVibeStep((s) => s + 1);
+                    }
+                  }}
+                  className="min-btn-secondary w-full text-left px-4 py-3.5 text-sm font-semibold cursor-pointer hover:border-[var(--accent)] transition-all leading-snug"
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -554,97 +437,60 @@ export function MyVibePanel({
           </div>
         ) : activeArchetype && stageKit ? (
           <div className="space-y-6">
-            {(() => {
-              const meta = VIBE_CATEGORY_META[activeArchetype.category];
-              return (
-                <>
-                  {/* Hero Archetype Result Box */}
-                  <div
-                    className="rounded-3xl border p-6 sm:p-7 space-y-5"
-                    style={{
-                      borderColor: `${meta.color}66`,
-                      background: `linear-gradient(135deg, ${meta.color}1F 0%, transparent 72%)`,
-                    }}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className="text-xs font-extrabold uppercase tracking-wider"
-                          style={{ color: meta.color }}
-                        >
-                          {meta.label}
-                        </span>
-                        <span className="text-xs font-semibold text-[var(--ink-muted)]">
-                          {stageKit.tag}
-                        </span>
-                      </div>
-                      <span className="font-tabular text-xs font-bold text-[var(--ink-muted)]">
-                        Вайб-бал: <span className="text-[var(--ink)]">{activeArchetype.signatureScore} / 25</span>
-                      </span>
-                    </div>
+            {/* Minimal Result Box: 1–2 short phrases + actions */}
+            <div className="rounded-3xl border border-[var(--border-strong)] bg-[var(--surface-muted)] p-6 sm:p-7 space-y-4">
+              <div className="space-y-2">
+                <h3 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)]">
+                  {activeArchetype.title}
+                </h3>
+                <p className="text-sm sm:text-base font-semibold text-[var(--ink-secondary)]">
+                  {activeArchetype.subtitle}
+                </p>
+                <p className="text-sm italic font-bold text-[var(--accent)]">
+                  «{activeArchetype.motto}»
+                </p>
+              </div>
 
-                    <div>
-                      <h3 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)]">
-                        {activeArchetype.title}
-                      </h3>
-                      <p className="text-sm sm:text-base font-semibold text-[var(--ink-secondary)] mt-1">
-                        {activeArchetype.subtitle}
-                      </p>
-                    </div>
-
-                    <p className="text-sm text-[var(--ink)] leading-relaxed">
-                      {activeArchetype.description}
-                    </p>
-
-                    {/* Stage Tip & Motto */}
-                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)] p-4 text-xs sm:text-sm space-y-1.5">
-                      <div className="font-bold text-[var(--ink)]">Порада для сцени:</div>
-                      <div className="text-[var(--ink-secondary)]">{activeArchetype.stageTip}</div>
-                      <div className="italic font-bold pt-1" style={{ color: meta.color }}>
-                        «{activeArchetype.motto}»
-                      </div>
-                    </div>
-
-                    {/* Action Bar */}
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={exportingPng}
-                        onClick={handleExportPng}
-                        className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-50"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{exportingPng ? 'Створення PNG...' : 'Зберегти картку PNG'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleCopyResult}
-                        className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold cursor-pointer"
-                      >
-                        {copied ? <Check className="w-3.5 h-3.5 text-[var(--ok)]" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copied ? 'Скопійовано!' : 'Скопіювати'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setVibeSalt((s) => s + 1);
-                          setMatchOffset((m) => m + 1);
-                        }}
-                        className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold cursor-pointer"
-                      >
-                        <Shuffle className="w-3.5 h-3.5" />
-                        <span>Інший архетип</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => startQuiz(questionCount)}
-                        className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold cursor-pointer"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Пройти знову</span>
-                      </button>
-                    </div>
-                  </div>
+              {/* Action Bar */}
+              <div className="flex flex-wrap gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={exportingPng}
+                  onClick={handleExportPng}
+                  className="min-btn-primary inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{exportingPng ? 'Створення PNG...' : 'Зберегти картку PNG'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyResult}
+                  className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold cursor-pointer"
+                >
+                  {copied ? <Check className="w-3.5 h-3.5 text-[var(--ok)]" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copied ? 'Скопійовано!' : 'Скопіювати'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVibeSalt((s) => s + 1);
+                    setMatchOffset((m) => m + 1);
+                  }}
+                  className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold cursor-pointer"
+                >
+                  <Shuffle className="w-3.5 h-3.5" />
+                  <span>Інший варіант</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => startQuiz(questionCount)}
+                  className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Пройти знову</span>
+                </button>
+              </div>
+            </div>
 
                   {/* Top-2 Musical Matches */}
                   {vibeMatches.length > 0 && (
@@ -701,9 +547,6 @@ export function MyVibePanel({
                       </div>
                     </div>
                   )}
-                </>
-              );
-            })()}
           </div>
         ) : null}
       </div>

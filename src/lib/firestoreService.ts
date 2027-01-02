@@ -406,6 +406,7 @@ export async function saveThemeConfig(
 export async function initializeCoreDatabase(adminUid: string) {
   try {
     const batch = writeBatch(db);
+    let hasWrites = false;
     const configRef = doc(db, 'config', 'main');
     const configSnap = await getDoc(configRef);
     if (!configSnap.exists()) {
@@ -414,6 +415,7 @@ export async function initializeCoreDatabase(adminUid: string) {
         seeded: true,
         updatedAt: serverTimestamp(),
       });
+      hasWrites = true;
     }
 
     const contestRef = doc(db, 'contests', 'starvision-09');
@@ -434,9 +436,12 @@ export async function initializeCoreDatabase(adminUid: string) {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
+      hasWrites = true;
     }
 
-    await batch.commit();
+    if (hasWrites) {
+      await batch.commit();
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'config/main');
   }
