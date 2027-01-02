@@ -14,22 +14,32 @@ export class ErrorBoundary extends Component<Props, State> {
   state: State = { hasError: false, message: '' };
 
   static getDerivedStateFromError(error: Error): State {
-    let readable = error.message || 'Несподівана помилка інтерфейсу.';
-    try {
-      const parsed = JSON.parse(error.message) as {
-        error?: string;
-        operationType?: string;
-        path?: string;
-      };
-      if (parsed && parsed.error) {
-        if (parsed.error.toLowerCase().includes('insufficient permissions')) {
-          readable = `Недостатньо прав доступу для операції (${parsed.operationType || 'read'} ${parsed.path || ''}). Переконайтесь, що ви увійшли під правильним акаунтом.`;
-        } else {
-          readable = parsed.error;
+    const raw = error?.message || 'Несподівана помилка інтерфейсу.';
+    let readable = raw;
+    if (
+      /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(
+        raw
+      )
+    ) {
+      readable =
+        'Сайт щойно оновився, і браузер звернувся до старої версії модуля. Натисніть «Оновити сторінку», щоб завантажити актуальну версію.';
+    } else {
+      try {
+        const parsed = JSON.parse(raw) as {
+          error?: string;
+          operationType?: string;
+          path?: string;
+        };
+        if (parsed && parsed.error) {
+          if (parsed.error.toLowerCase().includes('insufficient permissions')) {
+            readable = `Недостатньо прав доступу для операції (${parsed.operationType || 'read'} ${parsed.path || ''}). Переконайтесь, що ви увійшли під правильним акаунтом.`;
+          } else {
+            readable = parsed.error;
+          }
         }
+      } catch {
+        // plain error message
       }
-    } catch {
-      // plain error message
     }
     return { hasError: true, message: readable };
   }
@@ -47,14 +57,30 @@ export class ErrorBoundary extends Component<Props, State> {
             <p className="text-sm text-[var(--ink-secondary)] leading-relaxed">
               {this.state.message}
             </p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="min-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              Оновити сторінку
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="min-btn-primary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Оновити сторінку
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  try {
+                    window.history.replaceState({}, '', '/');
+                  } catch {
+                    // ignore history errors
+                  }
+                  this.setState({ hasError: false, message: '' });
+                }}
+                className="min-btn-secondary inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium cursor-pointer"
+              >
+                На головну
+              </button>
+            </div>
           </div>
         </div>
       );

@@ -2,7 +2,9 @@ import { FormEvent, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   Award,
+  BarChart3,
   Crown,
   Download,
   Flame,
@@ -29,6 +31,8 @@ import { ScrollReveal } from '../ScrollReveal';
 import { ArchiveSeasonEditorModal } from './ArchiveSeasonEditorModal';
 
 type SortCol = 'points' | 'wins' | 'podiums' | 'appearances' | 'avg' | 'streak';
+type RecordsSubTab = 'hub' | 'highlights' | 'standings' | 'analytics';
+type AnalyticsMetric = 'points' | 'avg' | 'wins' | 'podiums';
 
 interface CountryRecordRow {
   code: string;
@@ -100,7 +104,10 @@ interface RecordFormState {
 
 export function RecordsStatsView({ onBack, onOpenHallOfFame, notify }: RecordsStatsViewProps) {
   const { isAdmin, archives, countries, hallRecords } = useFirebase();
+  const [subTab, setSubTab] = useState<RecordsSubTab>('hub');
   const [sortBy, setSortBy] = useState<SortCol>('points');
+  const [analyticsMetric, setAnalyticsMetric] = useState<AnalyticsMetric>('points');
+  const [selectedChartCode, setSelectedChartCode] = useState<string | null>(null);
   const [recordForm, setRecordForm] = useState<RecordFormState | null>(null);
   const [savingRecord, setSavingRecord] = useState(false);
   const [editingArchive, setEditingArchive] = useState<FirestoreArchive | null>(null);
@@ -490,28 +497,92 @@ export function RecordsStatsView({ onBack, onOpenHallOfFame, notify }: RecordsSt
     return analytics.rows.find((r) => r.code === countryPickerCode)?.nameUk || countryPickerCode;
   }, [analytics.rows, countryPickerCode]);
 
+  const chartRows = useMemo(() => {
+    const list = [...analytics.rows].sort((a, b) => {
+      if (analyticsMetric === 'avg') return b.avgPoints - a.avgPoints || b.totalPoints - a.totalPoints;
+      if (analyticsMetric === 'wins') return b.wins - a.wins || b.totalPoints - a.totalPoints;
+      if (analyticsMetric === 'podiums') return b.podiums - a.podiums || b.totalPoints - a.totalPoints;
+      return b.totalPoints - a.totalPoints || b.wins - a.wins;
+    });
+    return list.slice(0, 14);
+  }, [analytics.rows, analyticsMetric]);
+
+  const metricVal = (r: CountryRecordRow) => {
+    if (analyticsMetric === 'avg') return r.avgPoints;
+    if (analyticsMetric === 'wins') return r.wins;
+    if (analyticsMetric === 'podiums') return r.podiums;
+    return r.totalPoints;
+  };
+
+  const chartMax = useMemo(
+    () => chartRows.reduce((m, r) => Math.max(m, metricVal(r)), 1),
+    [chartRows, analyticsMetric]
+  );
+
+  const chartAvg = useMemo(() => {
+    if (chartRows.length === 0) return 0;
+    const sum = chartRows.reduce((acc, r) => acc + metricVal(r), 0);
+    return Math.round((sum / chartRows.length) * 10) / 10;
+  }, [chartRows, analyticsMetric]);
+
+  const avgChartPct = chartMax > 0 ? Math.min(100, Math.round((chartAvg / chartMax) * 100)) : 0;
+
+  const totalAllTimePoints = useMemo(
+    () => analytics.rows.reduce((sum, r) => sum + r.totalPoints, 0),
+    [analytics.rows]
+  );
+
+  const hubMeta: Record<Exclude<RecordsSubTab, 'hub'>, { title: string; description: string }> = {
+    highlights: {
+      title: 'Головні рекорди',
+      description: 'Ключові досягнення за всю історію: найбільше перемог, балів, рекорд одного сезону та серії фіналів.',
+    },
+    standings: {
+      title: 'Загальний рейтинг країн',
+      description: 'Повна порівняльна таблиця усіх країн в архіві з сортуванням та експортом у PNG.',
+    },
+    analytics: {
+      title: 'Аналітика та діаграми',
+      description: 'Графіки лідерів за сумою балів, середніми показниками, перемогами та подіумами.',
+    },
+  };
+
   return (
     <div className="space-y-6 pb-16">
       <div className="border-b border-[var(--border)] pb-4 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="flex items-start gap-3">
-          {onBack && (
+          {(subTab !== 'hub' || onBack) && (
             <button
               type="button"
-              onClick={onBack}
+              onClick={() => {
+                if (subTab !== 'hub') {
+                  setSubTab('hub');
+                } else {
+                  onBack?.();
+                }
+              }}
               className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer mt-0.5"
-              aria-label="На головну"
-              title="На головну"
+              aria-label={subTab !== 'hub' ? 'Усі розділи рекордів' : 'На головну'}
+              title={subTab !== 'hub' ? 'Усі розділи рекордів' : 'На головну'}
             >
               <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
             </button>
           )}
           <div>
             <h1 className="font-display text-2xl sm:text-3xl font-black text-[var(--ink)] flex items-center gap-2.5">
-              <Trophy className="w-7 h-7 text-[var(--gold)] shrink-0" />
-              <span>Рекорди й статистика</span>
+              {subTab === 'standings' ? (
+                <Medal className="w-7 h-7 text-[var(--accent)] shrink-0" />
+              ) : subTab === 'analytics' ? (
+                <BarChart3 className="w-7 h-7 text-[var(--accent)] shrink-0" />
+              ) : (
+                <Trophy className="w-7 h-7 text-[var(--gold)] shrink-0" />
+              )}
+              <span>{subTab === 'hub' ? 'Рекорди й статистика' : hubMeta[subTab].title}</span>
             </h1>
             <p className="mt-1 text-sm text-[var(--ink-muted)] font-medium">
-              Лідери за перемогами, балами, участями, найвищими результатами та серіями фіналів.
+              {subTab === 'hub'
+                ? 'Обери розділ статистики, загальний рейтинг країн або інтерактивні діаграми у вигляді карток.'
+                : hubMeta[subTab].description}
             </p>
           </div>
         </div>
@@ -521,302 +592,632 @@ export function RecordsStatsView({ onBack, onOpenHallOfFame, notify }: RecordsSt
             Сезонів в архіві: <strong className="text-[var(--ink)]">{archives.length}</strong> · Поточних країн:{' '}
             <strong className="text-[var(--ink)]">{countries.length}</strong>
           </div>
-          {onOpenHallOfFame && (
+          {isAdmin && subTab === 'highlights' && (
             <button
               type="button"
-              onClick={onOpenHallOfFame}
-              className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+              onClick={openNewRecord}
+              className="min-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
             >
-              <Crown className="w-3.5 h-3.5 text-[var(--gold)]" />
-              <span>Зала слави</span>
+              <Plus className="w-3.5 h-3.5" />
+              <span>Додати рекорд</span>
             </button>
           )}
-          {isAdmin && (
-            <>
-              <button
-                type="button"
-                onClick={openNewRecord}
-                className="min-btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Додати рекорд</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (archives.length > 0) {
-                    setEditingArchive(archives[0]);
-                  } else {
-                    setCreatingArchive(true);
-                  }
-                }}
-                className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
-              >
-                <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
-                <span>{archives.length > 0 ? 'Редагувати результати' : 'Додати сезон'}</span>
-              </button>
-            </>
+          {isAdmin && subTab === 'standings' && (
+            <button
+              type="button"
+              onClick={() => {
+                if (archives.length > 0) {
+                  setEditingArchive(archives[0]);
+                } else {
+                  setCreatingArchive(true);
+                }
+              }}
+              className="min-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs cursor-pointer"
+            >
+              <ListOrdered className="w-3.5 h-3.5 text-[var(--accent)]" />
+              <span>{archives.length > 0 ? 'Редагувати результати' : 'Додати сезон'}</span>
+            </button>
           )}
         </div>
       </div>
 
-      {/* Highlight Record Cards (auto-computed + admin overrides + custom records) */}
-      {highlightCards.length > 0 && (
+      {/* HUB CARD GRID (matches InteractiveExtrasView) */}
+      {subTab === 'hub' && (
         <ScrollReveal>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {highlightCards.map((card) => (
-              <div key={card.id} className="min-card sv-glass-hover p-5 space-y-2 relative group">
-                <div className="flex items-start justify-between gap-2">
-                  <div
-                    className={`flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider ${TONE_TEXT_CLASS[card.tone]}`}
-                  >
-                    {renderToneIcon(card.id, card.tone)}
-                    <span className="line-clamp-1">{card.title}</span>
-                  </div>
-                  {isAdmin && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditCard(card)}
-                        className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)] cursor-pointer"
-                        title="Редагувати рекорд"
-                        aria-label={`Редагувати ${card.title}`}
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      {(card.isOverride || card.isCustom) && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteRecord(card.id, !card.isCustom)}
-                          className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--danger)] hover:bg-[var(--surface-muted)] cursor-pointer"
-                          title={card.isOverride ? 'Скинути до авто-підрахунку' : 'Видалити рекорд'}
-                          aria-label={card.isOverride ? 'Скинути до авто' : 'Видалити рекорд'}
-                        >
-                          {card.isOverride ? (
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          ) : (
-                            <Trash2 className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {card.countryCode && <CountryFlag code={card.countryCode} size="md" />}
-                  <span className="font-display text-lg font-black text-[var(--ink)] font-tabular truncate">
-                    {card.value}
-                  </span>
-                </div>
-
-                <div className="text-xs text-[var(--ink-muted)] truncate flex items-center justify-between gap-2">
-                  <span className="truncate">{card.subtitle || '—'}</span>
-                  {isAdmin && card.isOverride && (
-                    <span className="text-[10px] font-semibold text-[var(--accent)] shrink-0">
-                      вручну
-                    </span>
-                  )}
-                  {isAdmin && !card.isPublic && (
-                    <span className="text-[10px] font-semibold text-[var(--warn)] shrink-0">
-                      приховано
-                    </span>
-                  )}
-                </div>
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <button
+              type="button"
+              onClick={() => setSubTab('highlights')}
+              className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <Trophy className="w-5 h-5 text-[var(--gold)]" />
+                <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
               </div>
-            ))}
-          </div>
+              <div className="font-display text-base font-extrabold text-[var(--ink)]">
+                Головні рекорди
+              </div>
+              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                Найбільше перемог, абсолютні лідери за балами, рекорд одного сезону та найдовші серії виступів.
+              </p>
+              <div className="pt-1 text-[11px] font-tabular font-semibold text-[var(--accent)]">
+                Карток рекордів: {highlightCards.length}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('standings')}
+              className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <Medal className="w-5 h-5 text-[var(--accent)]" />
+                <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+              </div>
+              <div className="font-display text-base font-extrabold text-[var(--ink)]">
+                Загальний рейтинг країн
+              </div>
+              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                Повна зведена таблиця всіх країн в архіві з перемогами, Топ-3, серіями та експортом PNG.
+              </p>
+              <div className="pt-1 text-[11px] font-tabular font-semibold text-[var(--accent)]">
+                Країн у рейтингу: {analytics.rows.length}
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSubTab('analytics')}
+              className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+            >
+              <div className="flex items-center justify-between">
+                <BarChart3 className="w-5 h-5 text-[var(--accent)]" />
+                <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+              </div>
+              <div className="font-display text-base font-extrabold text-[var(--ink)]">
+                Аналітика та діаграми
+              </div>
+              <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                Візуальні діаграми та картки ефективності: бали, середні результати, перемоги й подіуми.
+              </p>
+              <div className="pt-1 text-[11px] font-tabular font-semibold text-[var(--accent)]">
+                Сезонів в архіві: {archives.length}
+              </div>
+            </button>
+
+            {onOpenHallOfFame && (
+              <button
+                type="button"
+                onClick={onOpenHallOfFame}
+                className="min-card sv-glass-hover p-5 text-left space-y-2 cursor-pointer group"
+              >
+                <div className="flex items-center justify-between">
+                  <Crown className="w-5 h-5 text-[var(--gold)]" />
+                  <ArrowRight className="w-4 h-4 text-[var(--ink-muted)] group-hover:text-[var(--accent)] group-hover:translate-x-1 transition-all" />
+                </div>
+                <div className="font-display text-base font-extrabold text-[var(--ink)]">
+                  Зала слави
+                </div>
+                <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
+                  Чемпіони кожного сезону STAR VISION з переможними піснями, балами та картками тріумфів.
+                </p>
+                <div className="pt-1 text-[11px] font-tabular font-semibold text-[var(--gold)]">
+                  Усі переможці конкурсу
+                </div>
+              </button>
+            )}
+          </section>
         </ScrollReveal>
       )}
 
-      {analytics.rows.length === 0 ? (
-        <div className="min-card p-8 text-center space-y-3">
-          <Trophy className="w-8 h-8 text-[var(--ink-muted)] mx-auto" />
-          <div className="text-base font-bold text-[var(--ink)]">
-            Архів сезонів ще порожній
+      {/* SUBTAB 1: HIGHLIGHTS */}
+      {subTab === 'highlights' && (
+        highlightCards.length === 0 ? (
+          <div className="min-card p-8 text-center space-y-3">
+            <Trophy className="w-8 h-8 text-[var(--ink-muted)] mx-auto" />
+            <div className="text-base font-bold text-[var(--ink)]">Рекордів ще немає</div>
+            <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto">
+              Додайте архівні сезони або створіть власний рекорд у панелі адміністратора.
+            </p>
           </div>
-          <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto leading-relaxed">
-            Завантажте експорт Telegram-каналу <code className="font-mono">result.json</code> у розділі «Адмін → Telegram і сезони» або створіть сезон вручну — тут миттєво з’явиться статистика країн.
-          </p>
-          {isAdmin && (
-            <button
-              type="button"
-              onClick={() => setCreatingArchive(true)}
-              className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Додати перший сезон вручну</span>
-            </button>
-          )}
-        </div>
-      ) : (
-        <ScrollReveal>
-          {/* Quick admin season bar */}
-          {isAdmin && archives.length > 0 && (
-            <div className="min-card p-3.5 mb-4 flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-semibold text-[var(--ink-secondary)] mr-1">
-                Змінити результати сезону:
-              </span>
-              {archives.map((arch) => (
-                <button
-                  key={arch.id}
-                  type="button"
-                  onClick={() => setEditingArchive(arch)}
-                  className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
-                >
-                  <Pencil className="w-3 h-3 text-[var(--accent)]" />
-                  <span>{arch.title}</span>
-                </button>
+        ) : (
+          <ScrollReveal>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {highlightCards.map((card) => (
+                <div key={card.id} className="min-card sv-glass-hover p-5 space-y-2 relative group">
+                  <div className="flex items-start justify-between gap-2">
+                    <div
+                      className={`flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider ${TONE_TEXT_CLASS[card.tone]}`}
+                    >
+                      {renderToneIcon(card.id, card.tone)}
+                      <span className="line-clamp-1">{card.title}</span>
+                    </div>
+                    {isAdmin && (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditCard(card)}
+                          className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                          title="Редагувати рекорд"
+                          aria-label={`Редагувати ${card.title}`}
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        {(card.isOverride || card.isCustom) && (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteRecord(card.id, !card.isCustom)}
+                            className="p-1 rounded-lg text-[var(--ink-muted)] hover:text-[var(--danger)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                            title={card.isOverride ? 'Скинути до авто-підрахунку' : 'Видалити рекорд'}
+                            aria-label={card.isOverride ? 'Скинути до авто' : 'Видалити рекорд'}
+                          >
+                            {card.isOverride ? (
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            ) : (
+                              <Trash2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    {card.countryCode && <CountryFlag code={card.countryCode} size="md" />}
+                    <span className="font-display text-lg font-black text-[var(--ink)] font-tabular truncate">
+                      {card.value}
+                    </span>
+                  </div>
+
+                  <div className="text-xs text-[var(--ink-muted)] truncate flex items-center justify-between gap-2">
+                    <span className="truncate">{card.subtitle || '—'}</span>
+                    {isAdmin && card.isOverride && (
+                      <span className="text-[10px] font-semibold text-[var(--accent)] shrink-0">
+                        вручну
+                      </span>
+                    )}
+                    {isAdmin && !card.isPublic && (
+                      <span className="text-[10px] font-semibold text-[var(--warn)] shrink-0">
+                        приховано
+                      </span>
+                    )}
+                  </div>
+                </div>
               ))}
+            </div>
+          </ScrollReveal>
+        )
+      )}
+
+      {/* SUBTAB 2: ALL-TIME STANDINGS */}
+      {subTab === 'standings' && (
+        analytics.rows.length === 0 ? (
+          <div className="min-card p-8 text-center space-y-3">
+            <Trophy className="w-8 h-8 text-[var(--ink-muted)] mx-auto" />
+            <div className="text-base font-bold text-[var(--ink)]">
+              Архів сезонів ще порожній
+            </div>
+            <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto leading-relaxed">
+              Завантажте експорт Telegram-каналу <code className="font-mono">result.json</code> у розділі «Адмін → Telegram і сезони» або створіть сезон вручну — тут миттєво з’явиться статистика країн.
+            </p>
+            {isAdmin && (
               <button
                 type="button"
                 onClick={() => setCreatingArchive(true)}
-                className="min-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs cursor-pointer ml-auto"
+                className="min-btn-primary inline-flex items-center gap-1.5 px-4 py-2 text-xs cursor-pointer"
               >
-                <Plus className="w-3 h-3" />
-                <span>Новий сезон</span>
+                <Plus className="w-3.5 h-3.5" />
+                <span>Додати перший сезон вручну</span>
               </button>
-            </div>
-          )}
-
-          {/* All-time Country Comparison Table */}
-          <div className="min-card overflow-hidden">
-            <div className="px-5 py-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-base font-extrabold text-[var(--ink)] flex items-center gap-2">
-                <Medal className="w-4 h-4 text-[var(--accent)]" />
-                <span>Загальний рейтинг країн ({sortedRows.length})</span>
-              </h2>
-              <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                {(
-                  [
-                    ['points', 'Бали'],
-                    ['wins', 'Перемоги'],
-                    ['podiums', 'Топ-3'],
-                    ['appearances', 'Участі'],
-                    ['avg', 'Середній'],
-                    ['streak', 'Серія'],
-                  ] as Array<[SortCol, string]>
-                ).map(([col, label]) => (
+            )}
+          </div>
+        ) : (
+          <ScrollReveal>
+            {/* Quick admin season bar */}
+            {isAdmin && archives.length > 0 && (
+              <div className="min-card p-3.5 mb-4 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-semibold text-[var(--ink-secondary)] mr-1">
+                  Змінити результати сезону:
+                </span>
+                {archives.map((arch) => (
                   <button
-                    key={col}
+                    key={arch.id}
                     type="button"
-                    onClick={() => setSortBy(col)}
-                    className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
-                      sortBy === col
-                        ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
-                        : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:text-[var(--ink)]'
-                    }`}
+                    onClick={() => setEditingArchive(arch)}
+                    className="min-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 text-xs cursor-pointer"
                   >
-                    {label}
+                    <Pencil className="w-3 h-3 text-[var(--accent)]" />
+                    <span>{arch.title}</span>
                   </button>
                 ))}
                 <button
                   type="button"
-                  onClick={async () => {
-                    try {
-                      const file = await exportRecordsToPng({
-                        title: 'STAR VISION · Загальний рейтинг країн',
-                        subtitle: `Усі сезони в архіві · Країн: ${sortedRows.length}`,
-                        rows: sortedRows.map((r, i) => ({
-                          rank: i + 1,
-                          code: r.code,
-                          nameUk: r.nameUk,
-                          appearances: r.appearances,
-                          wins: r.wins,
-                          podiums: r.podiums,
-                          bestRank: r.bestRank,
-                          streak: r.streak,
-                          avgPoints: r.avgPoints,
-                          totalPoints: r.totalPoints,
-                        })),
-                      });
-                      notify('success', 'PNG збережено', `Файл ${file} завантажено.`);
-                    } catch (err) {
-                      notify(
-                        'error',
-                        'Помилка експорту',
-                        err instanceof Error ? err.message : 'Не вдалося зберегти PNG.'
-                      );
-                    }
-                  }}
-                  className="min-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-xs cursor-pointer whitespace-nowrap shrink-0"
-                  title="Завантажити таблицю рекордів як PNG"
+                  onClick={() => setCreatingArchive(true)}
+                  className="min-btn-primary inline-flex items-center gap-1 px-3 py-1.5 text-xs cursor-pointer ml-auto"
                 >
-                  <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  <span>PNG</span>
+                  <Plus className="w-3 h-3" />
+                  <span>Новий сезон</span>
                 </button>
               </div>
-            </div>
+            )}
 
-            <div className="overflow-x-auto min-scroll">
-              <table className="w-full text-left border-collapse text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-muted)] font-bold">
-                    <th className="py-3 px-4 w-10">#</th>
-                    <th className="py-3 px-4">Країна</th>
-                    <th className="py-3 px-3 text-right">Участі</th>
-                    <th className="py-3 px-3 text-right">Перемоги</th>
-                    <th className="py-3 px-3 text-right">Топ-3</th>
-                    <th className="py-3 px-3 text-right">Найкр.</th>
-                    <th className="py-3 px-3 text-right">Серія</th>
-                    <th className="py-3 px-3 text-right">Серед.</th>
-                    <th className="py-3 px-4 text-right">Усього балів</th>
-                    {isAdmin && <th className="py-3 px-3 w-10" />}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {sortedRows.map((row, idx) => (
-                    <tr key={row.code} className="hover:bg-[var(--surface-hover)] transition-colors">
-                      <td className="py-3 px-4 font-tabular font-bold text-[var(--ink-muted)]">
-                        {idx + 1}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-2.5">
-                          <CountryFlag code={row.code} size="sm" />
-                          <span className="font-bold text-[var(--ink)]">{row.nameUk}</span>
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-right font-tabular font-semibold text-[var(--ink-secondary)]">
-                        {row.appearances}
-                      </td>
-                      <td className="py-3 px-3 text-right font-tabular font-black text-[var(--gold)]">
-                        {row.wins}
-                      </td>
-                      <td className="py-3 px-3 text-right font-tabular font-semibold text-[var(--ink-secondary)]">
-                        {row.podiums}
-                      </td>
-                      <td className="py-3 px-3 text-right font-tabular text-[var(--ink-secondary)]">
-                        #{row.bestRank}
-                      </td>
-                      <td className="py-3 px-3 text-right font-tabular text-[var(--warn)] font-bold">
-                        {row.streak}
-                      </td>
-                      <td className="py-3 px-3 text-right font-tabular text-[var(--ink-secondary)]">
-                        {row.avgPoints}
-                      </td>
-                      <td className="py-3 px-4 text-right font-tabular text-sm font-black text-[var(--ink)]">
-                        {row.totalPoints}
-                      </td>
-                      {isAdmin && (
-                        <td className="py-3 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setCountryPickerCode(row.code)}
-                            className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer"
-                            title={`Змінити результати країни ${row.nameUk}`}
-                            aria-label={`Змінити результати ${row.nameUk}`}
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                        </td>
-                      )}
-                    </tr>
+            {/* All-time Country Comparison Table */}
+            <div className="min-card overflow-hidden">
+              <div className="px-5 py-4 border-b border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+                <h2 className="font-display text-base font-extrabold text-[var(--ink)] flex items-center gap-2">
+                  <Medal className="w-4 h-4 text-[var(--accent)]" />
+                  <span>Загальний рейтинг країн ({sortedRows.length})</span>
+                </h2>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {(
+                    [
+                      ['points', 'Бали'],
+                      ['wins', 'Перемоги'],
+                      ['podiums', 'Топ-3'],
+                      ['appearances', 'Участі'],
+                      ['avg', 'Середній'],
+                      ['streak', 'Серія'],
+                    ] as Array<[SortCol, string]>
+                  ).map(([col, label]) => (
+                    <button
+                      key={col}
+                      type="button"
+                      onClick={() => setSortBy(col)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                        sortBy === col
+                          ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                          : 'bg-[var(--surface-muted)] text-[var(--ink-secondary)] hover:text-[var(--ink)]'
+                      }`}
+                    >
+                      {label}
+                    </button>
                   ))}
-                </tbody>
-              </table>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        const file = await exportRecordsToPng({
+                          title: 'STAR VISION · Загальний рейтинг країн',
+                          subtitle: `Усі сезони в архіві · Країн: ${sortedRows.length}`,
+                          rows: sortedRows.map((r, i) => ({
+                            rank: i + 1,
+                            code: r.code,
+                            nameUk: r.nameUk,
+                            appearances: r.appearances,
+                            wins: r.wins,
+                            podiums: r.podiums,
+                            bestRank: r.bestRank,
+                            streak: r.streak,
+                            avgPoints: r.avgPoints,
+                            totalPoints: r.totalPoints,
+                          })),
+                        });
+                        notify('success', 'PNG збережено', `Файл ${file} завантажено.`);
+                      } catch (err) {
+                        notify(
+                          'error',
+                          'Помилка експорту',
+                          err instanceof Error ? err.message : 'Не вдалося зберегти PNG.'
+                        );
+                      }
+                    }}
+                    className="min-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 text-xs cursor-pointer whitespace-nowrap shrink-0"
+                    title="Завантажити таблицю рекордів як PNG"
+                  >
+                    <Download className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>PNG</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto min-scroll">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[var(--border)] bg-[var(--surface-muted)] text-[var(--ink-muted)] font-bold">
+                      <th className="py-3 px-4 w-10">#</th>
+                      <th className="py-3 px-4">Країна</th>
+                      <th className="py-3 px-3 text-right">Участі</th>
+                      <th className="py-3 px-3 text-right">Перемоги</th>
+                      <th className="py-3 px-3 text-right">Топ-3</th>
+                      <th className="py-3 px-3 text-right">Найкр.</th>
+                      <th className="py-3 px-3 text-right">Серія</th>
+                      <th className="py-3 px-3 text-right">Серед.</th>
+                      <th className="py-3 px-4 text-right">Усього балів</th>
+                      {isAdmin && <th className="py-3 px-3 w-10" />}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {sortedRows.map((row, idx) => (
+                      <tr key={row.code} className="hover:bg-[var(--surface-hover)] transition-colors">
+                        <td className="py-3 px-4 font-tabular font-bold text-[var(--ink-muted)]">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2.5">
+                            <CountryFlag code={row.code} size="sm" />
+                            <span className="font-bold text-[var(--ink)]">{row.nameUk}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-right font-tabular font-semibold text-[var(--ink-secondary)]">
+                          {row.appearances}
+                        </td>
+                        <td className="py-3 px-3 text-right font-tabular font-black text-[var(--gold)]">
+                          {row.wins}
+                        </td>
+                        <td className="py-3 px-3 text-right font-tabular font-semibold text-[var(--ink-secondary)]">
+                          {row.podiums}
+                        </td>
+                        <td className="py-3 px-3 text-right font-tabular text-[var(--ink-secondary)]">
+                          #{row.bestRank}
+                        </td>
+                        <td className="py-3 px-3 text-right font-tabular text-[var(--warn)] font-bold">
+                          {row.streak}
+                        </td>
+                        <td className="py-3 px-3 text-right font-tabular text-[var(--ink-secondary)]">
+                          {row.avgPoints}
+                        </td>
+                        <td className="py-3 px-4 text-right font-tabular text-sm font-black text-[var(--ink)]">
+                          {row.totalPoints}
+                        </td>
+                        {isAdmin && (
+                          <td className="py-3 px-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => setCountryPickerCode(row.code)}
+                              className="p-1.5 rounded-lg text-[var(--ink-muted)] hover:text-[var(--accent)] hover:bg-[var(--surface-muted)] cursor-pointer"
+                              title={`Змінити результати країни ${row.nameUk}`}
+                              aria-label={`Змінити результати ${row.nameUk}`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
+          </ScrollReveal>
+        )
+      )}
+
+      {/* SUBTAB 3: ANALYTICS & CHARTS */}
+      {subTab === 'analytics' && (
+        analytics.rows.length === 0 ? (
+          <div className="min-card p-8 text-center space-y-3">
+            <BarChart3 className="w-8 h-8 text-[var(--ink-muted)] mx-auto" />
+            <div className="text-base font-bold text-[var(--ink)]">Дані для аналітики ще порожні</div>
+            <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto">
+              Додайте архівні сезони, щоб переглянути графіки та порівняння країн.
+            </p>
           </div>
-        </ScrollReveal>
+        ) : (
+          <div className="space-y-6">
+            <ScrollReveal>
+              <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                <div className="min-card p-4 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
+                    <Medal className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Країн в архіві</span>
+                  </div>
+                  <div className="font-display text-2xl sm:text-3xl font-extrabold font-tabular text-[var(--ink)]">
+                    {analytics.rows.length}
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                    Сезонів: {archives.length}
+                  </div>
+                </div>
+
+                <div className="min-card p-4 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
+                    <TrendingUp className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Усього балів</span>
+                  </div>
+                  <div className="font-display text-2xl sm:text-3xl font-extrabold font-tabular text-[var(--ink)]">
+                    {totalAllTimePoints}
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                    Середній по країнах: {analytics.rows.length > 0 ? Math.round(totalAllTimePoints / analytics.rows.length) : 0}
+                  </div>
+                </div>
+
+                <div className="min-card p-4 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
+                    <Award className="w-3.5 h-3.5 text-[var(--gold)]" />
+                    <span>Лідер за балами</span>
+                  </div>
+                  <div className="font-display text-xl sm:text-2xl font-extrabold text-[var(--gold)] truncate">
+                    {analytics.mostPoints ? analytics.mostPoints.nameUk : '—'}
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                    {analytics.mostPoints ? `${analytics.mostPoints.totalPoints} б. (${analytics.mostPoints.appearances} уч.)` : '—'}
+                  </div>
+                </div>
+
+                <div className="min-card p-4 space-y-1">
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
+                    <Trophy className="w-3.5 h-3.5 text-[var(--ok)]" />
+                    <span>Лідер за перемогами</span>
+                  </div>
+                  <div className="font-display text-xl sm:text-2xl font-extrabold text-[var(--ok)] truncate">
+                    {analytics.mostWins ? analytics.mostWins.nameUk : '—'}
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                    {analytics.mostWins ? `Перемог: ${analytics.mostWins.wins} · Топ-3: ${analytics.mostWins.podiums}` : '—'}
+                  </div>
+                </div>
+              </section>
+            </ScrollReveal>
+
+            <ScrollReveal>
+              <section className="min-card p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-base sm:text-lg font-bold text-[var(--ink)]">
+                      Діаграма лідерів (Топ-14)
+                    </h2>
+                    <p className="text-xs text-[var(--ink-muted)]">
+                      Пунктир показує середнє значення ({chartAvg}). Натисніть на стовпчик, щоб виділити країну.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-1 self-start sm:self-center">
+                    {(
+                      [
+                        { id: 'points', label: 'Бали' },
+                        { id: 'avg', label: 'Середній' },
+                        { id: 'wins', label: 'Перемоги' },
+                        { id: 'podiums', label: 'Топ-3' },
+                      ] as Array<{ id: AnalyticsMetric; label: string }>
+                    ).map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setAnalyticsMetric(opt.id)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-colors whitespace-nowrap ${
+                          analyticsMetric === opt.id
+                            ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                            : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto pb-2 min-scroll">
+                  <div
+                    className="relative h-56 flex items-end gap-2 sm:gap-3 pt-8 px-1 border-b border-[var(--border)]"
+                    style={{ minWidth: `${Math.max(360, chartRows.length * 52)}px` }}
+                  >
+                    {chartAvg > 0 && (
+                      <div
+                        className="absolute left-0 right-0 border-t border-dashed border-[var(--ink-muted)]/55 pointer-events-none z-10"
+                        style={{ bottom: `calc(${avgChartPct}% * 0.82)` }}
+                      >
+                        <span className="absolute right-0 -top-4 text-[10px] font-tabular font-semibold text-[var(--ink-muted)] bg-[var(--surface)]/80 px-1 rounded">
+                          сер. {chartAvg}
+                        </span>
+                      </div>
+                    )}
+
+                    {chartRows.map((row, idx) => {
+                      const val = metricVal(row);
+                      const heightPct = chartMax > 0 ? Math.max(4, Math.round((val / chartMax) * 82)) : 4;
+                      const isSelected = selectedChartCode === row.code;
+                      const isLeader = idx === 0 && val > 0;
+                      return (
+                        <button
+                          key={row.code}
+                          type="button"
+                          onClick={() => setSelectedChartCode(isSelected ? null : row.code)}
+                          className="flex-1 flex flex-col items-center justify-end h-full group cursor-pointer focus:outline-none min-w-[40px]"
+                          title={`${row.nameUk}: ${val}`}
+                        >
+                          <span
+                            className={`text-xs font-tabular font-bold mb-1 transition-transform group-hover:scale-110 ${
+                              isLeader ? 'text-[var(--gold)]' : 'text-[var(--ink)]'
+                            }`}
+                          >
+                            {val}
+                          </span>
+                          <div
+                            className={`w-full max-w-[42px] rounded-t-xl transition-all duration-300 relative ${
+                              isLeader
+                                ? 'bg-[var(--gold)]/85 ring-2 ring-[var(--gold)]/55'
+                                : 'bg-[var(--accent)]/80 hover:bg-[var(--accent)]'
+                            } ${isSelected ? 'ring-2 ring-[var(--ink)] brightness-110' : ''}`}
+                            style={{ height: `${val > 0 ? heightPct : 2}%` }}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    className="flex items-start gap-2 sm:gap-3 pt-2 px-1"
+                    style={{ minWidth: `${Math.max(360, chartRows.length * 52)}px` }}
+                  >
+                    {chartRows.map((row) => {
+                      const isSelected = selectedChartCode === row.code;
+                      return (
+                        <div
+                          key={row.code}
+                          className={`flex-1 text-center min-w-[40px] flex flex-col items-center gap-1 transition-colors ${
+                            isSelected ? 'text-[var(--accent)] font-bold' : 'text-[var(--ink-muted)]'
+                          }`}
+                        >
+                          <CountryFlag code={row.code} size="sm" />
+                          <span className="text-[10px] font-tabular font-semibold truncate">{row.code}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            </ScrollReveal>
+
+            <ScrollReveal>
+              <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {chartRows.map((row, idx) => {
+                  const val = metricVal(row);
+                  const pct = chartMax > 0 ? Math.min(100, Math.round((val / chartMax) * 100)) : 0;
+                  const isSelected = selectedChartCode === row.code;
+                  return (
+                    <div
+                      key={row.code}
+                      onClick={() => setSelectedChartCode(isSelected ? null : row.code)}
+                      className={`min-card sv-glass-hover p-5 space-y-3 cursor-pointer ${
+                        isSelected ? 'ring-2 ring-[var(--accent)]' : ''
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="font-tabular text-xs font-black text-[var(--ink-muted)]">
+                            #{idx + 1}
+                          </span>
+                          <CountryFlag code={row.code} size="md" />
+                          <span className="font-display text-sm font-extrabold text-[var(--ink)] truncate">
+                            {row.nameUk}
+                          </span>
+                        </div>
+                        <span
+                          className={`font-tabular text-lg font-black ${
+                            idx === 0 ? 'text-[var(--gold)]' : 'text-[var(--accent)]'
+                          }`}
+                        >
+                          {val}
+                        </span>
+                      </div>
+
+                      <div className="h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            idx === 0 ? 'bg-[var(--gold)]' : 'bg-[var(--accent)]'
+                          }`}
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-[11px] text-[var(--ink-muted)] font-tabular pt-1 border-t border-[var(--border)]/60">
+                        <div>
+                          Бали: <strong className="text-[var(--ink)]">{row.totalPoints}</strong>
+                        </div>
+                        <div>
+                          Сер.: <strong className="text-[var(--ink)]">{row.avgPoints}</strong>
+                        </div>
+                        <div className="text-right">
+                          Топ-1/3: <strong className="text-[var(--gold)]">{row.wins}</strong>/{row.podiums}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+            </ScrollReveal>
+          </div>
+        )
       )}
 
       {/* Admin modal: Edit / Create Record */}

@@ -463,7 +463,7 @@ html.dark .sv-design-photo {
 @keyframes sv-view-fade-up {
   from {
     opacity: 0;
-    transform: translate3d(0, 22px, 0) scale(0.988);
+    transform: translate3d(0, 10px, 0) scale(0.994);
   }
   to {
     opacity: 1;
@@ -474,7 +474,7 @@ html.dark .sv-design-photo {
 @keyframes sv-feed-slide-in {
   from {
     opacity: 0;
-    transform: translate3d(0, 26px, 0) scale(0.975);
+    transform: translate3d(0, 12px, 0) scale(0.99);
   }
   to {
     opacity: 1;
@@ -523,105 +523,105 @@ html.dark .sv-design-photo {
 }
 
 .sv-card-enter {
-  animation: sv-view-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: sv-view-fade-up 210ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .sv-feed-item {
-  animation: sv-feed-slide-in 480ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: sv-feed-slide-in 210ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .sv-stagger-1 {
-  animation: sv-view-fade-up 440ms cubic-bezier(0.22, 1, 0.36, 1) 40ms backwards;
+  animation: sv-view-fade-up 190ms cubic-bezier(0.22, 1, 0.36, 1) 0ms backwards;
 }
 
 .sv-stagger-2 {
-  animation: sv-view-fade-up 480ms cubic-bezier(0.22, 1, 0.36, 1) 100ms backwards;
+  animation: sv-view-fade-up 200ms cubic-bezier(0.22, 1, 0.36, 1) 25ms backwards;
 }
 
 .sv-stagger-3 {
-  animation: sv-view-fade-up 520ms cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards;
+  animation: sv-view-fade-up 215ms cubic-bezier(0.22, 1, 0.36, 1) 50ms backwards;
 }
 
 .sv-stagger-4 {
-  animation: sv-view-fade-up 540ms cubic-bezier(0.22, 1, 0.36, 1) 220ms backwards;
+  animation: sv-view-fade-up 230ms cubic-bezier(0.22, 1, 0.36, 1) 75ms backwards;
 }
 
 /* Glass-safe scroll reveal: animates each .min-card directly so no parent creates a Backdrop Root */
 .sv-reveal-root[data-reveal='pending'] .min-card {
   opacity: 0;
-  transform: translate3d(0, 26px, 0);
+  transform: translate3d(0, 12px, 0);
 }
 
 .sv-reveal-root[data-reveal='visible'] .min-card {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity 540ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
-    transform 540ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
-    border-color 200ms ease,
-    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
+    border-color 180ms ease,
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(2) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 45ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 15ms);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(3) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 90ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 30ms);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(4) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 135ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 45ms);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(5) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 180ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 60ms);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(6) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 225ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 75ms);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(7) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 270ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 90ms);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(8) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 315ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 105ms);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(9) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 360ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 120ms);
 }
 
 .sv-reveal-root[data-reveal='visible'] section > .min-card:nth-child(10) {
-  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 405ms);
+  transition-delay: calc(var(--sv-reveal-delay, 0ms) + 135ms);
 }
 
 .sv-reveal-root:not(:has(.min-card))[data-reveal='pending'] {
   opacity: 0;
-  transform: translate3d(0, 22px, 0);
+  transform: translate3d(0, 10px, 0);
 }
 
 .sv-reveal-root:not(:has(.min-card))[data-reveal='visible'] {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
-    transform 520ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms);
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1) var(--sv-reveal-delay, 0ms);
 }
 
 .sv-reveal {
   opacity: 0;
-  transform: translate3d(0, 24px, 0);
+  transform: translate3d(0, 12px, 0);
 }
 
 .sv-reveal-visible {
   opacity: 1;
   transform: translate3d(0, 0, 0);
   transition:
-    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+    opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Festive Christmas animations (compositor-only, respects reduced motion) */

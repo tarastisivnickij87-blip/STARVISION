@@ -1,5 +1,5 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
-import { LogOut, Maximize2, Menu, Moon, Palette, Radio, Search, Sun, X } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { LogOut, Maximize2, Menu, Minimize2, Moon, Palette, Radio, Search, Sun, X } from 'lucide-react';
 import { useFirebase } from './lib/FirebaseContext';
 import {
   isInAppBrowser,
@@ -19,42 +19,103 @@ import { GlobalSearchModal } from './components/minimal/GlobalSearchModal';
 import { NotFoundView } from './components/minimal/NotFoundView';
 import { NavTab, OverviewView } from './components/minimal/OverviewView';
 
-const AdminPanelView = lazy(() =>
-  import('./components/minimal/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
-);
-const ArchiveHistoryView = lazy(() =>
-  import('./components/minimal/ArchiveHistoryView').then((m) => ({ default: m.ArchiveHistoryView }))
-);
-const CountryHistoriesView = lazy(() =>
-  import('./components/minimal/CountryHistoriesView').then((m) => ({ default: m.CountryHistoriesView }))
-);
-const HallOfFameView = lazy(() =>
-  import('./components/minimal/HallOfFameView').then((m) => ({ default: m.HallOfFameView }))
-);
-const InteractiveExtrasView = lazy(() =>
-  import('./components/minimal/InteractiveExtrasView').then((m) => ({ default: m.InteractiveExtrasView }))
-);
-const LeaderboardView = lazy(() =>
-  import('./components/minimal/LeaderboardView').then((m) => ({ default: m.LeaderboardView }))
-);
-const ProfilesView = lazy(() =>
-  import('./components/minimal/ProfilesView').then((m) => ({ default: m.ProfilesView }))
-);
-const RecordsStatsView = lazy(() =>
-  import('./components/minimal/RecordsStatsView').then((m) => ({ default: m.RecordsStatsView }))
-);
-const SeasonsAnalyticsView = lazy(() =>
-  import('./components/minimal/SeasonsAnalyticsView').then((m) => ({ default: m.SeasonsAnalyticsView }))
-);
-const TelegramFeedView = lazy(() =>
-  import('./components/minimal/TelegramFeedView').then((m) => ({ default: m.TelegramFeedView }))
-);
-const VotingView = lazy(() =>
-  import('./components/minimal/VotingView').then((m) => ({ default: m.VotingView }))
-);
-const WorldMapView = lazy(() =>
-  import('./components/minimal/WorldMapView').then((m) => ({ default: m.WorldMapView }))
-);
+function isDynamicImportError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  return /ChunkLoadError|Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module|Loading chunk/i.test(
+    msg
+  );
+}
+
+function lazyWithRetry<T extends React.ComponentType<any>>(
+  loader: () => Promise<{ default: T }>,
+  tabKey?: NavTab
+) {
+  return lazy(async () => {
+    try {
+      return await loader();
+    } catch (firstErr) {
+      await new Promise((r) => setTimeout(r, 200));
+      try {
+        return await loader();
+      } catch (secondErr) {
+        await new Promise((r) => setTimeout(r, 450));
+        try {
+          return await loader();
+        } catch (finalErr) {
+          if (isDynamicImportError(finalErr) || isDynamicImportError(firstErr)) {
+            try {
+              const lastReload = Number(window.sessionStorage.getItem('sv_chunk_reload_ts') || '0');
+              if (Date.now() - lastReload > 12000) {
+                window.sessionStorage.setItem('sv_chunk_reload_ts', String(Date.now()));
+                if (tabKey) {
+                  window.sessionStorage.setItem('sv_restore_tab', tabKey);
+                }
+                window.location.reload();
+                return await new Promise<{ default: T }>(() => {});
+              }
+            } catch {
+              // ignore sessionStorage errors
+            }
+          }
+          throw finalErr;
+        }
+      }
+    }
+  });
+}
+
+const loadAdminPanelView = () =>
+  import('./components/minimal/AdminPanelView').then((m) => ({ default: m.AdminPanelView }));
+const loadArchiveHistoryView = () =>
+  import('./components/minimal/ArchiveHistoryView').then((m) => ({ default: m.ArchiveHistoryView }));
+const loadCountryHistoriesView = () =>
+  import('./components/minimal/CountryHistoriesView').then((m) => ({ default: m.CountryHistoriesView }));
+const loadHallOfFameView = () =>
+  import('./components/minimal/HallOfFameView').then((m) => ({ default: m.HallOfFameView }));
+const loadInteractiveExtrasView = () =>
+  import('./components/minimal/InteractiveExtrasView').then((m) => ({ default: m.InteractiveExtrasView }));
+const loadLeaderboardView = () =>
+  import('./components/minimal/LeaderboardView').then((m) => ({ default: m.LeaderboardView }));
+const loadProfilesView = () =>
+  import('./components/minimal/ProfilesView').then((m) => ({ default: m.ProfilesView }));
+const loadRecordsStatsView = () =>
+  import('./components/minimal/RecordsStatsView').then((m) => ({ default: m.RecordsStatsView }));
+const loadSeasonsAnalyticsView = () =>
+  import('./components/minimal/SeasonsAnalyticsView').then((m) => ({ default: m.SeasonsAnalyticsView }));
+const loadTelegramFeedView = () =>
+  import('./components/minimal/TelegramFeedView').then((m) => ({ default: m.TelegramFeedView }));
+const loadVotingView = () =>
+  import('./components/minimal/VotingView').then((m) => ({ default: m.VotingView }));
+const loadWorldMapView = () =>
+  import('./components/minimal/WorldMapView').then((m) => ({ default: m.WorldMapView }));
+
+const PREFETCH_BY_TAB: Partial<Record<NavTab, () => Promise<unknown>>> = {
+  admin: loadAdminPanelView,
+  archive: loadArchiveHistoryView,
+  countries: loadCountryHistoriesView,
+  hall: loadHallOfFameView,
+  extras: loadInteractiveExtrasView,
+  results: loadLeaderboardView,
+  profiles: loadProfilesView,
+  records: loadRecordsStatsView,
+  seasons: loadSeasonsAnalyticsView,
+  telegram: loadTelegramFeedView,
+  voting: loadVotingView,
+  map: loadWorldMapView,
+};
+
+const AdminPanelView = lazyWithRetry(loadAdminPanelView, 'admin');
+const ArchiveHistoryView = lazyWithRetry(loadArchiveHistoryView, 'archive');
+const CountryHistoriesView = lazyWithRetry(loadCountryHistoriesView, 'countries');
+const HallOfFameView = lazyWithRetry(loadHallOfFameView, 'hall');
+const InteractiveExtrasView = lazyWithRetry(loadInteractiveExtrasView, 'extras');
+const LeaderboardView = lazyWithRetry(loadLeaderboardView, 'results');
+const ProfilesView = lazyWithRetry(loadProfilesView, 'profiles');
+const RecordsStatsView = lazyWithRetry(loadRecordsStatsView, 'records');
+const SeasonsAnalyticsView = lazyWithRetry(loadSeasonsAnalyticsView, 'seasons');
+const TelegramFeedView = lazyWithRetry(loadTelegramFeedView, 'telegram');
+const VotingView = lazyWithRetry(loadVotingView, 'voting');
+const WorldMapView = lazyWithRetry(loadWorldMapView, 'map');
 
 const KNOWN_PATH_TABS: Record<string, NavTab> = {
   home: 'home',
@@ -90,6 +151,11 @@ function getInitialSegment(): string {
 
 function resolveInitialTab(): NavTab {
   try {
+    const restored = window.sessionStorage.getItem('sv_restore_tab');
+    if (restored) {
+      window.sessionStorage.removeItem('sv_restore_tab');
+      if (KNOWN_PATH_TABS[restored]) return KNOWN_PATH_TABS[restored];
+    }
     const segment = getInitialSegment();
     if (segment && KNOWN_PATH_TABS[segment]) {
       return KNOWN_PATH_TABS[segment];
@@ -143,7 +209,7 @@ export default function App() {
   });
   const [adminSection, setAdminSection] = useState<AdminSection>('hub');
   const [linkedArchiveId, setLinkedArchiveId] = useState<string | null>(null);
-  const [countriesViewTab, setCountriesViewTab] = useState<'participants' | 'order' | 'history'>('participants');
+  const [countriesViewTab, setCountriesViewTab] = useState<'participants' | 'order' | 'history' | 'analytics'>('participants');
   const [linkedCountryCode, setLinkedCountryCode] = useState<string | null>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -178,6 +244,25 @@ export default function App() {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const seq = useRef(0);
   const pendingScrollTopRef = useRef(false);
+
+  // Warm up lazy section chunks shortly after first paint so switching tabs feels instantaneous
+  useEffect(() => {
+    if (!authReady || !themeReady) return;
+    const timer = window.setTimeout(() => {
+      void loadVotingView().catch(() => undefined);
+      void loadLeaderboardView().catch(() => undefined);
+      void loadCountryHistoriesView().catch(() => undefined);
+      void loadRecordsStatsView().catch(() => undefined);
+      void loadArchiveHistoryView().catch(() => undefined);
+      void loadInteractiveExtrasView().catch(() => undefined);
+      void loadTelegramFeedView().catch(() => undefined);
+      void loadSeasonsAnalyticsView().catch(() => undefined);
+      void loadHallOfFameView().catch(() => undefined);
+      void loadWorldMapView().catch(() => undefined);
+      void loadProfilesView().catch(() => undefined);
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [authReady, themeReady]);
 
   // Global Ctrl+K / Cmd+K shortcut for instant client-side search
   useEffect(() => {
@@ -525,12 +610,10 @@ export default function App() {
         <div className="sv-ambient-canvas" />
       </div>
 
-      {/* Strict 3-zone single-row fixed header (hidden in Presentation Mode) */}
-      {!presentationMode && (
-      <>
+      {/* Fixed top header (remains visible in Presentation Mode with Logo, Exit button & Profile) */}
       <header
         className={`fixed top-0 left-0 right-0 text-white transition-colors duration-150 ${
-          mobileMenu
+          mobileMenu && !presentationMode
             ? 'z-50 bg-[#0F172A] border-b border-white/15'
             : 'z-40 sv-glass-bar'
         }`}
@@ -544,73 +627,94 @@ export default function App() {
             <StarVisionLogo size="md" />
           </button>
 
-          <nav className="hidden xl:flex items-center gap-1.5 xl:gap-2 2xl:gap-3 text-[11px] 2xl:text-[12px] font-bold min-w-0">
-            {navLinks.map((link) => {
-              const active = isNavLinkActive(link);
-              return (
-                <button
-                  key={link.key}
-                  type="button"
-                  onClick={() => navigate(link.id)}
-                  className={`whitespace-nowrap shrink-0 cursor-pointer pb-1 border-b-2 transition-all flex items-center gap-1 ${
-                    active
-                      ? 'text-white border-[var(--accent)]'
-                      : 'text-white/75 border-transparent hover:text-white'
-                  }`}
-                >
-                  <span>{link.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          {!presentationMode && (
+            <nav className="hidden xl:flex items-center gap-1.5 xl:gap-2 2xl:gap-3 text-[11px] 2xl:text-[12px] font-bold min-w-0">
+              {navLinks.map((link) => {
+                const active = isNavLinkActive(link);
+                const prefetch = PREFETCH_BY_TAB[link.id];
+                return (
+                  <button
+                    key={link.key}
+                    type="button"
+                    onMouseEnter={prefetch ? () => void prefetch().catch(() => undefined) : undefined}
+                    onFocus={prefetch ? () => void prefetch().catch(() => undefined) : undefined}
+                    onClick={() => navigate(link.id)}
+                    className={`whitespace-nowrap shrink-0 cursor-pointer pb-1 border-b-2 transition-all flex items-center gap-1 ${
+                      active
+                        ? 'text-white border-[var(--accent)]'
+                        : 'text-white/75 border-transparent hover:text-white'
+                    }`}
+                  >
+                    <span>{link.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          )}
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {/* Global quick search (zero Firestore quota) */}
-            <button
-              type="button"
-              onClick={() => {
-                setMobileMenu(false);
-                setSearchOpen(true);
-              }}
-              className="inline-flex items-center justify-center p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-              title="Швидкий пошук (Ctrl+K)"
-              aria-label="Швидкий пошук"
-            >
-              <Search className="w-4 h-4" />
-            </button>
-
-            {/* Presentation / Fullscreen mode */}
-            <button
-              type="button"
-              onClick={togglePresentation}
-              className="hidden sm:inline-flex p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-              title={t('action.presentation')}
-              aria-label={t('action.presentation')}
-            >
-              <Maximize2 className="w-4 h-4" />
-            </button>
-
-            {/* Admin shortcuts: Telegram connection & Design switcher */}
-            {isAdmin && (
+            {presentationMode ? (
+              <button
+                type="button"
+                onClick={togglePresentation}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white cursor-pointer transition-colors whitespace-nowrap shrink-0"
+                title={t('action.exitPresentation')}
+                aria-label={t('action.exitPresentation')}
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t('action.exitPresentation')}</span>
+                <span className="sm:hidden">Вийти</span>
+              </button>
+            ) : (
               <>
+                {/* Global quick search (zero Firestore quota) */}
                 <button
                   type="button"
-                  onClick={() => openAdminSection('telegram')}
-                  className="hidden sm:inline-flex p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-                  title="Прив’язка Telegram і сезони (Адмін)"
-                  aria-label="Прив’язка Telegram"
+                  onClick={() => {
+                    setMobileMenu(false);
+                    setSearchOpen(true);
+                  }}
+                  className="inline-flex items-center justify-center p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                  title="Швидкий пошук (Ctrl+K)"
+                  aria-label="Швидкий пошук"
                 >
-                  <Radio className="w-4 h-4" />
+                  <Search className="w-4 h-4" />
                 </button>
+
+                {/* Presentation / Fullscreen mode */}
                 <button
                   type="button"
-                  onClick={() => openAdminSection('theme')}
+                  onClick={togglePresentation}
                   className="hidden sm:inline-flex p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
-                  title="Дизайн сайту (Адмін)"
-                  aria-label="Дизайн сайту"
+                  title={t('action.presentation')}
+                  aria-label={t('action.presentation')}
                 >
-                  <Palette className="w-4 h-4" />
+                  <Maximize2 className="w-4 h-4" />
                 </button>
+
+                {/* Admin shortcuts: Telegram connection & Design switcher */}
+                {isAdmin && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => openAdminSection('telegram')}
+                      className="hidden sm:inline-flex p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                      title="Прив’язка Telegram і сезони (Адмін)"
+                      aria-label="Прив’язка Telegram"
+                    >
+                      <Radio className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openAdminSection('theme')}
+                      className="hidden sm:inline-flex p-2 rounded-xl text-white/80 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
+                      title="Дизайн сайту (Адмін)"
+                      aria-label="Дизайн сайту"
+                    >
+                      <Palette className="w-4 h-4" />
+                    </button>
+                  </>
+                )}
               </>
             )}
 
@@ -643,19 +747,21 @@ export default function App() {
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setMobileMenu((v) => !v)}
-              className="xl:hidden p-1.5 text-white cursor-pointer"
-              aria-label="Меню"
-            >
-              {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
+            {!presentationMode && (
+              <button
+                type="button"
+                onClick={() => setMobileMenu((v) => !v)}
+                className="xl:hidden p-1.5 text-white cursor-pointer"
+                aria-label="Меню"
+              >
+                {mobileMenu ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+              </button>
+            )}
           </div>
         </div>
       </header>
 
-      {mobileMenu && (
+      {!presentationMode && mobileMenu && (
         <div
           className="fixed inset-x-0 top-14 sm:top-16 bottom-0 z-50 xl:hidden bg-[var(--surface)] overflow-y-auto overscroll-contain px-4 pt-3 pb-[max(2rem,env(safe-area-inset-bottom))] space-y-1"
           role="dialog"
@@ -732,10 +838,8 @@ export default function App() {
           )}
         </div>
       )}
-      </>
-      )}
 
-      <main className={`relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 ${presentationMode ? 'pt-4 pb-10' : 'pt-20 sm:pt-24'}`}>
+      <main className={`relative z-20 flex-1 max-w-[1320px] w-full mx-auto px-4 sm:px-6 lg:px-8 pt-20 sm:pt-24 ${presentationMode ? 'pb-10' : ''}`}>
         {user && !user.emailVerified && !profile && (
           <div className="mb-4 rounded-2xl border border-[var(--accent)]/50 bg-[var(--surface)]/95 px-4 py-3 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <p className="text-[var(--ink)] leading-snug">
@@ -1054,18 +1158,7 @@ export default function App() {
       </footer>
       )}
 
-      {!mobileMenu && (
-        <FloatingControls
-          items={navLinks.map((l) => ({ id: l.key, label: l.label }))}
-          activeTab={tab}
-          onSelectTab={(key) => {
-            const found = navLinks.find((l) => l.key === key);
-            if (found) navigate(found.id);
-          }}
-          presentationMode={presentationMode}
-          onTogglePresentation={togglePresentation}
-        />
-      )}
+      {!mobileMenu && <FloatingControls presentationMode={presentationMode} />}
 
       <GlobalSearchModal
         open={searchOpen}

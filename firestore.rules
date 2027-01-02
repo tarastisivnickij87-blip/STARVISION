@@ -156,7 +156,7 @@ service cloud.firestore {
           'snowEnabled', 'lightsEnabled', 'ornamentsEnabled',
           'countdownEnabled', 'countdownTitle', 'countdownTarget', 'countdownFinishedText',
           'predictionsOpen', 'predictionsDeadline',
-          'teleRequireCode', 'teleBlockedCount',
+          'teleRequireCode', 'teleBlockedCount', 'blockTeleTopForJuryTop',
           'activeStageId',
           'updatedAt'
         ])
@@ -179,6 +179,7 @@ service cloud.firestore {
         && data.teleMode in ['fixed', 'flexible']
         && isValidNumList(data.teleFixedDistribution, 20)
         && data.teleRestrictOwnCountry is bool
+        && (!('blockTeleTopForJuryTop' in data) || data.blockTeleTopForJuryTop is bool)
         && (!('teleRequireCode' in data) || data.teleRequireCode is bool)
         && (!('teleBlockedCount' in data) || (data.teleBlockedCount is number && data.teleBlockedCount >= 0 && data.teleBlockedCount <= 20))
         && data.resultsPublic is bool

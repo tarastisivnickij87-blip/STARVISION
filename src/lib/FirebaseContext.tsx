@@ -138,11 +138,12 @@ interface FirebaseContextValue {
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
 
-const STATIC_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
-const REACTIONS_CACHE_TTL_MS = 30 * 60 * 1000;
-const APPEARANCE_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const STATUS_CACHE_TTL_MS = 10 * 60 * 1000;
-const QUOTA_COOLDOWN_MS = 30 * 60 * 1000;
+const STATIC_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const REACTIONS_CACHE_TTL_MS = 60 * 60 * 1000;
+const APPEARANCE_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const STATUS_CACHE_TTL_MS = 20 * 60 * 1000;
+const COUNTRIES_CACHE_TTL_MS = 15 * 60 * 1000;
+const QUOTA_COOLDOWN_MS = 45 * 60 * 1000;
 const TG_SYNCED_FPS_KEY = 'sv09_tg_synced_fps_v1';
 const CORE_INIT_SENTINEL_KEY = 'sv09_core_init_done_v1';
 
@@ -1242,7 +1243,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
   }, [authReady, isAdmin]);
 
-  // Public active countries (live, with localStorage backup fallback if listener fails or quota hits)
+  // Public active countries — live onSnapshot for staff (admin/curators/jury), 15-min cached getDocs for visitors
   useEffect(() => {
     if (!authReady) return;
     let alive = true;
@@ -1263,13 +1264,36 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     };
     const restoreStaleCountries = () => {
       if (!alive || received) return false;
-      const stale = readCachedDocs<FirestoreCountry>(storageKey, STATIC_CACHE_TTL_MS, true);
+      const stale = readCachedDocs<FirestoreCountry>(storageKey, COUNTRIES_CACHE_TTL_MS, true);
       if (stale && stale.length > 0) {
+        setCountriesReady(true);
         setCountries(stale);
         return true;
       }
       return false;
     };
+
+    if (!isStaff) {
+      const cached = readCachedDocs<FirestoreCountry>(storageKey, COUNTRIES_CACHE_TTL_MS);
+      if (cached) {
+        setCountriesReady(true);
+        setCountries(cached);
+        return () => {
+          alive = false;
+        };
+      }
+      restoreStaleCountries();
+      getDocs(q)
+        .then((snap) => applyCountries(snap.docs))
+        .catch((err) => {
+          console.error('Countries read error:', err);
+          restoreStaleCountries();
+        });
+      return () => {
+        alive = false;
+      };
+    }
+
     const hadStale = restoreStaleCountries();
     const fallbackFetch = () => {
       if (!alive || received) return;
@@ -1298,7 +1322,7 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       if (timer !== undefined) window.clearTimeout(timer);
       unsub();
     };
-  }, [authReady, isAdmin]);
+  }, [authReady, isAdmin, isStaff]);
 
   const importTelegramSongs = useCallback(
     async (songsToImport?: TelegramDetectedSong[]): Promise<number> => {

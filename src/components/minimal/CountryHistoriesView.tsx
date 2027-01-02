@@ -6,6 +6,8 @@ import {
   ArrowRight,
   ArrowUp,
   ArrowUpRight,
+  Award,
+  BarChart3,
   ExternalLink,
   Globe,
   ListOrdered,
@@ -14,6 +16,8 @@ import {
   Search,
   Shuffle,
   Trash2,
+  TrendingUp,
+  Trophy,
   Users,
   Wrench,
   X,
@@ -44,7 +48,7 @@ import { ReactionWall } from './ReactionWall';
 
 interface CountryHistoriesViewProps {
   initialCountryCode?: string | null;
-  initialViewTab?: 'participants' | 'order' | 'history';
+  initialViewTab?: 'participants' | 'order' | 'history' | 'analytics';
   onClearInitialCountry?: () => void;
   onBack?: () => void;
   onOpenArchive: (archiveId: string) => void;
@@ -125,7 +129,10 @@ export function CountryHistoriesView({
     directoryUsers,
   } = useFirebase();
 
-  const [viewTab, setViewTab] = useState<'participants' | 'order' | 'history'>(initialViewTab);
+  const [viewTab, setViewTab] = useState<'participants' | 'order' | 'history' | 'analytics'>(initialViewTab);
+  const [pointsMetric, setPointsMetric] = useState<'total' | 'avg'>('total');
+  const [pointsSlice, setPointsSlice] = useState<12 | 20 | 'all'>(12);
+  const [selectedPointsKey, setSelectedPointsKey] = useState<string | null>(null);
 
   useEffect(() => {
     setViewTab(initialViewTab);
@@ -480,6 +487,71 @@ export function CountryHistoriesView({
     [selectedCountryKey, aggregated]
   );
 
+  const pointsAnalytics = useMemo(() => {
+    const items = aggregated
+      .filter((c) => c.appearances > 0 || c.totalPoints > 0)
+      .map((c) => {
+        const juryTotal = c.entries.reduce((s, e) => s + (Number(e.juryPoints) || 0), 0);
+        const teleTotal = c.entries.reduce((s, e) => s + (Number(e.telePoints) || 0), 0);
+        const avgPts = c.avgPoints !== null ? Math.round(c.avgPoints * 10) / 10 : 0;
+        let bestSinglePoints = 0;
+        let bestSingleTitle = '';
+        for (const e of c.entries) {
+          if (e.totalPoints > bestSinglePoints) {
+            bestSinglePoints = e.totalPoints;
+            bestSingleTitle = e.archiveTitle;
+          }
+        }
+        return {
+          key: c.key,
+          code: c.code,
+          nameUk: c.nameUk,
+          appearances: c.appearances,
+          wins: c.wins,
+          podiums: c.podiums,
+          bestRank: c.bestRank,
+          totalPoints: c.totalPoints,
+          avgPoints: avgPts,
+          juryTotal,
+          teleTotal,
+          bestSinglePoints,
+          bestSingleTitle,
+        };
+      });
+
+    const sortedByMetric = [...items].sort((a, b) =>
+      pointsMetric === 'avg'
+        ? b.avgPoints - a.avgPoints || b.totalPoints - a.totalPoints
+        : b.totalPoints - a.totalPoints || b.wins - a.wins
+    );
+
+    const byTotal = [...items].sort((a, b) => b.totalPoints - a.totalPoints);
+    const byAvg = [...items].sort((a, b) => b.avgPoints - a.avgPoints || b.totalPoints - a.totalPoints);
+    const bySingle = [...items].sort((a, b) => b.bestSinglePoints - a.bestSinglePoints);
+
+    const grandTotalPoints = items.reduce((s, r) => s + r.totalPoints, 0);
+    const sliced = pointsSlice === 'all' ? sortedByMetric : sortedByMetric.slice(0, pointsSlice);
+    const metricValue = (r: (typeof items)[number]) => (pointsMetric === 'avg' ? r.avgPoints : r.totalPoints);
+    const chartMax = sliced.reduce((m, r) => Math.max(m, metricValue(r)), 1);
+    const chartAvg =
+      sliced.length > 0
+        ? Math.round((sliced.reduce((s, r) => s + metricValue(r), 0) / sliced.length) * 10) / 10
+        : 0;
+    const avgPct = chartMax > 0 ? Math.min(100, Math.round((chartAvg / chartMax) * 100)) : 0;
+
+    return {
+      items: sortedByMetric,
+      sliced,
+      topTotalLeader: byTotal[0] ?? null,
+      topAvgLeader: byAvg[0] ?? null,
+      bestSingleSeason: bySingle[0] ?? null,
+      grandTotalPoints,
+      chartMax,
+      chartAvg,
+      avgPct,
+    };
+  }, [aggregated, pointsMetric, pointsSlice]);
+
   useEffect(() => {
     if (!initialCountryCode || aggregated.length === 0) return;
     const norm = initialCountryCode.trim().toUpperCase();
@@ -770,14 +842,18 @@ export function CountryHistoriesView({
                 ? 'Країни-учасниці'
                 : viewTab === 'order'
                   ? 'Порядок виступів'
-                  : 'Історія країн'}
+                  : viewTab === 'analytics'
+                    ? 'Аналітика країн за балами'
+                    : 'Історія країн'}
             </h1>
             <p className="text-sm text-[var(--ink-secondary)] max-w-2xl">
               {viewTab === 'participants'
                 ? `Учасники сезону ${config.contestName} (${config.contestYear}), пісні, закріплені куратори та статус голосування.`
                 : viewTab === 'order'
                   ? 'Стартова сітка фіналу, тривалість треків, посилання на пісні та нотатки постановки.'
-                  : 'Усі виступи, результати, перемоги, подіуми, дебюти та профілі кожної країни-учасниці — напряму пов’язані з архівом конкурсу.'}
+                  : viewTab === 'analytics'
+                    ? 'Порівняння країн за загальною та середньою кількістю балів, розподіл журі й телеголосування та інтерактивні діаграми.'
+                    : 'Усі виступи, результати, перемоги, подіуми, дебюти та профілі кожної країни-учасниці — напряму пов’язані з архівом конкурсу.'}
             </p>
           </div>
         </div>
@@ -886,6 +962,16 @@ export function CountryHistoriesView({
           >
             <Globe className="w-3.5 h-3.5" />
             <span>Історія та минулі сезони ({aggregated.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewTab('analytics')}
+            className={`inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-2xl cursor-pointer transition-all whitespace-nowrap ${
+              viewTab === 'analytics' ? 'min-btn-primary' : 'min-btn-secondary'
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            <span>Аналітика за балами ({pointsAnalytics.items.length})</span>
           </button>
         </div>
 
@@ -1198,6 +1284,300 @@ export function CountryHistoriesView({
                 );
               })}
             </div>
+          )}
+        </div>
+      ) : viewTab === 'analytics' ? (
+        <div className="space-y-6">
+          {pointsAnalytics.items.length === 0 ? (
+            <div className="min-card p-10 text-center space-y-2">
+              <BarChart3 className="w-8 h-8 mx-auto text-[var(--ink-muted)] opacity-60" />
+              <div className="font-display text-base font-bold text-[var(--ink)]">
+                Даних за балами ще немає
+              </div>
+              <p className="text-xs text-[var(--ink-muted)] max-w-md mx-auto">
+                Щойно в архіві з’являться результати сезонів, тут побудується діаграма та картки балів.
+              </p>
+            </div>
+          ) : (
+            <>
+              {/* 4-Card KPI Strip (matches SeasonsAnalyticsView) */}
+              <ScrollReveal>
+                <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+                  <div className="min-card p-4 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
+                      <Trophy className="w-3.5 h-3.5 text-[var(--gold)]" />
+                      <span>Лідер за балами</span>
+                    </div>
+                    <div className="font-display text-xl sm:text-2xl font-extrabold text-[var(--gold)] truncate">
+                      {pointsAnalytics.topTotalLeader ? pointsAnalytics.topTotalLeader.nameUk : '—'}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                      {pointsAnalytics.topTotalLeader
+                        ? `${pointsAnalytics.topTotalLeader.totalPoints} б. · ${pointsAnalytics.topTotalLeader.appearances} уч.`
+                        : 'Немає даних'}
+                    </div>
+                  </div>
+
+                  <div className="min-card p-4 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
+                      <TrendingUp className="w-3.5 h-3.5 text-[var(--ok)]" />
+                      <span>Найвищий середній</span>
+                    </div>
+                    <div className="font-display text-xl sm:text-2xl font-extrabold text-[var(--ink)] truncate">
+                      {pointsAnalytics.topAvgLeader ? pointsAnalytics.topAvgLeader.nameUk : '—'}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                      {pointsAnalytics.topAvgLeader
+                        ? `${pointsAnalytics.topAvgLeader.avgPoints} б. за виступ`
+                        : 'Немає даних'}
+                    </div>
+                  </div>
+
+                  <div className="min-card p-4 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
+                      <BarChart3 className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Усього балів в архіві</span>
+                    </div>
+                    <div className="font-display text-2xl sm:text-3xl font-extrabold font-tabular text-[var(--ink)]">
+                      {pointsAnalytics.grandTotalPoints}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                      Країн з балами: {pointsAnalytics.items.length}
+                    </div>
+                  </div>
+
+                  <div className="min-card p-4 space-y-1">
+                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[var(--ink-muted)] uppercase tracking-wider">
+                      <Award className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Рекорд за сезон</span>
+                    </div>
+                    <div className="font-display text-2xl sm:text-3xl font-extrabold font-tabular text-[var(--gold)]">
+                      {pointsAnalytics.bestSingleSeason ? pointsAnalytics.bestSingleSeason.bestSinglePoints : 0}
+                    </div>
+                    <div className="text-[11px] text-[var(--ink-muted)] truncate">
+                      {pointsAnalytics.bestSingleSeason
+                        ? `${pointsAnalytics.bestSingleSeason.nameUk} · ${pointsAnalytics.bestSingleSeason.bestSingleTitle}`
+                        : 'Немає даних'}
+                    </div>
+                  </div>
+                </section>
+              </ScrollReveal>
+
+              {/* Interactive Bar Chart (matches SeasonsAnalyticsView) */}
+              <ScrollReveal delayMs={40}>
+                <section className="min-card p-5 space-y-4">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-display text-base sm:text-lg font-bold text-[var(--ink)]">
+                        Рейтинг країн за балами
+                      </h2>
+                      <p className="text-xs text-[var(--ink-muted)]">
+                        Пунктир показує середнє значення ({pointsAnalytics.chartAvg} б.). Натисніть на стовпчик або картку нижче, щоб відкрити профіль країни.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-1">
+                        <button
+                          type="button"
+                          onClick={() => setPointsMetric('total')}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                            pointsMetric === 'total'
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          Сума балів
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPointsMetric('avg')}
+                          className={`px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                            pointsMetric === 'avg'
+                              ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                              : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                          }`}
+                        >
+                          Середній бал
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-1">
+                        {(
+                          [
+                            { id: 12, label: 'Топ-12' },
+                            { id: 20, label: 'Топ-20' },
+                            { id: 'all', label: 'Усі' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={String(opt.id)}
+                            type="button"
+                            onClick={() => setPointsSlice(opt.id)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
+                              pointsSlice === opt.id
+                                ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                                : 'text-[var(--ink-muted)] hover:text-[var(--ink)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto pb-2 min-scroll">
+                    <div
+                      className="relative h-56 flex items-end gap-2 sm:gap-3 pt-8 px-1 border-b border-[var(--border)]"
+                      style={{ minWidth: `${Math.max(320, pointsAnalytics.sliced.length * 52)}px` }}
+                    >
+                      {pointsAnalytics.chartAvg > 0 && (
+                        <div
+                          className="absolute left-0 right-0 border-t border-dashed border-[var(--ink-muted)]/55 pointer-events-none z-10"
+                          style={{ bottom: `calc(${pointsAnalytics.avgPct}% * 0.82)` }}
+                        >
+                          <span className="absolute right-0 -top-4 text-[10px] font-tabular font-semibold text-[var(--ink-muted)] bg-[var(--surface)]/80 px-1 rounded">
+                            сер. {pointsAnalytics.chartAvg}
+                          </span>
+                        </div>
+                      )}
+
+                      {pointsAnalytics.sliced.map((row, idx) => {
+                        const val = pointsMetric === 'avg' ? row.avgPoints : row.totalPoints;
+                        const heightPct =
+                          pointsAnalytics.chartMax > 0
+                            ? Math.max(4, Math.round((val / pointsAnalytics.chartMax) * 82))
+                            : 4;
+                        const isSelected = selectedPointsKey === row.key;
+                        const isMax = idx === 0 && val > 0;
+                        return (
+                          <button
+                            key={row.key}
+                            type="button"
+                            onClick={() => setSelectedPointsKey(isSelected ? null : row.key)}
+                            className="flex-1 flex flex-col items-center justify-end h-full group cursor-pointer focus:outline-none min-w-[40px]"
+                            title={`${row.nameUk}: ${val} балів`}
+                          >
+                            <span
+                              className={`text-xs font-tabular font-bold mb-1 transition-transform group-hover:scale-110 ${
+                                isMax ? 'text-[var(--gold)]' : 'text-[var(--ink)]'
+                              }`}
+                            >
+                              {val}
+                            </span>
+                            <div
+                              className={`w-full max-w-[42px] rounded-t-xl transition-all duration-300 relative ${
+                                isMax
+                                  ? 'bg-[var(--gold)]/85 ring-2 ring-[var(--gold)]/55'
+                                  : 'bg-[var(--accent)]/80 hover:bg-[var(--accent)]'
+                              } ${isSelected ? 'ring-2 ring-[var(--ink)] brightness-110' : ''}`}
+                              style={{ height: `${val > 0 ? heightPct : 2}%` }}
+                            />
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      className="flex items-start gap-2 sm:gap-3 pt-2 px-1"
+                      style={{ minWidth: `${Math.max(320, pointsAnalytics.sliced.length * 52)}px` }}
+                    >
+                      {pointsAnalytics.sliced.map((row) => {
+                        const isSelected = selectedPointsKey === row.key;
+                        return (
+                          <div
+                            key={row.key}
+                            className={`flex-1 text-center min-w-[40px] flex flex-col items-center gap-1 transition-colors ${
+                              isSelected ? 'text-[var(--accent)] font-bold' : 'text-[var(--ink-muted)]'
+                            }`}
+                          >
+                            <CountryFlag code={row.code} size="sm" />
+                            <span className="text-[10px] font-tabular font-semibold truncate">
+                              {row.code}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </section>
+              </ScrollReveal>
+
+              {/* Ranked Country Points Cards */}
+              <ScrollReveal delayMs={70}>
+                <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {pointsAnalytics.sliced.map((row, idx) => {
+                    const val = pointsMetric === 'avg' ? row.avgPoints : row.totalPoints;
+                    const pct =
+                      pointsAnalytics.chartMax > 0
+                        ? Math.min(100, Math.round((val / pointsAnalytics.chartMax) * 100))
+                        : 0;
+                    const isSelected = selectedPointsKey === row.key;
+                    const juryTeleSum = row.juryTotal + row.teleTotal;
+                    return (
+                      <article
+                        key={row.key}
+                        onClick={() => openCountryPage(row.key)}
+                        className={`min-card sv-glass-hover p-5 space-y-3 cursor-pointer ${
+                          isSelected ? 'ring-2 ring-[var(--accent)]' : ''
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className="font-tabular text-xs font-black text-[var(--ink-muted)]">
+                              #{idx + 1}
+                            </span>
+                            <CountryFlag code={row.code} size="md" />
+                            <div className="min-w-0">
+                              <div className="font-display text-sm font-extrabold text-[var(--ink)] truncate">
+                                {row.nameUk}
+                              </div>
+                              <div className="text-[11px] text-[var(--ink-muted)] font-tabular">
+                                Участей: {row.appearances} · Найкр.: #{row.bestRank ?? '—'}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div
+                              className={`font-tabular text-lg font-black ${
+                                idx === 0 ? 'text-[var(--gold)]' : 'text-[var(--accent)]'
+                              }`}
+                            >
+                              {val}
+                            </div>
+                            <div className="text-[10px] text-[var(--ink-muted)]">
+                              {pointsMetric === 'avg' ? 'сер. б.' : 'балів'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="h-2 rounded-full bg-[var(--surface-muted)] overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              idx === 0 ? 'bg-[var(--gold)]' : 'bg-[var(--accent)]'
+                            }`}
+                            style={{ width: `${Math.max(4, pct)}%` }}
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-muted)] font-tabular pt-1 border-t border-[var(--border)]/60">
+                          <span>
+                            Сер.: <strong className="text-[var(--ink)]">{row.avgPoints}</strong>
+                          </span>
+                          {juryTeleSum > 0 && (
+                            <span>
+                              Журі/Теле: <strong className="text-[var(--ink)]">{row.juryTotal}/{row.teleTotal}</strong>
+                            </span>
+                          )}
+                          <span>
+                            Перемог/Топ-3: <strong className="text-[var(--gold)]">{row.wins}</strong>/{row.podiums}
+                          </span>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </section>
+              </ScrollReveal>
+            </>
           )}
         </div>
       ) : (

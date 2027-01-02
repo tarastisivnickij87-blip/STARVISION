@@ -225,6 +225,69 @@ async function exportVibeCardToPng(params: {
   return filename;
 }
 
+function shuffleCopy<T>(items: T[]): T[] {
+  const arr = [...items];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function pickRandomCrossSeasonMatches(
+  pool: VibeEntryCandidate[],
+  count: number,
+  avoidKeys: Set<string> = new Set()
+): VibeEntryCandidate[] {
+  if (pool.length === 0) return [];
+  const bySeason = new Map<string, VibeEntryCandidate[]>();
+  for (const entry of pool) {
+    const sKey = (entry.seasonLabel || (entry.isCurrent ? '__current__' : '__archive__'))
+      .trim()
+      .toLowerCase();
+    const bucket = bySeason.get(sKey) || [];
+    bucket.push(entry);
+    bySeason.set(sKey, bucket);
+  }
+
+  const seasonBuckets = shuffleCopy(Array.from(bySeason.values()));
+  const picked: VibeEntryCandidate[] = [];
+  const usedReactionKeys = new Set<string>();
+
+  // Pass 1: pick at most 1 random song from each shuffled season so two tracks don't share a season
+  for (const bucket of seasonBuckets) {
+    if (picked.length >= count) break;
+    const fresh = bucket.filter(
+      (e) => !avoidKeys.has(e.reactionKey) && !usedReactionKeys.has(e.reactionKey)
+    );
+    const candidates = fresh.length > 0 ? fresh : bucket.filter((e) => !usedReactionKeys.has(e.reactionKey));
+    if (candidates.length > 0) {
+      const chosen = shuffleCopy(candidates)[0];
+      picked.push(chosen);
+      usedReactionKeys.add(chosen.reactionKey);
+    }
+  }
+
+  // Pass 2: only if fewer than `count` seasons exist in the pool, fill from remaining random entries
+  if (picked.length < count) {
+    const remainingFresh = shuffleCopy(
+      pool.filter((e) => !usedReactionKeys.has(e.reactionKey) && !avoidKeys.has(e.reactionKey))
+    );
+    const remainingFallback = shuffleCopy(
+      pool.filter((e) => !usedReactionKeys.has(e.reactionKey))
+    );
+    for (const candidate of [...remainingFresh, ...remainingFallback]) {
+      if (picked.length >= count) break;
+      if (!usedReactionKeys.has(candidate.reactionKey)) {
+        picked.push(candidate);
+        usedReactionKeys.add(candidate.reactionKey);
+      }
+    }
+  }
+
+  return picked;
+}
+
 export function MyVibePanel({
   allEntries,
   hasCurrentCountries,
@@ -240,7 +303,8 @@ export function MyVibePanel({
   const [answersHistory, setAnswersHistory] = useState<VibeCategory[]>([]);
   const [vibeDone, setVibeDone] = useState(false);
   const [vibeSalt, setVibeSalt] = useState(0);
-  const [matchOffset, setMatchOffset] = useState(0);
+  const [matchRollTick, setMatchRollTick] = useState(0);
+  const [lastMatchKeys, setLastMatchKeys] = useState<string[]>([]);
   const [exportingPng, setExportingPng] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -264,30 +328,16 @@ export function MyVibePanel({
     if (!vibeDone || !activeArchetype || allEntries.length === 0) return [];
     const pool = hasCurrentCountries ? allEntries.filter((e) => e.isCurrent) : allEntries;
     const targetPool = pool.length > 0 ? pool : allEntries;
-    const baseSeed = Math.abs(
-      activeArchetype.title.length * 7 +
-        activeArchetype.signatureScore * 13 +
-        vibeSalt * 11 +
-        matchOffset * 5
-    );
-    const count = Math.min(2, targetPool.length);
-    const picked: VibeEntryCandidate[] = [];
-    let step = 0;
-    while (picked.length < count && step < targetPool.length * 2) {
-      const idx = (baseSeed + step * 3) % targetPool.length;
-      const item = targetPool[idx];
-      if (item && !picked.some((p) => p.reactionKey === item.reactionKey)) {
-        picked.push(item);
-      } else {
-        const alt = targetPool[(idx + 1) % targetPool.length];
-        if (alt && !picked.some((p) => p.reactionKey === alt.reactionKey)) {
-          picked.push(alt);
-        }
-      }
-      step += 1;
-    }
-    return picked;
-  }, [vibeDone, activeArchetype, allEntries, hasCurrentCountries, vibeSalt, matchOffset]);
+    void matchRollTick;
+    void vibeSalt;
+    return pickRandomCrossSeasonMatches(targetPool, Math.min(2, targetPool.length), new Set(lastMatchKeys));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [vibeDone, activeArchetype, allEntries, hasCurrentCountries, vibeSalt, matchRollTick]);
+
+  const rerollMatches = () => {
+    setLastMatchKeys(vibeMatches.map((m) => m.reactionKey));
+    setMatchRollTick((m) => m + 1);
+  };
 
   const startQuiz = (count: 5 | 10 = questionCount) => {
     setQuestionCount(count);
@@ -477,7 +527,7 @@ export function MyVibePanel({
                   type="button"
                   onClick={() => {
                     setVibeSalt((s) => s + 1);
-                    setMatchOffset((m) => m + 1);
+                    rerollMatches();
                   }}
                   className="min-btn-secondary inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold cursor-pointer"
                 >
@@ -500,11 +550,11 @@ export function MyVibePanel({
                     <div className="pt-2 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink-muted)]">
-                          Твій саундтрек сезону ({vibeMatches.length})
+                          {hasCurrentCountries ? 'Твій саундтрек сезону' : 'Твій саундтрек конкурсу'} ({vibeMatches.length})
                         </div>
                         <button
                           type="button"
-                          onClick={() => setMatchOffset((m) => m + 1)}
+                          onClick={rerollMatches}
                           className="inline-flex items-center gap-1 text-xs font-bold text-[var(--accent)] hover:underline cursor-pointer"
                         >
                           <Shuffle className="w-3 h-3" />
@@ -528,6 +578,7 @@ export function MyVibePanel({
                                 </div>
                                 <div className="text-xs font-semibold text-[var(--ink-secondary)] truncate">
                                   «{entry.songTitle}» · {entry.nameUk}
+                                  {entry.seasonLabel ? ` · ${entry.seasonLabel}` : ''}
                                 </div>
                               </div>
                             </div>

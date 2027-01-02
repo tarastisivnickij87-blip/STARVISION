@@ -223,6 +223,7 @@ export function AdminPanelView({
     teleMode: config.teleMode,
     teleFixedStr: config.teleFixedDistribution.join(', '),
     teleRestrictOwnCountry: config.teleRestrictOwnCountry,
+    blockTeleTopForJuryTop: config.blockTeleTopForJuryTop !== false,
     teleBlockedCount: typeof config.teleBlockedCount === 'number' ? config.teleBlockedCount : 3,
     resultsPublic: config.resultsPublic,
     predictionsOpen: config.predictionsOpen !== false,
@@ -254,6 +255,7 @@ export function AdminPanelView({
       teleMode: config.teleMode,
       teleFixedStr: config.teleFixedDistribution.join(', '),
       teleRestrictOwnCountry: config.teleRestrictOwnCountry,
+      blockTeleTopForJuryTop: config.blockTeleTopForJuryTop !== false,
       teleBlockedCount: typeof config.teleBlockedCount === 'number' ? config.teleBlockedCount : 3,
       resultsPublic: config.resultsPublic,
       predictionsOpen: config.predictionsOpen !== false,
@@ -489,6 +491,7 @@ export function AdminPanelView({
         teleMode: settingsDraft.teleMode,
         teleFixedDistribution: parsedTele.length > 0 ? parsedTele : config.teleFixedDistribution,
         teleRestrictOwnCountry: settingsDraft.teleRestrictOwnCountry,
+        blockTeleTopForJuryTop: settingsDraft.blockTeleTopForJuryTop,
         teleRequireCode: false,
         teleBlockedCount: settingsDraft.teleBlockedCount,
         resultsPublic: settingsDraft.resultsPublic,
@@ -1813,6 +1816,14 @@ export function AdminPanelView({
                       }
                       label="Без голосу за себе"
                       hint="Блок власної країни теле"
+                    />
+                    <ToggleSwitch
+                      checked={settingsDraft.blockTeleTopForJuryTop}
+                      onChange={(v) =>
+                        setSettingsDraft({ ...settingsDraft, blockTeleTopForJuryTop: v })
+                      }
+                      label="Без топ-балу фавориту журі"
+                      hint="Заборона макс. оцінки в теле"
                     />
                     <ToggleSwitch
                       checked={settingsDraft.predictionsOpen}

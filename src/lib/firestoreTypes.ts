@@ -100,6 +100,7 @@ export interface PersistentContestConfig {
   teleMode: 'fixed' | 'flexible';
   teleFixedDistribution: number[];
   teleRestrictOwnCountry: boolean;
+  blockTeleTopForJuryTop?: boolean;
   teleRequireCode?: boolean;
   teleBlockedCount?: number;
   resultsPublic: boolean;

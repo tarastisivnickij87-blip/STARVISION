@@ -96,6 +96,7 @@ export function makeDefaultConfig(): PersistentContestConfig {
     teleMode: 'fixed',
     teleFixedDistribution: [...DEFAULT_TELE_FIXED_60_8],
     teleRestrictOwnCountry: true,
+    blockTeleTopForJuryTop: true,
     teleRequireCode: false,
     teleBlockedCount: 3,
     resultsPublic: true,
@@ -326,6 +327,7 @@ export async function saveContestConfig(next: Omit<PersistentContestConfig, 'upd
         .filter((n) => Number.isFinite(n) && n > 0)
         .slice(0, 20),
       teleRestrictOwnCountry: Boolean(next.teleRestrictOwnCountry),
+      blockTeleTopForJuryTop: next.blockTeleTopForJuryTop !== false,
       teleRequireCode: Boolean(next.teleRequireCode),
       teleBlockedCount: Math.max(0, Math.min(20, Math.floor(Number(next.teleBlockedCount ?? 3)))),
       resultsPublic: Boolean(next.resultsPublic),

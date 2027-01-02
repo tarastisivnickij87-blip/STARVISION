@@ -13,6 +13,7 @@ import {
   RotateCcw,
   Search,
   Send,
+  ShieldAlert,
   Ticket,
   Tv,
   X,
@@ -419,6 +420,35 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
     [config.teleFixedDistribution, teleRequiredCount]
   );
 
+  const maxTeleSlotPts = teleSlots[0] ?? 0;
+
+  const juryTopCountryIds = useMemo(() => {
+    if (config.blockTeleTopForJuryTop === false || !user) return new Set<string>();
+    const assignedIds = new Set(userAssignedAll.map((c) => c.id));
+    const out = new Set<string>();
+    for (const ballot of activeJuryVotes) {
+      const isOwnBallot =
+        ballot.memberId === user.uid || (!isAdmin && assignedIds.has(ballot.fromCountryId));
+      if (!isOwnBallot || !ballot.allocations || ballot.allocations.length === 0) continue;
+      const maxPts = Math.max(...ballot.allocations.map((a) => a.points));
+      for (const alloc of ballot.allocations) {
+        if (alloc.points === maxPts) {
+          out.add(alloc.countryId);
+        }
+      }
+    }
+    return out;
+  }, [config.blockTeleTopForJuryTop, user, isAdmin, userAssignedAll, activeJuryVotes]);
+
+  const blockTeleTopActive = config.blockTeleTopForJuryTop !== false && juryTopCountryIds.size > 0;
+  const juryTopCountryNames = useMemo(
+    () =>
+      Array.from(juryTopCountryIds)
+        .map((id) => countryById.get(id)?.nameUk)
+        .filter((name): name is string => Boolean(name)),
+    [juryTopCountryIds, countryById]
+  );
+
   const teleSlotByCountry = useMemo(() => {
     const m = new Map<string, { idx: number; pts: number }>();
     teleSlots.forEach((pts, idx) => {
@@ -431,6 +461,7 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
   const flexEntries = Object.entries(teleFlex).filter(([, v]) => v > 0);
   const flexSum = flexEntries.reduce((acc, [, v]) => acc + v, 0);
   const flexRemaining = Math.max(0, config.teleTotalPoints - flexSum);
+  const maxFlexVal = flexEntries.reduce((m, [, v]) => Math.max(m, v), 0);
 
   const teleReady =
     config.teleMode === 'fixed'
@@ -438,6 +469,19 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
       : flexEntries.length === teleRequiredCount && flexSum === config.teleTotalPoints;
 
   const handleAssignTeleFixed = (slotIdx: number, targetId: string) => {
+    if (
+      targetId &&
+      blockTeleTopActive &&
+      teleSlots[slotIdx] === maxTeleSlotPts &&
+      juryTopCountryIds.has(targetId)
+    ) {
+      notify(
+        'voting',
+        'Найвищий бал заборонено',
+        `Ви вже поставили максимальний бал журі цій країні — оберіть іншу країну для оцінки ${maxTeleSlotPts} або призначте їй нижчий бал.`
+      );
+      return;
+    }
     setTeleMap((prev) => {
       const next = { ...prev };
       if (targetId) {
@@ -582,6 +626,22 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
         config.teleMode === 'fixed'
           ? teleSlots.map((pts, idx) => ({ countryId: teleMap[idx], points: pts }))
           : flexEntries.map(([countryId, points]) => ({ countryId, points }));
+
+      if (blockTeleTopActive && allocations.length > 0) {
+        const maxTeleAlloc = Math.max(...allocations.map((a) => a.points));
+        const conflict = allocations.find(
+          (a) => a.points === maxTeleAlloc && juryTopCountryIds.has(a.countryId)
+        );
+        if (conflict) {
+          const cname = countryById.get(conflict.countryId)?.nameUk || 'обраної країни';
+          notify(
+            'voting',
+            'Найвищий бал заборонено',
+            `Ви вже поставили максимальний бал журі для «${cname}», тому в телеголосуванні вона не може отримати найвищу оцінку (${maxTeleAlloc}).`
+          );
+          return;
+        }
+      }
 
       if (teleRequireCode && verifiedCode) {
         if (activeStage) {
@@ -1440,6 +1500,16 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
               </div>
           ) : canVoteTele ? (
             <div className="space-y-4">
+              {blockTeleTopActive && (
+                <div className="min-card px-4 sm:px-5 py-3 flex items-start gap-2.5 text-xs text-[var(--ink-secondary)]">
+                  <ShieldAlert className="w-4 h-4 text-[var(--warn)] shrink-0 mt-0.5" />
+                  <span>
+                    <strong className="text-[var(--ink)]">Правило голосування:</strong> країнам, яким ви поставили найвищий бал у журі (
+                    <strong className="text-[var(--ink)]">{juryTopCountryNames.join(', ')}</strong>), не можна ставити найвищу оцінку у телеголосуванні.
+                  </span>
+                </div>
+              )}
+
               {/* Top status banner */}
               {teleRequireCode && verifiedCode && (
                 <div className="min-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
@@ -1606,6 +1676,10 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       {filteredTeleEligible.map((c) => {
                         const slotInfo = teleSlotByCountry.get(c.id);
+                        const isJuryTop = blockTeleTopActive && juryTopCountryIds.has(c.id);
+                        const activeSlotVal = teleSlots[activeTeleSlotIdx];
+                        const blockedForActiveTop =
+                          isJuryTop && activeSlotVal !== undefined && activeSlotVal === maxTeleSlotPts && (!slotInfo || slotInfo.pts !== maxTeleSlotPts);
                         return (
                           <button
                             key={c.id}
@@ -1614,7 +1688,9 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
                             className={`text-left p-3 rounded-xl border transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
                               slotInfo
                                 ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                                : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] hover:bg-[var(--surface)]'
+                                : blockedForActiveTop
+                                  ? 'border-[var(--warn)]/40 bg-[var(--surface-muted)] opacity-75 hover:opacity-100'
+                                  : 'border-[var(--border)] bg-[var(--surface-muted)] hover:border-[var(--accent)] hover:bg-[var(--surface)]'
                             }`}
                           >
                             <div className="flex items-center gap-2.5 min-w-0">
@@ -1626,16 +1702,25 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
                                 <div className="text-[11px] text-[var(--ink-secondary)] truncate">
                                   {c.artist} · «{c.songTitle}»
                                 </div>
+                                {isJuryTop && (
+                                  <div className="text-[10px] font-semibold text-[var(--warn)] truncate mt-0.5">
+                                    Макс. у журі · без {maxTeleSlotPts} б.
+                                  </div>
+                                )}
                               </div>
                             </div>
                             {slotInfo ? (
                               <span className="font-tabular text-xs font-black px-2 py-1 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] shrink-0">
                                 {slotInfo.pts}
                               </span>
+                            ) : blockedForActiveTop ? (
+                              <span className="font-tabular text-[10px] font-bold text-[var(--warn)] shrink-0">
+                                Блок {maxTeleSlotPts}
+                              </span>
                             ) : (
-                              teleSlots[activeTeleSlotIdx] !== undefined && (
+                              activeSlotVal !== undefined && (
                                 <span className="font-tabular text-[11px] font-semibold text-[var(--ink-muted)] shrink-0">
-                                  +{teleSlots[activeTeleSlotIdx]}
+                                  +{activeSlotVal}
                                 </span>
                               )
                             )}
@@ -1698,13 +1783,18 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                     {filteredTeleEligible.map((c) => {
                       const val = teleFlex[c.id] || 0;
+                      const isJuryTop = blockTeleTopActive && juryTopCountryIds.has(c.id);
+                      const isViolatingFlexTop =
+                        isJuryTop && val > 0 && val === maxFlexVal && flexEntries.length > 1;
                       return (
                         <div
                           key={c.id}
                           className={`p-3 rounded-xl border space-y-2.5 transition-colors ${
-                            val > 0
-                              ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
-                              : 'border-[var(--border)] bg-[var(--surface-muted)]'
+                            isViolatingFlexTop
+                              ? 'border-[var(--warn)] bg-[var(--warn)]/10'
+                              : val > 0
+                                ? 'border-[var(--accent)] bg-[var(--accent-soft)]'
+                                : 'border-[var(--border)] bg-[var(--surface-muted)]'
                           }`}
                         >
                           <div className="flex items-center gap-2.5 min-w-0">
@@ -1716,6 +1806,13 @@ export function VotingView({ onBack, onSignIn, notify }: VotingViewProps) {
                               <div className="text-[11px] text-[var(--ink-muted)] truncate">
                                 {c.artist}
                               </div>
+                              {isJuryTop && (
+                                <div className="text-[10px] font-semibold text-[var(--warn)] truncate">
+                                  {isViolatingFlexTop
+                                    ? `Зараз макс. бал (${val}) — зменшіть`
+                                    : 'Макс. у журі · не може бути найвищим'}
+                                </div>
+                              )}
                             </div>
                           </div>
 

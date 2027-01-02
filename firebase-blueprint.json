@@ -24,6 +24,7 @@
         "teleMode": { "type": "string", "enum": ["fixed", "flexible"] },
         "teleFixedDistribution": { "type": "array" },
         "teleRestrictOwnCountry": { "type": "boolean" },
+        "blockTeleTopForJuryTop": { "type": "boolean" },
         "teleRequireCode": { "type": "boolean" },
         "teleBlockedCount": { "type": "number", "minimum": 0, "maximum": 20 },
         "resultsPublic": { "type": "boolean" },

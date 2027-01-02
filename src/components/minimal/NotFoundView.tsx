@@ -1,4 +1,4 @@
-import { Compass, Home } from 'lucide-react';
+import { ArrowLeft, Compass, Home } from 'lucide-react';
 import { useI18n } from '../../lib/i18n';
 
 interface NotFoundViewProps {
@@ -11,7 +11,16 @@ export function NotFoundView({ contestName, onGoHome }: NotFoundViewProps) {
 
   return (
     <div className="min-h-[68vh] flex items-center justify-center px-4 py-12">
-      <div className="sv-glass rounded-3xl p-8 sm:p-12 max-w-xl w-full text-center space-y-5 sv-enter">
+      <div className="sv-glass rounded-3xl p-8 sm:p-12 max-w-xl w-full text-center space-y-5 sv-enter relative">
+        <button
+          type="button"
+          onClick={onGoHome}
+          className="min-btn-secondary w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer absolute left-4 top-4"
+          aria-label="На головну"
+          title="На головну"
+        >
+          <ArrowLeft className="w-4 h-4 text-[var(--accent)]" />
+        </button>
         <div className="w-16 h-16 mx-auto rounded-2xl bg-[var(--accent-soft)] flex items-center justify-center text-[var(--accent)]">
           <Compass className="w-8 h-8 sv-float-slow" />
         </div>

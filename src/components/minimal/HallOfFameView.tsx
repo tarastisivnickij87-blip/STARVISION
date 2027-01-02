@@ -52,6 +52,10 @@ interface ChampionEntry {
   runnerUpCode: string;
   runnerUpNameUk: string;
   runnerUpPoints: number;
+  thirdCode: string;
+  thirdNameUk: string;
+  thirdPoints: number;
+  thirdGap: number | null;
   margin: number | null;
   designImageUrl: string;
   orderIndex: number;
@@ -94,6 +98,7 @@ export function HallOfFameView({
       });
       const first = sortedStandings[0];
       const second = sortedStandings[1];
+      const third = sortedStandings[2];
 
       const resolvedWinner = resolveCountryEntry({
         code: arch.winnerCode || first?.code || '',
@@ -139,6 +144,29 @@ export function HallOfFameView({
           ? totalPoints - runnerUpPoints
           : null;
 
+      const resolvedThird = third
+        ? resolveCountryEntry({
+            code: third.code || '',
+            nameUk: third.nameUk || '',
+            nameEn: third.nameEn || '',
+          })
+        : null;
+      const thirdCode = third
+        ? resolvedThird && resolvedThird.code !== 'XX'
+          ? resolvedThird.code
+          : normalizeIsoAlpha2(third.code || '')
+        : '';
+      const thirdNameUk = third
+        ? resolvedThird && resolvedThird.code !== 'XX'
+          ? resolvedThird.uk
+          : cleanText(third.nameUk) || thirdCode
+        : '';
+      const thirdPoints = third ? Number(third.totalPoints) || 0 : 0;
+      const thirdGap =
+        third && totalPoints > 0 && thirdPoints > 0
+          ? totalPoints - thirdPoints
+          : null;
+
       const hostCity = cleanText(hist?.hostCity) || cleanText(arch.hostCity);
       const rawHostCountry = cleanText(hist?.hostCountry) || cleanText(arch.hostCountry);
       const hostCountry = rawHostCountry === 'Telegram архів' ? '' : rawHostCountry;
@@ -174,6 +202,10 @@ export function HallOfFameView({
         runnerUpCode,
         runnerUpNameUk,
         runnerUpPoints,
+        thirdCode,
+        thirdNameUk,
+        thirdPoints,
+        thirdGap,
         margin,
         designImageUrl: cleanText(arch.designImageUrl),
         orderIndex: idx,
@@ -481,18 +513,33 @@ export function HallOfFameView({
                 return (
                   <article
                     key={champ.archiveId}
-                    className="min-card sv-glass-hover rounded-3xl overflow-hidden flex flex-col justify-between transition-all"
+                    className="relative min-card sv-glass-hover rounded-3xl overflow-hidden flex flex-col justify-between transition-all group"
                   >
-                    {/* Subtle gold top strip / optional background banner */}
-                    <div className="relative p-5 pb-4 space-y-4">
-                      {champ.designImageUrl && (
+                    {champ.designImageUrl ? (
+                      <>
                         <div
-                          className="absolute inset-0 bg-cover bg-center opacity-15 pointer-events-none"
+                          className="absolute inset-0 bg-cover bg-center opacity-55 dark:opacity-55 group-hover:opacity-65 transition-opacity pointer-events-none"
                           style={{ backgroundImage: `url("${champ.designImageUrl}")` }}
                           aria-hidden="true"
                         />
-                      )}
-                      <div className="relative z-10 space-y-4">
+                        <div
+                          className="absolute inset-0 bg-gradient-to-b from-[var(--surface)]/10 via-[var(--surface)]/55 to-[var(--surface)]/92 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                      </>
+                    ) : (
+                      <div
+                        className="absolute inset-0 pointer-events-none opacity-65"
+                        style={{
+                          background:
+                            'radial-gradient(circle at 86% 12%, color-mix(in srgb, var(--gold) 22%, transparent) 0%, transparent 56%), radial-gradient(circle at 12% 88%, color-mix(in srgb, var(--accent) 14%, transparent) 0%, transparent 60%)',
+                        }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    {/* Top section */}
+                    <div className="relative z-10 p-5 pb-4 space-y-4">
+                      <div className="space-y-4">
                         {/* Season & Host header */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 space-y-0.5">
@@ -594,18 +641,53 @@ export function HallOfFameView({
                             </div>
                           )}
 
-                          {champ.runnerUpNameUk && champ.runnerUpPoints > 0 && (
-                            <div className="pt-2 border-t border-[var(--border)] flex items-center justify-between gap-2 text-[11px]">
-                              <span className="inline-flex items-center gap-1.5 text-[var(--ink-muted)] min-w-0 truncate">
-                                <span className="font-bold text-[var(--ink-secondary)]">2.</span>
-                                <CountryFlag code={champ.runnerUpCode} size="sm" className="!w-4 !h-3" />
-                                <span className="truncate">{champ.runnerUpNameUk}</span>
-                                <span className="font-tabular shrink-0">({champ.runnerUpPoints})</span>
-                              </span>
-                              {champ.margin !== null && (
-                                <span className="font-tabular font-bold text-[var(--ok)] shrink-0">
-                                  +{champ.margin} б.
-                                </span>
+                          {(champ.runnerUpNameUk || champ.thirdNameUk) && (
+                            <div className="pt-2 border-t border-[var(--border)] space-y-1.5 text-[11px]">
+                              {champ.runnerUpNameUk && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => champ.runnerUpCode && onOpenCountry(champ.runnerUpCode)}
+                                    className="inline-flex items-center gap-1.5 text-[var(--ink-muted)] hover:text-[var(--ink)] min-w-0 truncate cursor-pointer transition-colors"
+                                  >
+                                    <span className="font-bold text-[var(--ink-secondary)]">2.</span>
+                                    {champ.runnerUpCode && champ.runnerUpCode !== 'XX' && (
+                                      <CountryFlag code={champ.runnerUpCode} size="sm" className="!w-4 !h-3" />
+                                    )}
+                                    <span className="truncate font-semibold text-[var(--ink-secondary)]">{champ.runnerUpNameUk}</span>
+                                    {champ.runnerUpPoints > 0 && (
+                                      <span className="font-tabular shrink-0">({champ.runnerUpPoints})</span>
+                                    )}
+                                  </button>
+                                  {champ.margin !== null && (
+                                    <span className="font-tabular font-bold text-[var(--ok)] shrink-0">
+                                      +{champ.margin} б.
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {champ.thirdNameUk && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => champ.thirdCode && onOpenCountry(champ.thirdCode)}
+                                    className="inline-flex items-center gap-1.5 text-[var(--ink-muted)] hover:text-[var(--ink)] min-w-0 truncate cursor-pointer transition-colors"
+                                  >
+                                    <span className="font-bold text-[var(--warn)]">3.</span>
+                                    {champ.thirdCode && champ.thirdCode !== 'XX' && (
+                                      <CountryFlag code={champ.thirdCode} size="sm" className="!w-4 !h-3" />
+                                    )}
+                                    <span className="truncate font-semibold text-[var(--ink-secondary)]">{champ.thirdNameUk}</span>
+                                    {champ.thirdPoints > 0 && (
+                                      <span className="font-tabular shrink-0">({champ.thirdPoints})</span>
+                                    )}
+                                  </button>
+                                  {champ.thirdGap !== null && (
+                                    <span className="font-tabular font-semibold text-[var(--ink-muted)] shrink-0">
+                                      -{champ.thirdGap} б.
+                                    </span>
+                                  )}
+                                </div>
                               )}
                             </div>
                           )}
@@ -614,7 +696,7 @@ export function HallOfFameView({
                     </div>
 
                     {/* Footer Actions */}
-                    <div className="px-5 py-3.5 border-t border-[var(--border)] flex items-center justify-between gap-2 bg-[var(--surface-muted)]/35">
+                    <div className="relative z-10 px-5 py-3.5 border-t border-[var(--border)] flex items-center justify-between gap-2 bg-[var(--surface-muted)]/45">
                       <button
                         type="button"
                         onClick={() => onOpenCountry(champ.winnerCode)}

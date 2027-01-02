@@ -19,16 +19,19 @@ export function useScrollReveal<T extends HTMLElement = HTMLDivElement>() {
     const revealIfInView = () => {
       const rect = el.getBoundingClientRect();
       const viewportH = window.innerHeight || document.documentElement.clientHeight || 900;
-      if (rect.top <= viewportH * 1.1 && rect.bottom >= -60) {
+      if (rect.top <= viewportH * 1.25 && rect.bottom >= -80) {
         setVisible(true);
         return true;
       }
       return false;
     };
 
-    const rafId = window.requestAnimationFrame(() => {
-      revealIfInView();
-    });
+    const initiallyVisible = revealIfInView();
+    const rafId = initiallyVisible
+      ? 0
+      : window.requestAnimationFrame(() => {
+          revealIfInView();
+        });
 
     // Guarantee elements already near viewport on fast fling scroll or iOS toolbar resize reveal cleanly
     const onViewportChange = () => {
@@ -38,18 +41,20 @@ export function useScrollReveal<T extends HTMLElement = HTMLDivElement>() {
         window.removeEventListener('orientationchange', onViewportChange);
       }
     };
-    window.addEventListener('scroll', onViewportChange, { passive: true });
-    window.addEventListener('resize', onViewportChange, { passive: true });
-    window.addEventListener('orientationchange', onViewportChange, { passive: true });
+    if (!initiallyVisible) {
+      window.addEventListener('scroll', onViewportChange, { passive: true });
+      window.addEventListener('resize', onViewportChange, { passive: true });
+      window.addEventListener('orientationchange', onViewportChange, { passive: true });
+    }
 
     let observer: IntersectionObserver | null = null;
-    if (typeof IntersectionObserver !== 'undefined') {
+    if (!initiallyVisible && typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(
         (entries) => {
           for (const entry of entries) {
             if (
               entry.isIntersecting ||
-              entry.boundingClientRect.top <= (window.innerHeight || 900) * 1.05
+              entry.boundingClientRect.top <= (window.innerHeight || 900) * 1.2
             ) {
               setVisible(true);
               observer?.disconnect();
@@ -60,24 +65,26 @@ export function useScrollReveal<T extends HTMLElement = HTMLDivElement>() {
             }
           }
         },
-        { threshold: 0.01, rootMargin: '80px 0px 80px 0px' }
+        { threshold: 0.01, rootMargin: '140px 0px 140px 0px' }
       );
       observer.observe(el);
-    } else {
+    } else if (!initiallyVisible) {
       setVisible(true);
     }
 
-    // Safety fallback so nothing ever stays stuck hidden on restricted WebViews
-    const fallbackTimer = window.setTimeout(() => {
-      const rect = el.getBoundingClientRect();
-      if (rect.top < (window.innerHeight || 900) * 1.25) {
-        setVisible(true);
-      }
-    }, 900);
+    // Fast safety fallback so sections never stall on restricted mobile WebViews
+    const fallbackTimer = initiallyVisible
+      ? 0
+      : window.setTimeout(() => {
+          const rect = el.getBoundingClientRect();
+          if (rect.top < (window.innerHeight || 900) * 1.5) {
+            setVisible(true);
+          }
+        }, 260);
 
     return () => {
-      window.cancelAnimationFrame(rafId);
-      window.clearTimeout(fallbackTimer);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      if (fallbackTimer) window.clearTimeout(fallbackTimer);
       window.removeEventListener('scroll', onViewportChange);
       window.removeEventListener('resize', onViewportChange);
       window.removeEventListener('orientationchange', onViewportChange);
